@@ -57,9 +57,9 @@ describe("Milestone 8: Cross-System Synchronisation, Event Propagation & Consist
     assert.equal(dbPayment.invoiceNumber, result.payment.invoiceNumber);
   });
 
-  it("3. Verifies cache version invalidation upon event propagation", () => {
-    const v1 = getEntitlementCacheVersion(businessId);
-    const v2 = bumpEntitlementCacheVersion(businessId);
+  it("3. Verifies cache version invalidation upon event propagation", async () => {
+    const v1 = await getEntitlementCacheVersion(businessId);
+    const v2 = await bumpEntitlementCacheVersion(businessId);
     assert.equal(v2, v1 + 1, "Cache version must increment atomically");
   });
 

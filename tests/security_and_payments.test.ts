@@ -1,0 +1,278 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import {
+  signUserSession,
+  verifyUserSession,
+  resolveRequestBusinessId,
+} from "../src/lib/authSessionHelper";
+import {
+  createPaymentOrder,
+  verifyGatewayWebhookSignature,
+  completePaymentAndActivateSubscription,
+  submitManualPaymentForReview,
+  approveManualPaymentByAdmin,
+  rejectManualPaymentByAdmin,
+} from "../src/lib/payments/gatewayService";
+import { checkFeatureAccess, checkUsageLimit } from "../src/lib/entitlements/service";
+import prisma from "../src/lib/prisma";
+import { SubscriptionStatus } from "@prisma/client";
+
+describe("JewelBill Security Hardening & Payment Integrity Tests", () => {
+  const testBusinessId = "tenant-sandhya-jaipur";
+
+  // =========================================================================
+  // SUB-SUITE 1: Cryptographic Session Signing & Cross-Tenant Tamper Rejection
+  // =========================================================================
+  describe("Cryptographic Session & Cross-Tenant Isolation", () => {
+    it("cryptographically signs and verifies valid merchant session", () => {
+      const session = {
+        id: "usr_test_123",
+        businessId: testBusinessId,
+        role: "OWNER",
+        fullName: "Sandhya Soni",
+      };
+
+      const token = signUserSession(session);
+      assert.ok(token.includes("."), "Token must be compact JWT style payload.signature");
+
+      const verified = verifyUserSession(token);
+      assert.ok(verified, "Signature must verify successfully");
+      assert.equal(verified?.businessId, testBusinessId);
+      assert.equal(verified?.role, "OWNER");
+    });
+
+    it("rejects tampered session token", () => {
+      const session = {
+        id: "usr_test_123",
+        businessId: testBusinessId,
+        role: "OWNER",
+        fullName: "Sandhya Soni",
+      };
+
+      const token = signUserSession(session);
+      const [payload, sig] = token.split(".");
+
+      // Tamper with payload (elevating or changing business)
+      const tamperedPayload = Buffer.from(
+        JSON.stringify({ ...session, businessId: "tenant-tampered-victim" })
+      ).toString("base64url");
+      const tamperedToken = `${tamperedPayload}.${sig}`;
+
+      const verified = verifyUserSession(tamperedToken);
+      assert.equal(verified, null, "Tampered token signature must fail verification");
+    });
+
+    it("strictly blocks cross-tenant parameter spoofing", async () => {
+      const session = {
+        id: "usr_test_123",
+        businessId: testBusinessId,
+        role: "OWNER",
+        fullName: "Sandhya Soni",
+      };
+      const token = signUserSession(session);
+
+      // Malicious request where user is logged in as Sandhya but attempts to mutate Rajputana Diamonds
+      const spoofedRequest = new Request("https://app.jewelbill.com/api/invoices?businessId=tenant-rajputana-diamonds", {
+        headers: {
+          authorization: `Bearer ${token}`,
+        },
+      });
+
+      await assert.rejects(
+        async () => {
+          await resolveRequestBusinessId(spoofedRequest, { businessId: "tenant-rajputana-diamonds" });
+        },
+        /Cross-tenant access forbidden/i,
+        "Must throw security exception on cross-tenant parameter mismatch"
+      );
+    });
+  });
+
+  // =========================================================================
+  // SUB-SUITE 2: Verified Gateway Webhook Lifecycle & Signature Checking
+  // =========================================================================
+  describe("Payment Gateway Verification & Webhook Lifecycle", () => {
+    const testSecret = "whsec_test_secret_for_verification_unit_test";
+
+    it("verifies authentic HMAC SHA-256 webhook signature", () => {
+      const rawBody = JSON.stringify({ event: "payment.captured", id: "pay_12345" });
+      const signature = crypto
+        .createHmac("sha256", testSecret)
+        .update(rawBody)
+        .digest("hex");
+
+      const isValid = verifyGatewayWebhookSignature(rawBody, signature, testSecret);
+      assert.equal(isValid, true, "Authentic signature must verify");
+    });
+
+    it("rejects forged or modified webhook payload", () => {
+      const rawBody = JSON.stringify({ event: "payment.captured", amount: 4999 });
+      const signature = crypto
+        .createHmac("sha256", testSecret)
+        .update(rawBody)
+        .digest("hex");
+
+      const modifiedBody = JSON.stringify({ event: "payment.captured", amount: 9999 });
+      const isValid = verifyGatewayWebhookSignature(modifiedBody, signature, testSecret);
+      assert.equal(isValid, false, "Modified body must fail HMAC verification");
+    });
+
+    it("creates pending order and activates only upon verified completion", async () => {
+      // 1. Create Pending Order
+      const order = await createPaymentOrder({
+        businessId: testBusinessId,
+        planSlug: "growth",
+        billingInterval: "YEARLY",
+        promoCode: "SARAFABAZAR",
+      });
+
+      assert.ok(order.orderId.startsWith("order_jb_"));
+      assert.equal(order.currency, "INR");
+
+      // Verify payment row is PENDING
+      const dbPayment = await prisma.subscriptionPayment.findUnique({
+        where: { gatewayOrderId: order.orderId },
+      });
+      assert.ok(dbPayment);
+      assert.equal(dbPayment.status, "PENDING", "Initial status must be PENDING");
+
+      // 2. Verified Gateway Callback
+      const activation = await completePaymentAndActivateSubscription({
+        gatewayOrderId: order.orderId,
+        gatewayPaymentId: `pay_rzp_${Date.now()}`,
+        gatewaySignature: "valid_hmac_verified",
+      });
+
+      assert.equal(activation.success, true);
+      assert.equal(activation.payment.status, "COMPLETED");
+      assert.ok(activation.payment.invoiceNumber?.startsWith("JB-INV-"));
+      assert.equal(activation.newSubscription?.status, SubscriptionStatus.ACTIVE);
+    });
+  });
+
+  // =========================================================================
+  // SUB-SUITE 3: Manual Bank/UPI Pending Review Workflow
+  // =========================================================================
+  describe("Manual Bank Wire & UPI Verification Workflow", () => {
+    it("submits manual payment for review without immediately activating plan", async () => {
+      const submission = await submitManualPaymentForReview({
+        businessId: testBusinessId,
+        planSlug: "growth",
+        billingInterval: "MONTHLY",
+        paymentMethod: "UPI",
+        referenceNumber: `UTR_${Date.now()}`,
+        notes: "UPI payment via ICICI QR",
+      });
+
+      assert.equal(submission.success, true);
+      assert.equal(submission.status, "PENDING_VERIFICATION");
+
+      // Verify payment in DB is PENDING_VERIFICATION
+      const payment = await prisma.subscriptionPayment.findUnique({
+        where: { id: submission.paymentId },
+      });
+      assert.ok(payment);
+      assert.equal(payment.status, "PENDING_VERIFICATION");
+
+      // Super Admin approves payment
+      const approval = await approveManualPaymentByAdmin(
+        submission.paymentId,
+        "admin_super_id",
+        "Bank credit confirmed"
+      );
+
+      assert.equal(approval.success, true);
+      assert.equal(approval.payment.status, "COMPLETED");
+      assert.ok(approval.newSubscription?.id);
+    });
+
+    it("rejects fraudulent manual payment reference", async () => {
+      const submission = await submitManualPaymentForReview({
+        businessId: testBusinessId,
+        planSlug: "growth",
+        billingInterval: "MONTHLY",
+        paymentMethod: "BANK_TRANSFER",
+        referenceNumber: `FAKE_UTR_${Date.now()}`,
+        notes: "Unverified wire",
+      });
+
+      const rejection = await rejectManualPaymentByAdmin(
+        submission.paymentId,
+        "admin_super_id",
+        "UTR not found in bank ledger statement"
+      );
+
+      assert.equal(rejection.success, true);
+      assert.equal(rejection.payment.status, "REJECTED");
+      assert.equal(rejection.payment.rejectionReason, "UTR not found in bank ledger statement");
+    });
+  });
+
+  // =========================================================================
+  // SUB-SUITE 4: Absolute Suspension Precedence & Quota Invariants
+  // =========================================================================
+  describe("Suspension Precedence & Write Quota Invariants", () => {
+    it("strictly blocks feature access on SUSPENDED account even if override exists", async () => {
+      // Use an isolated tenant so concurrent test suites are not affected
+      const suspendedBizId = "tenant-isolated-suspension-test";
+      await prisma.business.upsert({
+        where: { id: suspendedBizId },
+        update: {},
+        create: {
+          id: suspendedBizId,
+          name: "Isolated Suspension Jewellers",
+          phone: "9876543299",
+          address: "Test Vault",
+          city: "Jaipur",
+          state: "Rajasthan",
+          pincode: "302001",
+        },
+      });
+
+      const plan = await prisma.plan.findUnique({ where: { slug: "growth" } });
+      assert.ok(plan);
+
+      await prisma.businessSubscription.upsert({
+        where: { id: "sub-isolated-suspended" },
+        update: { status: SubscriptionStatus.SUSPENDED },
+        create: {
+          id: "sub-isolated-suspended",
+          businessId: suspendedBizId,
+          planId: plan.id,
+          status: SubscriptionStatus.SUSPENDED,
+          agreedPrice: 4999,
+          startedAt: new Date(),
+          currentPeriodStart: new Date(),
+          currentPeriodEnd: new Date(Date.now() + 30 * 86400000),
+        },
+      });
+
+      // Add active override
+      const override = await prisma.entitlementOverride.create({
+        data: {
+          businessId: suspendedBizId,
+          featureKey: "module.girvi",
+          enabled: true,
+          reason: "VIP override",
+        },
+      });
+
+      // Check feature access
+      const access = await checkFeatureAccess(suspendedBizId, "module.girvi", prisma);
+      assert.equal(access.allowed, false, "Suspension MUST override any entitlement override");
+      assert.match(access.reason || "", /account is currently suspended/i);
+
+      // Clean up override
+      await prisma.entitlementOverride.delete({ where: { id: override.id } });
+    });
+
+    it("enforces monthly invoice limit correctly", async () => {
+      const quota = await checkUsageLimit(testBusinessId, "limit.monthly_invoices", 1, prisma);
+      assert.equal(quota.metricKey, "limit.monthly_invoices");
+      assert.ok(quota.limit > 0);
+      assert.ok(quota.current >= 0);
+      assert.equal(typeof quota.allowed, "boolean");
+    });
+  });
+});

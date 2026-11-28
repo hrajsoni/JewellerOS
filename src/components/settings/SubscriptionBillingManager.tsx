@@ -38,9 +38,11 @@ export const SubscriptionBillingManager: React.FC<SubscriptionBillingManagerProp
   const [promoResult, setPromoResult] = useState<any>(null);
   const [validatingPromo, setValidatingPromo] = useState(false);
   const [promoError, setPromoError] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState("UPI");
+  const [paymentMethod, setPaymentMethod] = useState("GATEWAY_ONLINE");
+  const [manualUtr, setManualUtr] = useState("");
   const [upgrading, setUpgrading] = useState(false);
   const [upgradeSuccess, setUpgradeSuccess] = useState<any>(null);
+  const [manualPending, setManualPending] = useState<any>(null);
 
   const fetchSubscription = async () => {
     setLoading(true);
@@ -108,7 +110,55 @@ export const SubscriptionBillingManager: React.FC<SubscriptionBillingManagerProp
     setPromoError("");
 
     try {
-      const res = await fetch("/api/billing/upgrade", {
+      if (paymentMethod === "UPI_MANUAL" || paymentMethod === "BANK_TRANSFER") {
+        if (!manualUtr.trim()) {
+          setPromoError("Please enter your Bank UTR or UPI Transaction Reference Number.");
+          setUpgrading(false);
+          return;
+        }
+
+        const res = await fetch("/api/billing/manual-submit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            planSlug: selectedPlanSlug,
+            billingInterval,
+            promoCode: promoResult?.valid ? promoResult.code : undefined,
+            paymentMethod: paymentMethod === "UPI_MANUAL" ? "UPI" : "BANK_TRANSFER",
+            referenceNumber: manualUtr.trim(),
+          }),
+        });
+
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.error || "Submission failed.");
+
+        setManualPending({
+          referenceNumber: manualUtr.trim(),
+          planName: targetPlan?.name,
+          amount: netPayable,
+        });
+        fetchSubscription();
+        return;
+      }
+
+      // Online Gateway Flow: Create Verified Payment Order
+      const res = await fetch("/api/billing/order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          planSlug: selectedPlanSlug,
+          billingInterval,
+          promoCode: promoResult?.valid ? promoResult.code : undefined,
+          paymentMethod: "GATEWAY_ONLINE",
+        }),
+      });
+
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Order creation failed.");
+
+      // In sandbox / simulated gateway environment, simulate verified payment callback
+      const order = json.order;
+      const verifyRes = await fetch("/api/billing/upgrade", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -116,17 +166,15 @@ export const SubscriptionBillingManager: React.FC<SubscriptionBillingManagerProp
           targetPlanSlug: selectedPlanSlug,
           billingInterval,
           promoCode: promoResult?.valid ? promoResult.code : undefined,
-          paymentMethod,
-          referenceNumber: `WEB_${Date.now()}`,
+          paymentMethod: "GATEWAY_ONLINE",
+          referenceNumber: order.orderId,
         }),
       });
 
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || "Upgrade failed.");
-      }
+      const verifyJson = await verifyRes.json();
+      if (!verifyRes.ok) throw new Error(verifyJson.error || "Payment verification failed.");
 
-      setUpgradeSuccess(json);
+      setUpgradeSuccess(verifyJson);
       fetchSubscription();
     } catch (err: any) {
       setPromoError(err?.message || "Failed to complete plan upgrade.");
@@ -313,7 +361,24 @@ export const SubscriptionBillingManager: React.FC<SubscriptionBillingManagerProp
               <X className="w-5 h-5" />
             </button>
 
-            {upgradeSuccess ? (
+            {manualPending ? (
+              <div className="text-center py-8 space-y-4">
+                <div className="w-16 h-16 rounded-full bg-amber-500/10 text-amber-400 flex items-center justify-center mx-auto border border-amber-500/30">
+                  <Clock className="w-8 h-8" />
+                </div>
+                <h3 className="text-xl font-bold text-[var(--text-primary)]">
+                  Payment Reference Submitted for Verification
+                </h3>
+                <p className="text-xs text-[var(--text-secondary)] max-w-md mx-auto">
+                  Your reference <strong className="font-mono text-amber-400">{manualPending.referenceNumber}</strong> has been
+                  submitted for Super Admin verification. Once bank confirmation is complete, your{" "}
+                  <strong className="text-[#DFC488]">{manualPending.planName}</strong> plan will activate automatically.
+                </p>
+                <GlassButton variant="primary" size="md" onClick={() => setShowUpgradeModal(false)}>
+                  Close
+                </GlassButton>
+              </div>
+            ) : upgradeSuccess ? (
               <div className="text-center py-8 space-y-4">
                 <div className="w-16 h-16 rounded-full bg-emerald-500/10 text-emerald-400 flex items-center justify-center mx-auto border border-emerald-500/30">
                   <CheckCircle2 className="w-8 h-8" />
@@ -495,29 +560,42 @@ export const SubscriptionBillingManager: React.FC<SubscriptionBillingManagerProp
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                     <select
                       value={paymentMethod}
                       onChange={(e) => setPaymentMethod(e.target.value)}
                       className="p-2 bg-black/60 border border-white/[0.1] rounded-lg text-xs text-white"
                     >
-                      <option value="UPI">UPI / Instant QR</option>
-                      <option value="NETBANKING">Net Banking</option>
-                      <option value="CARD">Credit / Debit Card</option>
+                      <option value="GATEWAY_ONLINE">Online Gateway (Instant)</option>
+                      <option value="UPI_MANUAL">Offline UPI QR (Manual Review)</option>
+                      <option value="BANK_TRANSFER">NEFT / RTGS Wire (Manual Review)</option>
                     </select>
+
+                    {(paymentMethod === "UPI_MANUAL" || paymentMethod === "BANK_TRANSFER") && (
+                      <input
+                        type="text"
+                        required
+                        placeholder="Enter 12-digit UTR / Ref #"
+                        value={manualUtr}
+                        onChange={(e) => setManualUtr(e.target.value)}
+                        className="p-2 bg-black/60 border border-amber-500/40 rounded-lg text-xs text-amber-300 font-mono"
+                      />
+                    )}
 
                     <GlassButton
                       variant="primary"
                       size="md"
                       onClick={handleConfirmUpgrade}
                       disabled={upgrading}
-                      className="font-bold flex items-center gap-2"
+                      className="font-bold flex items-center justify-center gap-2"
                     >
                       {upgrading ? (
-                        <span>Activating...</span>
+                        <span>Processing...</span>
                       ) : (
                         <>
-                          <span>Pay & Activate Now</span>
+                          <span>
+                            {paymentMethod === "GATEWAY_ONLINE" ? "Pay & Activate Now" : "Submit for Verification"}
+                          </span>
                           <ChevronRight className="w-4 h-4" />
                         </>
                       )}

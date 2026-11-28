@@ -70,6 +70,25 @@ export default function AdminSubscriptionsPage() {
     }
   };
 
+  const handleReviewPayment = async (paymentId: string, action: "APPROVE" | "REJECT") => {
+    try {
+      const res = await fetch(`/api/admin/subscriptions/${paymentId}/review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action,
+          reason: action === "REJECT" ? "UTR mismatch or uncredited wire" : undefined,
+          notes: "Approved via Super Admin Review Ledger",
+        }),
+      });
+      if (res.ok) {
+        fetchSubscriptions();
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -110,7 +129,26 @@ export default function AdminSubscriptionsPage() {
             <tbody className="divide-y divide-slate-800/80">
               {subscriptions.map((sub) => {
                 const lastPayment = sub.payments?.[0];
-                return (
+                const handleReviewPayment = async (paymentId: string, action: "APPROVE" | "REJECT") => {
+    try {
+      const res = await fetch(`/api/admin/subscriptions/${paymentId}/review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action,
+          reason: action === "REJECT" ? "UTR mismatch or uncredited wire" : undefined,
+          notes: "Approved via Super Admin Review Ledger",
+        }),
+      });
+      if (res.ok) {
+        fetchSubscriptions();
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  return (
                   <tr key={sub.id} className="hover:bg-slate-800/30 transition-colors">
                     <td className="py-3 px-4">
                       <div className="font-semibold text-slate-100">{sub.business?.name || "Merchant"}</div>
@@ -145,32 +183,66 @@ export default function AdminSubscriptionsPage() {
                     <td className="py-3 px-4 font-mono text-[11px]">
                       {lastPayment ? (
                         <div>
-                          <div className="text-emerald-400 font-bold">
-                            ₹{Number(lastPayment.netPaid).toLocaleString("en-IN")} ({lastPayment.paymentMethod})
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`font-bold ${
+                                lastPayment.status === "PENDING_VERIFICATION"
+                                  ? "text-amber-400"
+                                  : lastPayment.status === "COMPLETED"
+                                  ? "text-emerald-400"
+                                  : "text-slate-400"
+                              }`}
+                            >
+                              ₹{Number(lastPayment.netPaid).toLocaleString("en-IN")} ({lastPayment.paymentMethod})
+                            </span>
+                            {lastPayment.status === "PENDING_VERIFICATION" && (
+                              <span className="text-[10px] bg-amber-500/10 text-amber-400 border border-amber-500/20 px-1 py-0.2 rounded font-sans">
+                                Pending Review
+                              </span>
+                            )}
                           </div>
-                          <div className="text-slate-500 text-[10px]">{lastPayment.invoiceNumber}</div>
+                          <div className="text-slate-500 text-[10px]">
+                            {lastPayment.gatewayPaymentId ? `UTR: ${lastPayment.gatewayPaymentId}` : lastPayment.invoiceNumber}
+                          </div>
                         </div>
                       ) : (
                         <span className="text-slate-500">No payment yet</span>
                       )}
                     </td>
 
-                    <td className="py-3 px-4 text-right">
-                      <button
-                        onClick={() => {
-                          setSelectedSub(sub);
-                          setPayInput({
-                            amount: Number(sub.agreedPrice) || 4999,
-                            paymentMethod: "UPI",
-                            referenceNumber: `UPI_${Date.now()}`,
-                            extendMonths: 1,
-                            notes: `Manual UPI confirmation for ${sub.business?.name}`,
-                          });
-                        }}
-                        className="px-2.5 py-1 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded text-[11px] font-medium transition-colors"
-                      >
-                        Record Payment
-                      </button>
+                    <td className="py-3 px-4 text-right space-x-1.5">
+                      {lastPayment?.status === "PENDING_VERIFICATION" ? (
+                        <>
+                          <button
+                            onClick={() => handleReviewPayment(lastPayment.id, "APPROVE")}
+                            className="px-2.5 py-1 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 rounded text-[11px] font-semibold transition-colors"
+                          >
+                            Approve UTR
+                          </button>
+                          <button
+                            onClick={() => handleReviewPayment(lastPayment.id, "REJECT")}
+                            className="px-2 py-1 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/30 rounded text-[11px] transition-colors"
+                          >
+                            Reject
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          onClick={() => {
+                            setSelectedSub(sub);
+                            setPayInput({
+                              amount: Number(sub.agreedPrice) || 4999,
+                              paymentMethod: "UPI",
+                              referenceNumber: `UPI_${Date.now()}`,
+                              extendMonths: 1,
+                              notes: `Manual UPI confirmation for ${sub.business?.name}`,
+                            });
+                          }}
+                          className="px-2.5 py-1 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded text-[11px] font-medium transition-colors"
+                        >
+                          Record Payment
+                        </button>
+                      )}
                     </td>
                   </tr>
                 );

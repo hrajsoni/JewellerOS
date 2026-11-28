@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { mapDbStaffMember, mapDbStaffPayment } from "@/lib/prismaMappers";
 import { ensureBusinessRecord, adjustAccountBalance } from "@/lib/prismaBusinessHelper";
 import { resolveRequestBusinessId } from "@/lib/authSessionHelper";
+import { checkUsageLimit } from "@/lib/entitlements/service";
 
 export async function GET(request: Request) {
   try {
@@ -40,6 +41,15 @@ export async function POST(request: Request) {
     await ensureBusinessRecord(businessId);
 
     if (action === "add_staff") {
+      // Enforce Staff Seats Quota and Account Suspension
+      const staffQuota = await checkUsageLimit(businessId, "limit.staff_seats", 1);
+      if (!staffQuota.allowed) {
+        return NextResponse.json(
+          { error: staffQuota.reason || "Staff account limit reached for your plan tier." },
+          { status: 403 }
+        );
+      }
+
       const created = await prisma.staffMember.create({
         data: {
           businessId,

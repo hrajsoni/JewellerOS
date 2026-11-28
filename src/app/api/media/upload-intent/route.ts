@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { buildMediaStorageKey, getPresignedUploadUrl } from "@/lib/media/s3Client";
 import { ALLOWED_MIME_TYPES, MAX_FILE_SIZE_BYTES } from "@/lib/media/imageProcessor";
 import { extractSessionFromRequest } from "@/lib/media/authHelper";
+import { checkUsageLimit } from "@/lib/entitlements/service";
 import crypto from "crypto";
 
 export async function POST(request: Request) {
@@ -36,6 +37,16 @@ export async function POST(request: Request) {
       stockItemId,
       variant = "original",
     } = body;
+
+    // 2. Enforce Storage Quota and Account Suspension
+    const deltaMb = Math.max(1, Math.ceil(Number(fileSize || 0) / (1024 * 1024)));
+    const storageQuota = await checkUsageLimit(session.businessId, "limit.storage_mb", deltaMb);
+    if (!storageQuota.allowed) {
+      return NextResponse.json(
+        { error: storageQuota.reason || "Media cloud storage quota exceeded for your plan." },
+        { status: 403 }
+      );
+    }
 
     // 2. Validate file size
     if (fileSize === undefined || fileSize === null || typeof fileSize !== "number") {

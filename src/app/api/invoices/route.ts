@@ -29,11 +29,21 @@ export async function GET(request: Request) {
 
 import { mapPaymentMethodToDb } from "@/lib/prismaMappers";
 import { ensureBusinessRecord, adjustAccountBalance } from "@/lib/prismaBusinessHelper";
+import { checkUsageLimit } from "@/lib/entitlements/service";
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
     const resolvedBusinessId = await resolveRequestBusinessId(request, body);
+
+    // Enforce Monthly Invoices Quota and Account Suspension
+    const invoiceQuota = await checkUsageLimit(resolvedBusinessId, "limit.monthly_invoices", 1);
+    if (!invoiceQuota.allowed) {
+      return NextResponse.json(
+        { error: invoiceQuota.reason || "Monthly invoice limit exceeded for your plan tier." },
+        { status: 403 }
+      );
+    }
     const {
       businessId = resolvedBusinessId,
       invoiceNumber,

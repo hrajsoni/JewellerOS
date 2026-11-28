@@ -11,11 +11,22 @@ export interface PlatformAdminSession {
   exp: number;
 }
 
-const ADMIN_SECRET =
-  process.env.ADMIN_SESSION_SECRET ||
-  process.env.DATABASE_URL?.slice(-32) ||
-  "jewelbill_platform_super_admin_sec_2026_x!";
+function getAdminSecret(): string {
+  const secret = process.env.ADMIN_SESSION_SECRET;
+  if (!secret || secret.trim().length < 32) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error(
+        "FATAL SECURITY CONFIGURATION: ADMIN_SESSION_SECRET is missing or under 32 characters in production. Refusing to run in insecure state."
+      );
+    }
+    return "dev_local_admin_session_secret_at_least_32_characters_for_hmac_safety";
+  }
+  return secret.trim();
+}
 
+/**
+ * Cryptographically signs a platform admin session using HMAC SHA-256.
+ */
 export function signAdminToken(payload: Omit<PlatformAdminSession, "iat" | "exp">): string {
   const iat = Math.floor(Date.now() / 1000);
   const exp = iat + 60 * 60 * 24; // 24 hours
@@ -23,13 +34,16 @@ export function signAdminToken(payload: Omit<PlatformAdminSession, "iat" | "exp"
 
   const encodedData = Buffer.from(JSON.stringify(fullPayload)).toString("base64url");
   const signature = crypto
-    .createHmac("sha256", ADMIN_SECRET)
+    .createHmac("sha256", getAdminSecret())
     .update(encodedData)
     .digest("base64url");
 
   return `${encodedData}.${signature}`;
 }
 
+/**
+ * Verifies the cryptographic signature and expiration of an admin token using constant-time comparison.
+ */
 export function verifyAdminToken(token: string): PlatformAdminSession | null {
   if (!token || typeof token !== "string" || !token.includes(".")) {
     return null;
@@ -38,23 +52,28 @@ export function verifyAdminToken(token: string): PlatformAdminSession | null {
   const [encodedData, signature] = token.split(".");
   if (!encodedData || !signature) return null;
 
-  const expectedSignature = crypto
-    .createHmac("sha256", ADMIN_SECRET)
-    .update(encodedData)
-    .digest("base64url");
-
-  if (signature !== expectedSignature) {
-    return null;
-  }
-
   try {
+    const expectedSignature = crypto
+      .createHmac("sha256", getAdminSecret())
+      .update(encodedData)
+      .digest("base64url");
+
+    const sigBuf = Buffer.from(signature);
+    const expectedBuf = Buffer.from(expectedSignature);
+
+    if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+      return null;
+    }
+
     const payload: PlatformAdminSession = JSON.parse(
       Buffer.from(encodedData, "base64url").toString("utf8")
     );
+
     const now = Math.floor(Date.now() / 1000);
     if (payload.exp && payload.exp < now) {
       return null;
     }
+
     return payload;
   } catch {
     return null;

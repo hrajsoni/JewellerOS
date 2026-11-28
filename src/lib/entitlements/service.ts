@@ -24,9 +24,15 @@ export async function getBusinessSubscription(
 
   if (!sub) return null;
 
-  // Auto-evaluate trial expiration
+  // Auto-evaluate trial expiration and persist to database
   const now = new Date();
   if (sub.status === SubscriptionStatus.TRIALING && sub.trialEndsAt && now > sub.trialEndsAt) {
+    try {
+      await dbClient.businessSubscription.update({
+        where: { id: sub.id },
+        data: { status: SubscriptionStatus.EXPIRED },
+      });
+    } catch {}
     return {
       ...sub,
       status: SubscriptionStatus.EXPIRED,
@@ -39,13 +45,49 @@ export async function getBusinessSubscription(
 
 /**
  * Checks whether a business is entitled to use a specific feature module.
+ * Strict Precedence:
+ * 1. Account Suspension (Absolute - cannot be bypassed by overrides)
+ * 2. Subscription Expiry (Blocks feature mutations)
+ * 3. Administrative Overrides (Custom merchant allowances)
+ * 4. Plan Entitlements (Base tier capabilities)
  */
 export async function checkFeatureAccess(
   businessId: string,
   featureKey: string,
   dbClient: Prisma.TransactionClient | PrismaClient = prisma
 ): Promise<FeatureAccessResult> {
-  // 1. Check direct merchant override (highest precedence)
+  // 1. Fetch Subscription and Plan FIRST
+  const sub = await getBusinessSubscription(businessId, dbClient);
+
+  if (!sub) {
+    return {
+      allowed: false,
+      featureKey,
+      reason: "No active subscription found for this business. Please choose a plan.",
+    };
+  }
+
+  // Suspension is absolute - no override or plan can bypass platform suspension
+  if (sub.status === SubscriptionStatus.SUSPENDED) {
+    return {
+      allowed: false,
+      featureKey,
+      reason: "Showroom account is currently suspended. Please contact JewelBill Support.",
+      subscriptionStatus: sub.status,
+    };
+  }
+
+  // Expired / Cancelled subscriptions enter read-only mode for mutations
+  if (sub.status === SubscriptionStatus.EXPIRED || sub.status === SubscriptionStatus.CANCELLED) {
+    return {
+      allowed: false,
+      featureKey,
+      reason: "Subscription has expired. Historical records remain accessible in read-only mode.",
+      subscriptionStatus: sub.status,
+    };
+  }
+
+  // 2. Check direct merchant override (applies only to non-suspended accounts)
   const now = new Date();
   const override = await dbClient.entitlementOverride.findFirst({
     where: {
@@ -64,36 +106,7 @@ export async function checkFeatureAccess(
         reason: `Feature access restricted by platform administration: ${override.reason}`,
       };
     }
-    return { allowed: true, featureKey };
-  }
-
-  // 2. Fetch Subscription and Plan
-  const sub = await getBusinessSubscription(businessId, dbClient);
-
-  if (!sub) {
-    return {
-      allowed: false,
-      featureKey,
-      reason: "No active subscription found for this business. Please choose a plan.",
-    };
-  }
-
-  if (sub.status === SubscriptionStatus.SUSPENDED) {
-    return {
-      allowed: false,
-      featureKey,
-      reason: "Showroom account is currently suspended. Please contact JewelBill Support.",
-      subscriptionStatus: sub.status,
-    };
-  }
-
-  if (sub.status === SubscriptionStatus.EXPIRED || sub.status === SubscriptionStatus.CANCELLED) {
-    return {
-      allowed: false,
-      featureKey,
-      reason: "Subscription has expired. Historical records remain accessible in read-only mode.",
-      subscriptionStatus: sub.status,
-    };
+    return { allowed: true, featureKey, subscriptionStatus: sub.status };
   }
 
   // 3. Check Plan Entitlement
@@ -375,7 +388,7 @@ export async function applyPlanUpgrade(params: {
     const netAmount = Math.max(0, basePrice - discountAmount);
 
     // 4. Find or Create Business Subscription
-    let currentSub = await tx.businessSubscription.findFirst({
+    const currentSub = await tx.businessSubscription.findFirst({
       where: { businessId },
       orderBy: { createdAt: "desc" },
     });
@@ -391,42 +404,40 @@ export async function applyPlanUpgrade(params: {
     }
 
     const previousPlanId = currentSub?.planId || null;
+    const previousSubId = currentSub?.id || null;
 
     if (currentSub) {
-      currentSub = await tx.businessSubscription.update({
+      // Full Contract History Preservation: Mark previous subscription SUPERSEDED
+      await tx.businessSubscription.update({
         where: { id: currentSub.id },
         data: {
-          planId: plan.id,
-          status: SubscriptionStatus.ACTIVE,
-          billingInterval,
-          agreedPrice: new Prisma.Decimal(netAmount),
-          currentPeriodStart: now,
-          currentPeriodEnd: periodEnd,
-          cancelAtPeriodEnd: false,
-          notes: `Upgraded to ${plan.name} (${billingInterval})${promoCode ? ` with promo ${promoCode}` : ""}`,
-        },
-      });
-    } else {
-      currentSub = await tx.businessSubscription.create({
-        data: {
-          businessId,
-          planId: plan.id,
-          status: SubscriptionStatus.ACTIVE,
-          billingInterval,
-          agreedPrice: new Prisma.Decimal(netAmount),
-          startedAt: now,
-          currentPeriodStart: now,
-          currentPeriodEnd: periodEnd,
-          notes: `Initial subscription to ${plan.name}`,
+          status: SubscriptionStatus.SUPERSEDED,
+          cancelledAt: now,
+          notes: `Superseded by transition to ${plan.name} (${billingInterval}) on ${now.toISOString()}`,
         },
       });
     }
+
+    // Create fresh active subscription record
+    const activeSub = await tx.businessSubscription.create({
+      data: {
+        businessId,
+        planId: plan.id,
+        status: SubscriptionStatus.ACTIVE,
+        billingInterval,
+        agreedPrice: new Prisma.Decimal(netAmount),
+        startedAt: now,
+        currentPeriodStart: now,
+        currentPeriodEnd: periodEnd,
+        notes: `Contract for ${plan.name} (${billingInterval})${promoCode ? ` with promo ${promoCode}` : ""}`,
+      },
+    });
 
     // 5. Generate Formal Subscription Invoice / Payment Receipt
     const invoiceNumber = `JB-INV-${now.getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`;
     const payment = await tx.subscriptionPayment.create({
       data: {
-        subscriptionId: currentSub.id,
+        subscriptionId: activeSub.id,
         invoiceNumber,
         amount: new Prisma.Decimal(basePrice),
         discountAmount: new Prisma.Decimal(discountAmount),
@@ -447,10 +458,11 @@ export async function applyPlanUpgrade(params: {
         eventType: "PLAN_UPGRADED",
         businessId,
         aggregateType: "Subscription",
-        aggregateId: currentSub.id,
-        idempotencyKey: `upgrade_${currentSub.id}_${now.getTime()}`,
+        aggregateId: activeSub.id,
+        idempotencyKey: `upgrade_${activeSub.id}_${now.getTime()}`,
         payload: {
           previousPlanId,
+          previousSubscriptionId: previousSubId,
           newPlanId: plan.id,
           newPlanName: plan.name,
           paymentId: payment.id,
@@ -467,7 +479,7 @@ export async function applyPlanUpgrade(params: {
 
     return {
       success: true,
-      subscription: currentSub,
+      subscription: activeSub,
       payment,
       netAmount,
       invoiceNumber,

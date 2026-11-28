@@ -14,6 +14,7 @@ import {
   getPhoneSearchVariations,
 } from "@/lib/otpService";
 import { executeAndPropagateEvent } from "@/lib/events/propagationEngine";
+import { signUserSession } from "@/lib/authSessionHelper";
 
 export async function POST(request: Request) {
   try {
@@ -23,8 +24,6 @@ export async function POST(request: Request) {
       email,
       phone,
       pin,
-      role = "OWNER",
-      businessId,
       businessName,
       challengeId,
       otp,
@@ -88,46 +87,30 @@ export async function POST(request: Request) {
 
     const passwordHash = await bcrypt.hash(cleanPin, 8);
 
-    const validRoles = [
-      "OWNER",
-      "ADMIN",
-      "MANAGER",
-      "ACCOUNTANT",
-      "SALESPERSON",
-      "INVENTORY_CLERK",
-      "KARIGAR_MANAGER",
-    ];
-    const safeRole = validRoles.includes(role) ? role : "OWNER";
-
-    // Dynamic Showroom Workspace Creation vs Joining Existing
-    const targetBusinessId = businessId ? String(businessId).trim() : "";
-    const targetBusinessName = businessName ? String(businessName).trim() : "";
+    // Business Registration is strictly for creating a new isolated tenant partition.
+    // The registering user is strictly assigned the OWNER role.
+    const safeRole = "OWNER";
+    const targetBusinessName = businessName ? String(businessName).trim() : `${String(fullName).trim()}'s Jewellers`;
 
     const userRecord = await prisma.$transaction(async (tx) => {
-      let bizRecord = null;
-      if (targetBusinessId) {
-        bizRecord = await tx.business.findUnique({ where: { id: targetBusinessId } });
-      }
+      // Always generate clean, non-colliding dynamic business ID
+      const generatedId = `biz_${Date.now().toString(36)}_${crypto.randomBytes(4).toString("hex")}`;
+      const finalName = targetBusinessName;
 
-      if (!bizRecord) {
-        // Generate clean dynamic business ID
-        const generatedId = `biz_${Date.now().toString(36)}_${crypto.randomBytes(3).toString("hex")}`;
-        const finalName = targetBusinessName || `${String(fullName).trim()}'s Jewellers`;
-
-        bizRecord = await tx.business.create({
-          data: {
-            id: generatedId,
-            name: finalName,
-            legalEntityName: finalName,
-            phone: resolved.cleanPhone || "+91 94140 12345",
-            email: resolved.cleanEmail || null,
-            address: "Sarafa Market",
-            city: "Jaipur",
-            state: "Rajasthan",
-            pincode: "302001",
-            currency: "INR",
-          },
-        });
+      const bizRecord = await tx.business.create({
+        data: {
+          id: generatedId,
+          name: finalName,
+          legalEntityName: finalName,
+          phone: resolved.cleanPhone || "+91 94140 12345",
+          email: resolved.cleanEmail || null,
+          address: "Showroom Vault",
+          city: "Jaipur",
+          state: "Rajasthan",
+          pincode: "302001",
+          currency: "INR",
+        },
+      });
 
         // Create main showroom branch
         await tx.branch.create({
@@ -193,7 +176,6 @@ export async function POST(request: Request) {
             tx
           );
         }
-      }
 
       const createdUser = await tx.user.create({
         data: {
@@ -230,12 +212,12 @@ export async function POST(request: Request) {
       session,
     });
 
-    response.cookies.set("jewellery_os_session", JSON.stringify(session), {
+    response.cookies.set("jewellery_os_session", signUserSession(session), {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
       path: "/",
-      maxAge: 60 * 60 * 12,
+      maxAge: 60 * 60 * 24 * 7, // 7 days signed session
     });
 
     return response;

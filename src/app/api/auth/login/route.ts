@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import bcrypt from "bcryptjs";
 import { verifyAndValidateChallenge, getPhoneSearchVariations } from "@/lib/otpService";
+import { signUserSession } from "@/lib/authSessionHelper";
 
 export async function POST(request: Request) {
   try {
@@ -82,12 +83,12 @@ export async function POST(request: Request) {
       };
 
       const response = NextResponse.json({ success: true, session });
-      response.cookies.set("jewellery_os_session", JSON.stringify(session), {
+      response.cookies.set("jewellery_os_session", signUserSession(session), {
         httpOnly: true,
         secure: process.env.NODE_ENV === "production",
         sameSite: "lax",
         path: "/",
-        maxAge: 60 * 60 * 12,
+        maxAge: 60 * 60 * 24 * 7,
       });
       return response;
     }
@@ -168,12 +169,12 @@ export async function POST(request: Request) {
     };
 
     const response = NextResponse.json({ success: true, session });
-    response.cookies.set("jewellery_os_session", JSON.stringify(session), {
+    response.cookies.set("jewellery_os_session", signUserSession(session), {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
       path: "/",
-      maxAge: 60 * 60 * 12,
+      maxAge: 60 * 60 * 24 * 7,
     });
 
     return response;
