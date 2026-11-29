@@ -69,31 +69,51 @@ export async function queueOutboxEvent(
 }
 
 /**
- * Claims and processes pending outbox events with exponential backoff and dead-letter handling.
- * Can be run in a background worker, via cron, or triggered post-transaction.
+ * Claims and processes pending outbox events using PostgreSQL FOR UPDATE SKIP LOCKED with lease expiry.
+ * - Concurrency Safe: Multiple worker instances will never process the same event.
+ * - Crash Resilient: Recovers abandoned events stuck in PROCESSING for > 5 minutes.
+ * - Independent Notification Dispatch: Retries failed notifications without blocking core business transactions.
  */
 export async function processPendingOutboxEvents(
   batchSize = 20,
   dbClient: PrismaClient = prisma
 ): Promise<ProcessedEventResult[]> {
-  const pendingEvents = await dbClient.platformOutboxEvent.findMany({
-    where: {
-      status: { in: [OutboxEventStatus.PENDING, OutboxEventStatus.FAILED] },
-      retryCount: { lt: 5 },
-    },
-    take: batchSize,
-    orderBy: { createdAt: "asc" },
-  });
+  // Atomic Conditional Claim with Lease Expiry (FOR UPDATE SKIP LOCKED)
+  const claimedEvents = await dbClient.$queryRaw<Array<{
+    id: string;
+    eventType: string;
+    businessId: string | null;
+    aggregateType: string;
+    aggregateId: string;
+    idempotencyKey: string;
+    payload: any;
+    status: OutboxEventStatus;
+    retryCount: number;
+    maxRetries: number;
+    lastError: string | null;
+    processedAt: Date | null;
+    createdAt: Date;
+    updatedAt: Date;
+  }>>`
+    UPDATE platform_outbox_events
+    SET status = 'PROCESSING'::"OutboxEventStatus", "updatedAt" = NOW()
+    WHERE id IN (
+      SELECT id FROM platform_outbox_events
+      WHERE (
+        status IN ('PENDING'::"OutboxEventStatus", 'FAILED'::"OutboxEventStatus")
+        OR (status = 'PROCESSING'::"OutboxEventStatus" AND "updatedAt" < NOW() - INTERVAL '5 minutes')
+      )
+      AND "retryCount" < "maxRetries"
+      ORDER BY "createdAt" ASC
+      LIMIT ${batchSize}
+      FOR UPDATE SKIP LOCKED
+    )
+    RETURNING *;
+  `;
 
   const results: ProcessedEventResult[] = [];
 
-  for (const event of pendingEvents) {
-    // Atomically claim event
-    await dbClient.platformOutboxEvent.update({
-      where: { id: event.id },
-      data: { status: OutboxEventStatus.PROCESSING },
-    });
-
+  for (const event of claimedEvents) {
     try {
       // 1. Cross-Instance Cache Invalidation: Atomically increment entitlementVersion in DB
       if (event.businessId) {
@@ -104,8 +124,8 @@ export async function processPendingOutboxEvents(
       }
 
       // 2. Real Notification Delivery via Resend / TextBee
-      const payload = event.payload as Record<string, any>;
-      if (event.businessId && payload.sendNotification !== false) {
+      const payload = (typeof event.payload === "string" ? JSON.parse(event.payload) : event.payload) as Record<string, any>;
+      if (event.businessId && payload?.sendNotification !== false) {
         await deliverRealNotification(event.businessId, event.eventType, payload, dbClient);
       }
 
@@ -140,7 +160,7 @@ export async function processPendingOutboxEvents(
       results.push({
         id: event.id,
         eventType: event.eventType as any,
-        status: "FAILED",
+        status: isDeadLetter ? "DEAD_LETTER" : "FAILED",
         error: err?.message || String(err),
       });
     }

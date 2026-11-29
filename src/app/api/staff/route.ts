@@ -41,24 +41,26 @@ export async function POST(request: Request) {
     await ensureBusinessRecord(businessId);
 
     if (action === "add_staff") {
-      // Enforce Staff Seats Quota and Account Suspension
-      const staffQuota = await checkUsageLimit(businessId, "limit.staff_seats", 1);
-      if (!staffQuota.allowed) {
-        return NextResponse.json(
-          { error: staffQuota.reason || "Staff account limit reached for your plan tier." },
-          { status: 403 }
-        );
-      }
+      const created = await prisma.$transaction(async (tx) => {
+        // Concurrency Lock: Serializes concurrent staff creation requests
+        await tx.$executeRaw`SELECT id FROM businesses WHERE id = ${businessId} FOR UPDATE`;
 
-      const created = await prisma.staffMember.create({
-        data: {
-          businessId,
-          name: payload.name,
-          phone: payload.phone || "",
-          role: payload.role || "Counter Salesman",
-          monthlySalary: new Prisma.Decimal(payload.monthlySalary || 20000),
-          advanceBalance: new Prisma.Decimal(0),
-        },
+        // Transactional Quota Check
+        const staffQuota = await checkUsageLimit(businessId, "limit.staff_seats", 1, tx);
+        if (!staffQuota.allowed) {
+          throw new Error(staffQuota.reason || "Staff account limit reached for your plan tier.");
+        }
+
+        return await tx.staffMember.create({
+          data: {
+            businessId,
+            name: payload.name,
+            phone: payload.phone || "",
+            role: payload.role || "Counter Salesman",
+            monthlySalary: new Prisma.Decimal(payload.monthlySalary || 20000),
+            advanceBalance: new Prisma.Decimal(0),
+          },
+        });
       });
       return NextResponse.json({ success: true, staff: mapDbStaffMember(created) }, { status: 201 });
     }

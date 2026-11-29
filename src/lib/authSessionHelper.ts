@@ -83,32 +83,12 @@ export function verifyUserSession(token: string): ResolvedUserSession | null {
     }
   }
 
-  // Graceful fallback for local test harnesses (e.g. mock JSON passed in test authorization headers)
-  if (process.env.NODE_ENV !== "production") {
-    try {
-      const parsed = JSON.parse(token);
-      if (parsed && (parsed.businessId || parsed.id)) {
-        return {
-          id: parsed.id,
-          businessId: parsed.businessId,
-          role: parsed.role,
-          fullName: parsed.fullName,
-          email: parsed.email,
-          phone: parsed.phone,
-        };
-      }
-    } catch {
-      if (token.startsWith("tenant-") || token.startsWith("biz_")) {
-        return { businessId: token };
-      }
-    }
-  }
-
   return null;
 }
 
 /**
- * Extracts session object from cookie or authorization header.
+ * Extracts session object exclusively from authenticated cookies or signed Bearer token.
+ * All header spoofing and raw JSON injection are strictly rejected.
  */
 export function extractSessionFromRequest(request: Request, body?: any): ResolvedUserSession | null {
   // 1. Check cookies for jewellery_os_session
@@ -128,27 +108,6 @@ export function extractSessionFromRequest(request: Request, body?: any): Resolve
     const token = authHeader.slice(7).trim();
     const session = verifyUserSession(token);
     if (session) return session;
-  }
-
-  // 3. For test environment backwards-compatibility only
-  if (process.env.NODE_ENV !== "production") {
-    const headerTenant = request.headers.get("x-business-id") || request.headers.get("x-tenant-id");
-    if (headerTenant) {
-      return {
-        id: request.headers.get("x-user-id") || undefined,
-        businessId: headerTenant,
-        role: request.headers.get("x-user-role") || undefined,
-      };
-    }
-
-    if (body?.session?.businessId) {
-      return {
-        id: body.session.id,
-        businessId: body.session.businessId,
-        role: body.session.role,
-        fullName: body.session.fullName,
-      };
-    }
   }
 
   return null;
@@ -174,10 +133,76 @@ export function requireUserSession(
 }
 
 /**
+ * Authoritative resolver for authenticated merchant endpoints.
+ * Strictly requires a cryptographically verified merchant session.
+ * Rejects cross-tenant query or body spoofing with 403.
+ * Fails closed with an error if unauthenticated (NEVER falls back to arbitrary tenants).
+ */
+export async function requireMerchantBusinessId(
+  request: Request,
+  body?: any
+): Promise<string> {
+  const session = extractSessionFromRequest(request, body);
+
+  if (!session?.businessId || !session.businessId.trim()) {
+    throw new Error("Authentication Required: Valid cryptographically signed merchant session is required.");
+  }
+
+  const authTenant = session.businessId.trim();
+
+  // Check query params for cross-tenant tampering attempt
+  try {
+    const url = new URL(request.url);
+    const qTenant = url.searchParams.get("tenantId") || url.searchParams.get("businessId");
+    if (qTenant && qTenant.trim() && qTenant.trim() !== authTenant) {
+      throw new Error(
+        `Security Exception: Cross-tenant access forbidden. You cannot access tenant '${qTenant.trim()}'.`
+      );
+    }
+  } catch (e: any) {
+    if (e.message?.includes("Cross-tenant access forbidden")) throw e;
+  }
+
+  // Check body for cross-tenant tampering attempt
+  if (body) {
+    const bTenant = body.businessId || body.tenantId;
+    if (typeof bTenant === "string" && bTenant.trim() && bTenant.trim() !== authTenant) {
+      throw new Error(
+        `Security Exception: Cross-tenant access forbidden. You cannot mutate tenant '${bTenant.trim()}'.`
+      );
+    }
+  }
+
+  return authTenant;
+}
+
+/**
+ * Resolves businessId for public or semi-public read-only routes (e.g. public metal rate displays).
+ */
+export async function resolvePublicBusinessId(
+  request: Request,
+  explicitFallback?: string
+): Promise<string | null> {
+  try {
+    const url = new URL(request.url);
+    const qTenant = url.searchParams.get("tenantId") || url.searchParams.get("businessId");
+    if (qTenant && qTenant.trim()) {
+      return qTenant.trim();
+    }
+  } catch {}
+
+  if (explicitFallback && explicitFallback.trim()) {
+    return explicitFallback.trim();
+  }
+
+  return null;
+}
+
+/**
  * Resolves the target businessId for an incoming API request with strict tenant isolation:
- * - If user is authenticated, returns session.businessId.
- * - Prevents cross-tenant parameter tampering: if a client tries to specify a businessId
- *   that differs from their authenticated session, throws an error.
+ * - If authenticated, returns session.businessId (verifying no cross-tenant tampering).
+ * - If unauthenticated and an explicit query/fallback is provided, uses it.
+ * - Otherwise strictly fails closed (no silent database fallback to other merchants).
  */
 export async function resolveRequestBusinessId(
   request: Request,
@@ -186,37 +211,11 @@ export async function resolveRequestBusinessId(
 ): Promise<string> {
   const session = extractSessionFromRequest(request, body);
 
-  // If user is authenticated, session.businessId is the ONLY authoritative source
   if (session?.businessId && session.businessId.trim()) {
-    const authTenant = session.businessId.trim();
-
-    // Check query params for tampering attempt
-    try {
-      const url = new URL(request.url);
-      const qTenant = url.searchParams.get("tenantId") || url.searchParams.get("businessId");
-      if (qTenant && qTenant.trim() && qTenant.trim() !== authTenant) {
-        throw new Error(
-          `Security Exception: Cross-tenant access forbidden. You cannot access tenant '${qTenant.trim()}'.`
-        );
-      }
-    } catch (e: any) {
-      if (e.message?.includes("Cross-tenant access forbidden")) throw e;
-    }
-
-    // Check body for tampering attempt
-    if (body) {
-      const bTenant = body.businessId || body.tenantId;
-      if (typeof bTenant === "string" && bTenant.trim() && bTenant.trim() !== authTenant) {
-        throw new Error(
-          `Security Exception: Cross-tenant access forbidden. You cannot mutate tenant '${bTenant.trim()}'.`
-        );
-      }
-    }
-
-    return authTenant;
+    return requireMerchantBusinessId(request, body);
   }
 
-  // Fallback for public / unauthenticated lookup routes (e.g. rates board, public catalog)
+  // Fallback for explicitly requested public / unauthenticated lookup routes
   if (explicitFallback && explicitFallback.trim()) {
     return explicitFallback.trim();
   }
@@ -229,28 +228,12 @@ export async function resolveRequestBusinessId(
     }
   } catch {}
 
-  // Fallback to first business in PostgreSQL for initial public load
-  const primary = await prisma.business.findFirst({
-    select: { id: true },
-    orderBy: { createdAt: "asc" },
-  });
-  if (primary?.id) {
-    return primary.id;
+  if (body) {
+    const bTenant = body.businessId || body.tenantId;
+    if (typeof bTenant === "string" && bTenant.trim()) {
+      return bTenant.trim();
+    }
   }
 
-  // If database is completely uninitialized, provision default showroom
-  const initial = await prisma.business.create({
-    data: {
-      id: "tenant-sandhya-jaipur",
-      name: "Sandhya Jewellers",
-      legalEntityName: "Sandhya Jewellers Private Limited",
-      phone: "+91 94140 12345",
-      address: "Sarafa Bazar, M.I. Road",
-      city: "Jaipur",
-      state: "Rajasthan",
-      pincode: "302001",
-      currency: "INR",
-    },
-  });
-  return initial.id;
+  throw new Error("Security Exception: Tenant context is required. Unauthenticated fallback is forbidden.");
 }

@@ -36,14 +36,6 @@ export async function POST(request: Request) {
     const body = await request.json();
     const resolvedBusinessId = await resolveRequestBusinessId(request, body);
 
-    // Enforce Monthly Invoices Quota and Account Suspension
-    const invoiceQuota = await checkUsageLimit(resolvedBusinessId, "limit.monthly_invoices", 1);
-    if (!invoiceQuota.allowed) {
-      return NextResponse.json(
-        { error: invoiceQuota.reason || "Monthly invoice limit exceeded for your plan tier." },
-        { status: 403 }
-      );
-    }
     const {
       businessId = resolvedBusinessId,
       invoiceNumber,
@@ -79,8 +71,17 @@ export async function POST(request: Request) {
 
     await ensureBusinessRecord(businessId);
 
-    // Execute atomic multi-table transaction (DEF-010, DEF-015)
+    // Execute atomic multi-table transaction with pessimistic tenant lock for concurrency protection
     const result = await prisma.$transaction(async (tx) => {
+      // 1. Concurrency Lock: Serializes concurrent invoice writes for this business
+      await tx.$executeRaw`SELECT id FROM businesses WHERE id = ${businessId} FOR UPDATE`;
+
+      // 2. Transactional Quota Check
+      const invoiceQuota = await checkUsageLimit(businessId, "limit.monthly_invoices", 1, tx);
+      if (!invoiceQuota.allowed) {
+        throw new Error(invoiceQuota.reason || "Monthly invoice limit exceeded for your plan tier.");
+      }
+
       // Resolve or upsert customer safely by phone if present
       let resolvedCustomerId: string | undefined = undefined;
       if (customerId) {

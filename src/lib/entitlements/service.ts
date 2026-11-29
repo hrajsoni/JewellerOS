@@ -168,11 +168,14 @@ export async function checkUsageLimit(
   // 2. Query Current Real-time Consumption from Database
   let current = 0;
   switch (metricKey) {
-    case "limit.staff_seats":
-      current = await dbClient.user.count({
-        where: { businessId, isActive: true },
-      });
+    case "limit.staff_seats": {
+      const [userCount, staffCount] = await Promise.all([
+        dbClient.user.count({ where: { businessId, isActive: true } }),
+        dbClient.staffMember.count({ where: { businessId, status: "active" } }),
+      ]);
+      current = Math.max(userCount, staffCount);
       break;
+    }
 
     case "limit.branches":
       current = await dbClient.branch.count({

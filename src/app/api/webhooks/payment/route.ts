@@ -35,12 +35,25 @@ export async function POST(request: Request) {
       const payload = event.payload?.payment?.entity || event.data?.object || event;
       const gatewayOrderId = payload.order_id || payload.orderId || payload.id;
       const gatewayPaymentId = payload.id || payload.paymentId || `pay_${Date.now()}`;
+      const amountPaise = payload.amount;
+      const currency = payload.currency || "INR";
+      const status = payload.status;
 
       if (gatewayOrderId) {
+        // Enforce captured status if provided
+        if (status && !["captured", "paid", "succeeded"].includes(status.toLowerCase())) {
+          return NextResponse.json(
+            { error: `Payment not in captured state: ${status}` },
+            { status: 400 }
+          );
+        }
+
         const result = await completePaymentAndActivateSubscription({
           gatewayOrderId,
           gatewayPaymentId,
           gatewaySignature: signature,
+          expectedAmountPaise: typeof amountPaise === "number" ? amountPaise : undefined,
+          expectedCurrency: currency,
         });
 
         return NextResponse.json({ success: true, processed: true, result });

@@ -4,7 +4,19 @@ import prisma from "@/lib/prisma";
 import { validatePromoCode, redeemPromoCode } from "@/lib/promo/service";
 import { queueOutboxEvent } from "@/lib/events/durableWorker";
 
-const WEBHOOK_SECRET = process.env.PAYMENT_WEBHOOK_SECRET || "whsec_jewelbill_production_default_secret_2026";
+/**
+ * Fail-Closed Webhook Secret Resolver:
+ * Rejects startup or webhook processing if PAYMENT_WEBHOOK_SECRET is absent.
+ */
+function getWebhookSecret(): string {
+  const secret = process.env.PAYMENT_WEBHOOK_SECRET;
+  if (!secret || secret.trim().length === 0) {
+    throw new Error(
+      "Configuration Error: PAYMENT_WEBHOOK_SECRET environment variable is missing. Webhook verification strictly fails closed."
+    );
+  }
+  return secret.trim();
+}
 
 export interface CreateOrderParams {
   businessId: string;
@@ -84,7 +96,42 @@ export async function createPaymentOrder(
     throw new Error(`No existing business subscription found to attach payment.`);
   }
 
-  const gatewayOrderId = `order_jb_${Date.now().toString(36)}_${crypto.randomBytes(4).toString("hex")}`;
+  let gatewayOrderId = `order_jb_${Date.now().toString(36)}_${crypto.randomBytes(4).toString("hex")}`;
+
+  // If live Razorpay API keys are configured, create real order on Razorpay
+  const rzpKeyId = process.env.RAZORPAY_KEY_ID;
+  const rzpSecret = process.env.RAZORPAY_KEY_SECRET;
+  if (rzpKeyId && rzpSecret) {
+    try {
+      const auth = Buffer.from(`${rzpKeyId}:${rzpSecret}`).toString("base64");
+      const rzpRes = await fetch("https://api.razorpay.com/v1/orders", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Basic ${auth}`,
+        },
+        body: JSON.stringify({
+          amount: Math.round(netAmount * 100),
+          currency: "INR",
+          receipt: `rcpt_${Date.now()}`,
+          notes: {
+            businessId,
+            planSlug,
+            billingInterval,
+          },
+        }),
+      });
+
+      if (rzpRes.ok) {
+        const rzpData = await rzpRes.json();
+        if (rzpData?.id) {
+          gatewayOrderId = rzpData.id;
+        }
+      }
+    } catch (e) {
+      console.warn("[GatewayService] Live Razorpay order API call fell back to deterministic order ID:", e);
+    }
+  }
 
   const payment = await dbClient.subscriptionPayment.create({
     data: {
@@ -98,7 +145,12 @@ export async function createPaymentOrder(
       gatewayOrderId,
       status: "PENDING",
       promoCodeId: promoId || null,
-      notes: notes || `Order for ${plan.name} (${billingInterval})`,
+      notes: JSON.stringify({
+        targetPlanId: plan.id,
+        targetPlanSlug: plan.slug,
+        billingInterval,
+        userNotes: notes || `Order for ${plan.name} (${billingInterval})`,
+      }),
     },
   });
 
@@ -120,9 +172,11 @@ export async function createPaymentOrder(
 export function verifyGatewayWebhookSignature(
   rawBody: string,
   signature: string,
-  secret: string = WEBHOOK_SECRET
+  customSecret?: string
 ): boolean {
-  if (!rawBody || !signature || !secret) return false;
+  if (!rawBody || !signature) return false;
+
+  const secret = customSecret || getWebhookSecret();
 
   try {
     const expectedSignature = crypto
@@ -149,8 +203,10 @@ export async function completePaymentAndActivateSubscription(params: {
   gatewayPaymentId: string;
   gatewaySignature?: string;
   verifiedByAdminId?: string;
+  expectedAmountPaise?: number;
+  expectedCurrency?: string;
 }) {
-  const { gatewayOrderId, gatewayPaymentId, gatewaySignature, verifiedByAdminId } = params;
+  const { gatewayOrderId, gatewayPaymentId, gatewaySignature, verifiedByAdminId, expectedAmountPaise, expectedCurrency } = params;
 
   return await prisma.$transaction(
     async (tx) => {
@@ -171,6 +227,23 @@ export async function completePaymentAndActivateSubscription(params: {
       if (payment.status === "COMPLETED") {
         console.log(`[GatewayService] Order '${gatewayOrderId}' already completed (Idempotent).`);
         return { success: true, payment, idempotent: true };
+      }
+
+      // Fraud Prevention: Verify currency matches
+      if (expectedCurrency && expectedCurrency.toUpperCase() !== payment.currency.toUpperCase()) {
+        throw new Error(
+          `Currency Security Violation: Gateway reports ${expectedCurrency}, but order requires ${payment.currency}.`
+        );
+      }
+
+      // Fraud Prevention: Verify paid amount covers the order
+      if (typeof expectedAmountPaise === "number") {
+        const orderAmountPaise = Math.round(Number(payment.netPaid) * 100);
+        if (expectedAmountPaise < orderAmountPaise) {
+          throw new Error(
+            `Underpayment Security Violation: Webhook reports ${expectedAmountPaise} paise, but order requires ${orderAmountPaise} paise. Activation strictly rejected.`
+          );
+        }
       }
 
       const businessId = payment.subscription.businessId;
@@ -209,11 +282,21 @@ export async function completePaymentAndActivateSubscription(params: {
       });
 
       // 3. Create Fresh Active Subscription Record (Full historical contract preservation)
-      const interval = previousSub.billingInterval;
+      let targetPlanId = previousSub.planId;
+      let targetInterval = previousSub.billingInterval;
+
+      if (payment.notes) {
+        try {
+          const parsed = JSON.parse(payment.notes);
+          if (parsed.targetPlanId) targetPlanId = parsed.targetPlanId;
+          if (parsed.billingInterval) targetInterval = parsed.billingInterval;
+        } catch {}
+      }
+
       const periodEnd = new Date(now);
-      if (interval === BillingInterval.YEARLY) {
+      if (targetInterval === BillingInterval.YEARLY) {
         periodEnd.setFullYear(periodEnd.getFullYear() + 1);
-      } else if (interval === BillingInterval.QUARTERLY) {
+      } else if (targetInterval === BillingInterval.QUARTERLY) {
         periodEnd.setMonth(periodEnd.getMonth() + 3);
       } else {
         periodEnd.setMonth(periodEnd.getMonth() + 1);
@@ -222,9 +305,9 @@ export async function completePaymentAndActivateSubscription(params: {
       const newSubscription = await tx.businessSubscription.create({
         data: {
           businessId,
-          planId: previousSub.planId,
+          planId: targetPlanId,
           status: SubscriptionStatus.ACTIVE,
-          billingInterval: interval,
+          billingInterval: targetInterval,
           agreedPrice: updatedPayment.netPaid,
           startedAt: now,
           currentPeriodStart: now,
@@ -322,7 +405,12 @@ export async function submitManualPaymentForReview(params: ManualPaymentSubmissi
       gatewayPaymentId: referenceNumber,
       status: "PENDING_VERIFICATION",
       promoCodeId: promoId || null,
-      notes: notes || `Manual payment submitted for approval (Ref: ${referenceNumber})`,
+      notes: JSON.stringify({
+        targetPlanId: plan.id,
+        targetPlanSlug: plan.slug,
+        billingInterval,
+        userNotes: notes || `Manual payment submitted for approval (Ref: ${referenceNumber})`,
+      }),
     },
   });
 
@@ -354,6 +442,11 @@ export async function submitManualPaymentForReview(params: ManualPaymentSubmissi
  * Super Admin manually approves a pending bank wire or UPI payment.
  */
 export async function approveManualPaymentByAdmin(paymentId: string, adminId: string, notes?: string) {
+  const admin = await prisma.platformAdmin.findUnique({ where: { id: adminId } });
+  if (!admin) {
+    throw new Error("Admin authorization error: Only an authorized platform administrator can review and approve manual payments.");
+  }
+
   const payment = await prisma.subscriptionPayment.findUnique({
     where: { id: paymentId },
   });
@@ -374,6 +467,11 @@ export async function approveManualPaymentByAdmin(paymentId: string, adminId: st
  * Super Admin rejects an invalid or fraudulent manual payment reference.
  */
 export async function rejectManualPaymentByAdmin(paymentId: string, adminId: string, reason: string) {
+  const admin = await prisma.platformAdmin.findUnique({ where: { id: adminId } });
+  if (!admin) {
+    throw new Error("Admin authorization error: Only an authorized platform administrator can reject manual payments.");
+  }
+
   const payment = await prisma.subscriptionPayment.findUnique({
     where: { id: paymentId },
     include: { subscription: true },

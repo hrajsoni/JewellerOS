@@ -26,6 +26,6 @@ export interface CreateOutboxEventParams {
 export interface ProcessedEventResult {
   id: string;
   eventType: OutboxEventType;
-  status: "COMPLETED" | "FAILED";
+  status: "COMPLETED" | "FAILED" | "DEAD_LETTER";
   error?: string;
 }

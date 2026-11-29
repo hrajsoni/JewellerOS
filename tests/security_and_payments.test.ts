@@ -127,7 +127,7 @@ describe("JewelBill Security Hardening & Payment Integrity Tests", () => {
         promoCode: "SARAFABAZAR",
       });
 
-      assert.ok(order.orderId.startsWith("order_jb_"));
+      assert.ok(order.orderId.startsWith("order_"));
       assert.equal(order.currency, "INR");
 
       // Verify payment row is PENDING
@@ -175,10 +175,22 @@ describe("JewelBill Security Hardening & Payment Integrity Tests", () => {
       assert.ok(payment);
       assert.equal(payment.status, "PENDING_VERIFICATION");
 
-      // Super Admin approves payment
+      // Super Admin approves payment (requires authorized platform administrator)
+      let admin = await prisma.platformAdmin.findFirst();
+      if (!admin) {
+        admin = await prisma.platformAdmin.create({
+          data: {
+            email: "admin.sec@jewelbill.com",
+            name: "Security Admin",
+            passwordHash: "$2a$10$abcdefghijklmnopqrstuvwxyz1234567890",
+            role: "SUPER_ADMIN",
+          },
+        });
+      }
+
       const approval = await approveManualPaymentByAdmin(
         submission.paymentId,
-        "admin_super_id",
+        admin.id,
         "Bank credit confirmed"
       );
 
@@ -188,6 +200,18 @@ describe("JewelBill Security Hardening & Payment Integrity Tests", () => {
     });
 
     it("rejects fraudulent manual payment reference", async () => {
+      let admin = await prisma.platformAdmin.findFirst();
+      if (!admin) {
+        admin = await prisma.platformAdmin.create({
+          data: {
+            email: "admin.sec@jewelbill.com",
+            name: "Security Admin",
+            passwordHash: "$2a$10$abcdefghijklmnopqrstuvwxyz1234567890",
+            role: "SUPER_ADMIN",
+          },
+        });
+      }
+
       const submission = await submitManualPaymentForReview({
         businessId: testBusinessId,
         planSlug: "growth",
@@ -199,7 +223,7 @@ describe("JewelBill Security Hardening & Payment Integrity Tests", () => {
 
       const rejection = await rejectManualPaymentByAdmin(
         submission.paymentId,
-        "admin_super_id",
+        admin.id,
         "UTR not found in bank ledger statement"
       );
 

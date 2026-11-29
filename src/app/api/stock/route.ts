@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { resolveRequestBusinessId } from "@/lib/authSessionHelper";
+import { checkUsageLimit } from "@/lib/entitlements/service";
 
 export async function GET(request: Request) {
   try {
@@ -77,6 +78,15 @@ export async function POST(request: Request) {
         : "PERCENTAGE";
 
     const created = await prisma.$transaction(async (tx) => {
+      // 1. Concurrency Lock: Serializes concurrent stock creation for this business
+      await tx.$executeRaw`SELECT id FROM businesses WHERE id = ${businessId} FOR UPDATE`;
+
+      // 2. Transactional Quota Check
+      const stockQuota = await checkUsageLimit(businessId, "limit.stock_items", 1, tx);
+      if (!stockQuota.allowed) {
+        throw new Error(stockQuota.reason || "Stock inventory allowance reached for your plan tier.");
+      }
+
       // Find or create category product
       let product = await tx.product.findFirst({
         where: { businessId, name: title, category },
