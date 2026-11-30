@@ -31,7 +31,6 @@ export async function GET(request: Request) {
     const tenantId = await resolveRequestBusinessId(request);
 
     const [
-      businesses,
       business,
       metalRatesRaw,
       stockRaw,
@@ -55,7 +54,6 @@ export async function GET(request: Request) {
       staffPaymentsRaw,
       settingsRaw,
     ] = await Promise.all([
-      prisma.business.findMany({ orderBy: { createdAt: "asc" } }),
       prisma.business.findUnique({ where: { id: tenantId } }),
       prisma.metalRate.findMany({
         where: { businessId: tenantId },
@@ -172,7 +170,7 @@ export async function GET(request: Request) {
     return NextResponse.json({
       success: true,
       tenantId,
-      tenants: businesses.map((b) => mapDbBusinessToTenant(b)),
+      tenants: business ? [mapDbBusinessToTenant(business)] : [],
       rates: rateRecord,
       stockItems: stockRaw.map(mapDbStockItem),
       invoices: invoicesRaw.map((inv) => mapDbInvoice(inv, business)),

@@ -31,6 +31,7 @@ export async function POST(request: Request) {
       const verified = await verifyAndValidateChallenge({
         challengeId: String(challengeId),
         otp: otp ? String(otp) : undefined,
+        expectedPurpose: "LOGIN",
         consume: true,
       });
 
@@ -115,20 +116,7 @@ export async function POST(request: Request) {
       include: { business: true },
     });
 
-    // Fallback search across all businesses if tenant filter didn't match
-    const resolvedUser =
-      user ||
-      (tenantId
-        ? await prisma.user.findFirst({
-            where: {
-              OR: [
-                { email: cleanInput },
-                ...phoneVars.map((v) => ({ phone: { contains: v } })),
-              ],
-            },
-            include: { business: true },
-          })
-        : null);
+    const resolvedUser = user;
 
     if (!resolvedUser) {
       return NextResponse.json(

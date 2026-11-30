@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import {
   verifyGatewayWebhookSignature,
   completePaymentAndActivateSubscription,
+  handlePaymentFailure,
+  handleRefundProcessed,
 } from "@/lib/payments/gatewayService";
 
 export async function POST(request: Request) {
@@ -30,7 +32,7 @@ export async function POST(request: Request) {
     const event = JSON.parse(rawBody);
     const eventType = event.event || event.type || "payment.captured";
 
-    // Handle payment capture / authorization
+    // 1. Payment Captured / Succeeded
     if (eventType === "payment.captured" || eventType === "order.paid" || eventType === "payment_intent.succeeded") {
       const payload = event.payload?.payment?.entity || event.data?.object || event;
       const gatewayOrderId = payload.order_id || payload.orderId || payload.id;
@@ -60,7 +62,41 @@ export async function POST(request: Request) {
       }
     }
 
-    return NextResponse.json({ success: true, message: "Webhook received and logged." });
+    // 2. Payment Failed
+    if (eventType === "payment.failed" || eventType === "payment_intent.payment_failed") {
+      const payload = event.payload?.payment?.entity || event.data?.object || event;
+      const gatewayOrderId = payload.order_id || payload.orderId;
+      const gatewayPaymentId = payload.id || payload.paymentId;
+      const reason = payload.error_description || payload.error_reason || "Payment capture failed";
+
+      const updated = await handlePaymentFailure({
+        gatewayOrderId,
+        gatewayPaymentId,
+        reason,
+      });
+
+      return NextResponse.json({ success: true, processed: true, action: "PAYMENT_FAILED", record: updated });
+    }
+
+    // 3. Refund Processed
+    if (eventType === "refund.processed" || eventType === "refund.created" || eventType === "charge.refunded") {
+      const payload = event.payload?.refund?.entity || event.data?.object || event;
+      const gatewayPaymentId = payload.payment_id || payload.charge;
+      const gatewayRefundId = payload.id;
+      const refundAmountPaise = payload.amount;
+      const reason = payload.notes?.reason || "Customer refund processed via gateway";
+
+      const updated = await handleRefundProcessed({
+        gatewayPaymentId,
+        gatewayRefundId,
+        refundAmountPaise,
+        reason,
+      });
+
+      return NextResponse.json({ success: true, processed: true, action: "REFUND_PROCESSED", record: updated });
+    }
+
+    return NextResponse.json({ success: true, message: `Webhook '${eventType}' received and logged.` });
   } catch (error: any) {
     return NextResponse.json(
       { error: "Webhook processing failure.", details: String(error) },

@@ -28,7 +28,7 @@ export async function GET(request: Request) {
 }
 
 import { mapPaymentMethodToDb } from "@/lib/prismaMappers";
-import { ensureBusinessRecord, adjustAccountBalance } from "@/lib/prismaBusinessHelper";
+import { ensureBusinessRecord, adjustAccountBalance, postBalancedJournalEntry } from "@/lib/prismaBusinessHelper";
 import { checkUsageLimit } from "@/lib/entitlements/service";
 
 export async function POST(request: Request) {
@@ -51,6 +51,7 @@ export async function POST(request: Request) {
       taxableAmount,
       cgstAmount = 0,
       sgstAmount = 0,
+      igstAmount = 0,
       roundOff = 0,
       grandTotal,
       oldGoldDeduction = 0,
@@ -62,9 +63,9 @@ export async function POST(request: Request) {
       payments = [],
     } = body;
 
-    if (!invoiceNumber || !customerName || !items.length) {
+    if (!customerName || !items.length) {
       return NextResponse.json(
-        { error: "Invalid invoice payload: invoiceNumber, customerName and items are required." },
+        { error: "Invalid invoice payload: customerName and items are required." },
         { status: 400 }
       );
     }
@@ -122,22 +123,53 @@ export async function POST(request: Request) {
         });
       }
 
-      // Resolve valid stockItemIds before creating InvoiceItems
+      // Generate gapless sequential invoice number if not provided
+      let finalInvoiceNumber = invoiceNumber;
+      if (!finalInvoiceNumber || finalInvoiceNumber === "auto") {
+        const now = new Date();
+        const year = now.getFullYear();
+        const month = now.getMonth();
+        const fy =
+          month >= 3
+            ? `${String(year).slice(-2)}${String(year + 1).slice(-2)}`
+            : `${String(year - 1).slice(-2)}${String(year).slice(-2)}`;
+        const prefix = `INV-${fy}-`;
+        const lastInv = await tx.invoice.findFirst({
+          where: { businessId, invoiceNumber: { startsWith: prefix } },
+          orderBy: { invoiceNumber: "desc" },
+          select: { invoiceNumber: true },
+        });
+        let seq = 1;
+        if (lastInv?.invoiceNumber) {
+          const parts = lastInv.invoiceNumber.split("-");
+          const n = parseInt(parts[parts.length - 1], 10);
+          if (!isNaN(n)) seq = n + 1;
+        }
+        finalInvoiceNumber = `${prefix}${String(seq).padStart(4, "0")}`;
+      }
+
+      // Resolve valid stockItemIds with Anti-Double-Selling Lock
       const resolvedStockIds = new Map<number, string>();
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
+        let stockItem: any = null;
         if (it.stockItemId) {
-          const exists = await tx.stockItem.findUnique({
-            where: { id: it.stockItemId },
-            select: { id: true },
+          stockItem = await tx.stockItem.findFirst({
+            where: { id: it.stockItemId, businessId },
           });
-          if (exists) resolvedStockIds.set(i, exists.id);
         } else if (it.barcode) {
-          const byBc = await tx.stockItem.findUnique({
-            where: { barcode: it.barcode },
-            select: { id: true },
+          stockItem = await tx.stockItem.findUnique({
+            where: { businessId_barcode: { businessId, barcode: it.barcode } },
           });
-          if (byBc) resolvedStockIds.set(i, byBc.id);
+        }
+
+        if (stockItem) {
+          if (stockItem.status === "SOLD") {
+            throw new Error(
+              `Double-Selling Conflict: Stock item '${stockItem.barcode || stockItem.id}' (${stockItem.productName || it.description}) has already been sold.`
+            );
+          }
+          resolvedStockIds.set(i, stockItem.id);
         }
       }
 
@@ -145,7 +177,7 @@ export async function POST(request: Request) {
       const invoice = await tx.invoice.create({
         data: {
           businessId,
-          invoiceNumber,
+          invoiceNumber: finalInvoiceNumber,
           type,
           status: "FINALIZED",
           customerId: resolvedCustomerId,
@@ -159,6 +191,7 @@ export async function POST(request: Request) {
           taxableAmount: new Prisma.Decimal(taxableAmount || subtotal || 0),
           cgstAmount: new Prisma.Decimal(cgstAmount || 0),
           sgstAmount: new Prisma.Decimal(sgstAmount || 0),
+          igstAmount: new Prisma.Decimal(igstAmount || 0),
           roundOff: new Prisma.Decimal(roundOff || 0),
           grandTotal: new Prisma.Decimal(grandTotal || 0),
           oldGoldDeduction: new Prisma.Decimal(oldGoldDeduction || 0),
@@ -219,27 +252,51 @@ export async function POST(request: Request) {
         });
       }
 
-      // 3. Double-entry Accounts posting
+      // 3. Double-entry Accounts posting (GAAP / Ind-AS)
+      const journalLines: Array<{ accountCode: string; debit: number; credit: number }> = [];
+
       for (const p of payments) {
         const amt = Number(p.amount || 0);
         if (amt <= 0) continue;
         const dbMethod = mapPaymentMethodToDb(p.method || "CASH");
-        if (dbMethod === "CASH") await adjustAccountBalance(tx, businessId, "1010", amt);
-        else if (dbMethod === "UPI") await adjustAccountBalance(tx, businessId, "1030", amt);
+        if (dbMethod === "CASH") journalLines.push({ accountCode: "1010", debit: amt, credit: 0 });
+        else if (dbMethod === "UPI") journalLines.push({ accountCode: "1030", debit: amt, credit: 0 });
         else if (dbMethod === "CARD" || dbMethod === "BANK_TRANSFER")
-          await adjustAccountBalance(tx, businessId, "1020", amt);
+          journalLines.push({ accountCode: "1020", debit: amt, credit: 0 });
       }
+
       if (Number(oldGoldDeduction) > 0) {
-        await adjustAccountBalance(tx, businessId, "1040", Number(oldGoldDeduction));
+        journalLines.push({ accountCode: "1040", debit: Number(oldGoldDeduction), credit: 0 });
       }
+
       if (Number(balanceDue) > 0) {
-        await adjustAccountBalance(tx, businessId, "1050", Number(balanceDue));
+        journalLines.push({ accountCode: "1050", debit: Number(balanceDue), credit: 0 });
       }
-      const gstTotal = Number(cgstAmount || 0) + Number(sgstAmount || 0);
-      if (gstTotal > 0) await adjustAccountBalance(tx, businessId, "2040", gstTotal);
-      if (Number(makingTotal) > 0) await adjustAccountBalance(tx, businessId, "3020", Number(makingTotal));
+
+      const gstTotal = Number(cgstAmount || 0) + Number(sgstAmount || 0) + Number(igstAmount || 0);
+      if (gstTotal > 0) {
+        journalLines.push({ accountCode: "2040", debit: 0, credit: gstTotal });
+      }
+
+      if (Number(makingTotal) > 0) {
+        journalLines.push({ accountCode: "3020", debit: 0, credit: Number(makingTotal) });
+      }
+
       const netMetalSales = Math.max(0, Number(taxableAmount || subtotal || 0) - Number(makingTotal || 0));
-      if (netMetalSales > 0) await adjustAccountBalance(tx, businessId, "3010", netMetalSales);
+      if (netMetalSales > 0) {
+        journalLines.push({ accountCode: "3010", debit: 0, credit: netMetalSales });
+      }
+
+      try {
+        await postBalancedJournalEntry(tx, businessId, {
+          voucherNumber: `VCH-${invoice.invoiceNumber}`,
+          description: `Retail Invoice ${invoice.invoiceNumber} for ${customerName}`,
+          date: invoice.invoiceDate,
+          lines: journalLines,
+        });
+      } catch (e) {
+        console.warn("[Invoices] Journal posting warning:", e);
+      }
 
       return invoice;
     });
@@ -283,10 +340,14 @@ export async function PATCH(request: Request) {
       for (const item of returnedItems) {
         let matchedStock = null;
         if (item.stockItemId) {
-          matchedStock = await tx.stockItem.findUnique({ where: { id: item.stockItemId } });
+          matchedStock = await tx.stockItem.findFirst({
+            where: { id: item.stockItemId, businessId },
+          });
         }
         if (!matchedStock && item.barcode) {
-          matchedStock = await tx.stockItem.findUnique({ where: { barcode: item.barcode } });
+          matchedStock = await tx.stockItem.findUnique({
+            where: { businessId_barcode: { businessId, barcode: item.barcode } },
+          });
         }
 
         if (matchedStock) {

@@ -156,34 +156,97 @@ export const SubscriptionBillingManager: React.FC<SubscriptionBillingManagerProp
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Order creation failed.");
 
-      // In sandbox / simulated gateway environment, simulate verified payment callback
       const order = json.order;
-      const verifyRes = await fetch("/api/billing/upgrade", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          businessId: tenantId,
-          targetPlanSlug: selectedPlanSlug,
-          billingInterval,
-          promoCode: promoResult?.valid ? promoResult.code : undefined,
-          paymentMethod: "GATEWAY_ONLINE",
-          referenceNumber: order.orderId,
-        }),
+
+      // Load Razorpay Checkout SDK dynamically
+      const loadScript = (): Promise<boolean> => {
+        return new Promise((resolve) => {
+          if (typeof window === "undefined") return resolve(false);
+          if ((window as any).Razorpay) return resolve(true);
+          const script = document.createElement("script");
+          script.src = "https://checkout.razorpay.com/v1/checkout.js";
+          script.async = true;
+          script.onload = () => resolve(true);
+          script.onerror = () => resolve(false);
+          document.body.appendChild(script);
+        });
+      };
+
+      const scriptLoaded = await loadScript();
+      if (!scriptLoaded || !(window as any).Razorpay) {
+        throw new Error("Unable to load Razorpay checkout script. Please check your internet connection.");
+      }
+
+      const options = {
+        key: order.keyId,
+        amount: Math.round(Number(order.amount) * 100),
+        currency: order.currency || "INR",
+        name: "JewelBill SaaS",
+        description: `Upgrade to ${order.planName} (${order.billingInterval})`,
+        order_id: order.orderId,
+        handler: async function (response: any) {
+          try {
+            setUpgrading(true);
+            const verifyRes = await fetch("/api/billing/upgrade", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                businessId: tenantId,
+                targetPlanSlug: selectedPlanSlug,
+                billingInterval,
+                promoCode: promoResult?.valid ? promoResult.code : undefined,
+                paymentMethod: "GATEWAY_ONLINE",
+                razorpayOrderId: response.razorpay_order_id,
+                razorpayPaymentId: response.razorpay_payment_id,
+                razorpaySignature: response.razorpay_signature,
+              }),
+            });
+
+            const verifyJson = await verifyRes.json();
+            if (!verifyRes.ok) throw new Error(verifyJson.error || "Payment verification failed.");
+
+            setUpgradeSuccess({
+              planName: order.planName,
+              invoiceNumber: verifyJson.invoiceNumber,
+              netAmount: order.amount,
+            });
+            fetchSubscription();
+          } catch (err: any) {
+            setPromoError(err?.message || "Failed to verify payment with gateway.");
+          } finally {
+            setUpgrading(false);
+          }
+        },
+        prefill: {
+          name: sub?.businessName || "",
+          email: sub?.businessEmail || "",
+        },
+        theme: {
+          color: "#C5A059",
+        },
+        modal: {
+          ondismiss: function () {
+            setUpgrading(false);
+          },
+        },
+      };
+
+      const rzp = new (window as any).Razorpay(options);
+      rzp.on("payment.failed", function (resp: any) {
+        setPromoError(resp.error?.description || "Payment failed at checkout gateway.");
+        setUpgrading(false);
       });
-
-      const verifyJson = await verifyRes.json();
-      if (!verifyRes.ok) throw new Error(verifyJson.error || "Payment verification failed.");
-
-      setUpgradeSuccess(verifyJson);
-      fetchSubscription();
+      rzp.open();
     } catch (err: any) {
       setPromoError(err?.message || "Failed to complete plan upgrade.");
     } finally {
-      setUpgrading(false);
+      // setUpgrading(false) is handled in modal callbacks for online checkout
     }
   };
 
-  const netPayable = promoResult?.valid ? promoResult.finalPrice : basePrice;
+  const taxableAmount = promoResult?.valid ? promoResult.finalPrice : basePrice;
+  const gstAmount = Math.round(taxableAmount * 18) / 100;
+  const netPayable = Math.round((taxableAmount + gstAmount) * 100) / 100;
 
   return (
     <div className="space-y-6">
@@ -549,57 +612,81 @@ export const SubscriptionBillingManager: React.FC<SubscriptionBillingManagerProp
                 </div>
 
                 {/* Net Summary & Checkout Button */}
-                <div className="p-4 bg-[#C5A059]/10 border border-[#C5A059]/20 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div>
-                    <div className="text-xs text-slate-400">Total Net Amount Payable:</div>
-                    <div className="text-2xl font-bold font-mono text-[#DFC488]">
-                      ₹{netPayable.toLocaleString("en-IN")}{" "}
-                      <span className="text-xs font-normal text-slate-400">
-                        (+ GST applicable · Instant Activation)
-                      </span>
+                <div className="p-4 bg-[#C5A059]/10 border border-[#C5A059]/20 rounded-xl space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <div className="text-xs text-slate-400">Total Net Amount Payable (Incl. 18% GST):</div>
+                      <div className="text-2xl font-bold font-mono text-[#DFC488] flex items-baseline gap-2">
+                        ₹{netPayable.toLocaleString("en-IN")}
+                        <span className="text-[11px] font-normal text-slate-400">
+                          (SAC 998314 · Instant Activation)
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                      <select
+                        value={paymentMethod}
+                        onChange={(e) => setPaymentMethod(e.target.value)}
+                        className="p-2 bg-black/60 border border-white/[0.1] rounded-lg text-xs text-white"
+                      >
+                        <option value="GATEWAY_ONLINE">Online Gateway (Instant)</option>
+                        <option value="UPI_MANUAL">Offline UPI QR (Manual Review)</option>
+                        <option value="BANK_TRANSFER">NEFT / RTGS Wire (Manual Review)</option>
+                      </select>
+
+                      {(paymentMethod === "UPI_MANUAL" || paymentMethod === "BANK_TRANSFER") && (
+                        <input
+                          type="text"
+                          required
+                          placeholder="Enter 12-digit UTR / Ref #"
+                          value={manualUtr}
+                          onChange={(e) => setManualUtr(e.target.value)}
+                          className="p-2 bg-black/60 border border-amber-500/40 rounded-lg text-xs text-amber-300 font-mono"
+                        />
+                      )}
+
+                      <GlassButton
+                        variant="primary"
+                        size="md"
+                        onClick={handleConfirmUpgrade}
+                        disabled={upgrading}
+                        className="font-bold flex items-center justify-center gap-2"
+                      >
+                        {upgrading ? (
+                          <span>Processing...</span>
+                        ) : (
+                          <>
+                            <span>
+                              {paymentMethod === "GATEWAY_ONLINE" ? "Pay & Activate Now" : "Submit for Verification"}
+                            </span>
+                            <ChevronRight className="w-4 h-4" />
+                          </>
+                        )}
+                      </GlassButton>
                     </div>
                   </div>
 
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                    <select
-                      value={paymentMethod}
-                      onChange={(e) => setPaymentMethod(e.target.value)}
-                      className="p-2 bg-black/60 border border-white/[0.1] rounded-lg text-xs text-white"
-                    >
-                      <option value="GATEWAY_ONLINE">Online Gateway (Instant)</option>
-                      <option value="UPI_MANUAL">Offline UPI QR (Manual Review)</option>
-                      <option value="BANK_TRANSFER">NEFT / RTGS Wire (Manual Review)</option>
-                    </select>
-
-                    {(paymentMethod === "UPI_MANUAL" || paymentMethod === "BANK_TRANSFER") && (
-                      <input
-                        type="text"
-                        required
-                        placeholder="Enter 12-digit UTR / Ref #"
-                        value={manualUtr}
-                        onChange={(e) => setManualUtr(e.target.value)}
-                        className="p-2 bg-black/60 border border-amber-500/40 rounded-lg text-xs text-amber-300 font-mono"
-                      />
+                  {/* Itemized GST Breakdown */}
+                  <div className="pt-2 border-t border-white/[0.08] grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono text-slate-400">
+                    <div>
+                      <span>Base Plan: </span>
+                      <strong className="text-white">₹{basePrice.toLocaleString("en-IN")}</strong>
+                    </div>
+                    {promoResult?.valid && (
+                      <div>
+                        <span>Discount: </span>
+                        <strong className="text-emerald-400">-₹{Number(promoResult.discountAmount).toLocaleString("en-IN")}</strong>
+                      </div>
                     )}
-
-                    <GlassButton
-                      variant="primary"
-                      size="md"
-                      onClick={handleConfirmUpgrade}
-                      disabled={upgrading}
-                      className="font-bold flex items-center justify-center gap-2"
-                    >
-                      {upgrading ? (
-                        <span>Processing...</span>
-                      ) : (
-                        <>
-                          <span>
-                            {paymentMethod === "GATEWAY_ONLINE" ? "Pay & Activate Now" : "Submit for Verification"}
-                          </span>
-                          <ChevronRight className="w-4 h-4" />
-                        </>
-                      )}
-                    </GlassButton>
+                    <div>
+                      <span>Taxable Value: </span>
+                      <strong className="text-white">₹{taxableAmount.toLocaleString("en-IN")}</strong>
+                    </div>
+                    <div>
+                      <span>18% SaaS GST: </span>
+                      <strong className="text-amber-300">₹{gstAmount.toLocaleString("en-IN")}</strong>
+                    </div>
                   </div>
                 </div>
               </div>

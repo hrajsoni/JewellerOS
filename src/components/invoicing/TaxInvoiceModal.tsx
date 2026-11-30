@@ -11,13 +11,23 @@ export interface TaxInvoiceModalProps {
   isOpen: boolean;
   onClose: () => void;
   invoiceData?: FinalizedInvoice;
+  invoice?: FinalizedInvoice;
+  shopDetails?: {
+    name: string;
+    address: string;
+    phone: string;
+    gstin: string;
+  };
 }
 
 export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
   isOpen,
   onClose,
-  invoiceData,
+  invoiceData: propInvoiceData,
+  invoice: altInvoice,
+  shopDetails: propShopDetails,
 }) => {
+  const invoiceData = propInvoiceData || altInvoice;
   const [printLayout, setPrintLayout] = useState<"a4" | "thermal">("a4");
 
   if (!invoiceData) return null;
@@ -26,7 +36,7 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
     window.print();
   };
 
-  const shop = invoiceData.shopSnapshot || {
+  const shop = propShopDetails || invoiceData.shopSnapshot || {
     name: "Sandhya Jewellers",
     address: "142 Sarafa Bazar, M.I. Road, Jaipur, RJ 302001",
     phone: "+91 94140 12345",

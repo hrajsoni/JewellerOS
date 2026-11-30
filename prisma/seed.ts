@@ -309,7 +309,7 @@ async function main() {
   });
 
   await prisma.stockItem.upsert({
-    where: { barcode: "8909160001" },
+    where: { businessId_barcode: { businessId: sandhya.id, barcode: "8909160001" } },
     update: {},
     create: {
       businessId: sandhya.id,

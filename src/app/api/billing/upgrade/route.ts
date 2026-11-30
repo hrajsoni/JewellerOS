@@ -1,12 +1,18 @@
 import { NextResponse } from "next/server";
 import { requireMerchantBusinessId } from "@/lib/authSessionHelper";
-import { createPaymentOrder, submitManualPaymentForReview } from "@/lib/payments/gatewayService";
+import {
+  createPaymentOrder,
+  submitManualPaymentForReview,
+  verifyRazorpayPaymentSignature,
+  completePaymentAndActivateSubscription,
+} from "@/lib/payments/gatewayService";
 import { BillingInterval } from "@prisma/client";
 
 /**
  * Consolidated Merchant Upgrade Route:
- * - Online payments: creates a pending payment order with gatewayOrderId.
+ * - Online verified payment: cryptographically verifies razorpaySignature before activation.
  * - Offline wire/UPI payments: creates a payment with status PENDING_VERIFICATION for admin audit.
+ * - Online order intent: generates a pending order with gatewayOrderId for Razorpay checkout.
  * - Under NO circumstances is an unverified reference number trusted for instant activation.
  */
 export async function POST(request: Request) {
@@ -20,17 +26,50 @@ export async function POST(request: Request) {
       promoCode,
       paymentMethod = "GATEWAY_ONLINE",
       referenceNumber,
+      razorpayOrderId,
+      razorpayPaymentId,
+      razorpaySignature,
       notes,
     } = body;
+
+    // 1. Online Payment Verification & Activation Callback
+    if (razorpayOrderId && razorpayPaymentId && razorpaySignature) {
+      const isValid = verifyRazorpayPaymentSignature({
+        orderId: razorpayOrderId,
+        paymentId: razorpayPaymentId,
+        signature: razorpaySignature,
+      });
+
+      if (!isValid) {
+        return NextResponse.json(
+          { error: "Cryptographic signature verification failed. Untrusted payment." },
+          { status: 403 }
+        );
+      }
+
+      const activation = await completePaymentAndActivateSubscription({
+        gatewayOrderId: razorpayOrderId,
+        gatewayPaymentId: razorpayPaymentId,
+        gatewaySignature: razorpaySignature,
+      });
+
+      return NextResponse.json({
+        success: true,
+        workflow: "ONLINE_VERIFIED",
+        activated: true,
+        subscription: activation.newSubscription,
+        invoiceNumber: activation.invoiceNumber,
+      });
+    }
 
     if (!targetPlanSlug) {
       return NextResponse.json({ error: "targetPlanSlug is required." }, { status: 400 });
     }
 
+    // 2. Offline Manual Workflow -> requires platform admin review
     const isOffline = ["BANK_TRANSFER", "UPI", "CHEQUE", "CASH"].includes(paymentMethod.toUpperCase()) && referenceNumber;
 
     if (isOffline) {
-      // Manual offline workflow -> requires platform admin review
       const submission = await submitManualPaymentForReview({
         businessId,
         planSlug: targetPlanSlug,
@@ -50,7 +89,7 @@ export async function POST(request: Request) {
       });
     }
 
-    // Online gateway workflow -> creates secure order requiring cryptographic signature
+    // 3. Online gateway workflow -> creates secure order requiring cryptographic signature
     const order = await createPaymentOrder({
       businessId,
       planSlug: targetPlanSlug,

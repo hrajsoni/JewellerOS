@@ -68,8 +68,14 @@ export async function POST(request: Request) {
     if (action === "issue_advance") {
       const amount = Number(payload.amount || 0);
       const res = await prisma.$transaction(async (tx) => {
+        const existingStaff = await tx.staffMember.findFirst({
+          where: { id: payload.staffId, businessId },
+        });
+        if (!existingStaff) {
+          throw new Error("Staff member not found.");
+        }
         const staff = await tx.staffMember.update({
-          where: { id: payload.staffId },
+          where: { id: existingStaff.id },
           data: { advanceBalance: { increment: new Prisma.Decimal(amount) } },
         });
         const payment = await tx.staffPayment.create({
@@ -102,8 +108,14 @@ export async function POST(request: Request) {
       const netPaid = Number(payload.netPaid || 0);
       const deductAdvance = Number(payload.deductAdvance || 0);
       const res = await prisma.$transaction(async (tx) => {
+        const existingStaff = await tx.staffMember.findFirst({
+          where: { id: payload.staffId, businessId },
+        });
+        if (!existingStaff) {
+          throw new Error("Staff member not found.");
+        }
         const staff = await tx.staffMember.update({
-          where: { id: payload.staffId },
+          where: { id: existingStaff.id },
           data: { advanceBalance: { decrement: new Prisma.Decimal(deductAdvance) } },
         });
         const payment = await tx.staffPayment.create({

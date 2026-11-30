@@ -92,7 +92,9 @@ export async function POST(request: Request) {
       channel: resolved.channel,
       maskedTarget: resolved.maskedTarget,
       deliveredVia: delivery.deliveredVia,
-      ...(delivery.devOtpPreview ? { devOtpPreview: delivery.devOtpPreview } : {}),
+      ...(process.env.NODE_ENV !== "production" && delivery.devOtpPreview
+        ? { devOtpPreview: delivery.devOtpPreview }
+        : {}),
       expiresInSeconds: 600,
     });
   } catch (error) {

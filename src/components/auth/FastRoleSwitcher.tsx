@@ -92,8 +92,8 @@ export const FastRoleSwitcher: React.FC = () => {
                   <button
                     key={u.id}
                     onClick={() => {
-                      switchUser(u.id);
                       setIsOpen(false);
+                      openLoginModal();
                     }}
                     className={`w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-xs transition-colors text-left ${
                       isSelected
@@ -130,7 +130,7 @@ export const FastRoleSwitcher: React.FC = () => {
               className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-[11px] text-red-400 hover:bg-red-500/10 transition-colors"
             >
               <LogOut size={13} />
-              <span>Reset to Owner Default</span>
+              <span>Sign Out of Showroom</span>
             </button>
           </div>
         </div>

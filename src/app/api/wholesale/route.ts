@@ -3,7 +3,8 @@ import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { mapDbMemo, mapDbB2BPartner } from "@/lib/prismaMappers";
 import { ensureBusinessRecord } from "@/lib/prismaBusinessHelper";
-import { resolveRequestBusinessId } from "@/lib/authSessionHelper";
+import { resolveRequestBusinessId, requireMerchantBusinessId } from "@/lib/authSessionHelper";
+import { checkFeatureAccess } from "@/lib/entitlements/service";
 
 export async function GET(request: Request) {
   try {
@@ -41,6 +42,15 @@ export async function POST(request: Request) {
     const body = await request.json();
     const resolvedBusinessId = await resolveRequestBusinessId(request, body);
     const { action, businessId = resolvedBusinessId, payload = {} } = body;
+
+    const access = await checkFeatureAccess(businessId, "module.consignment");
+    if (!access.allowed) {
+      return NextResponse.json(
+        { error: access.reason || "Wholesale & consignment module requires Growth or Enterprise plan." },
+        { status: 403 }
+      );
+    }
+
     await ensureBusinessRecord(businessId);
 
     if (action === "add_partner") {
@@ -138,10 +148,27 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const body = await request.json();
+    const businessId = await requireMerchantBusinessId(request, body);
+
+    const access = await checkFeatureAccess(businessId, "module.consignment");
+    if (!access.allowed) {
+      return NextResponse.json(
+        { error: access.reason || "Wholesale & consignment module requires Growth or Enterprise plan." },
+        { status: 403 }
+      );
+    }
+
     const { action, memoId, itemIds = [], invoiceNumber } = body;
 
     if (!memoId) {
       return NextResponse.json({ error: "memoId is required." }, { status: 400 });
+    }
+
+    const existingMemo = await prisma.consignmentMemo.findFirst({
+      where: { id: memoId, businessId },
+    });
+    if (!existingMemo) {
+      return NextResponse.json({ error: "Wholesale memo not found." }, { status: 404 });
     }
 
     const updated = await prisma.$transaction(async (tx) => {

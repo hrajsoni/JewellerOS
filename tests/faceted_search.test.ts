@@ -8,6 +8,7 @@ import {
   extractSessionContext,
   FacetedSearchParams,
 } from "../src/lib/search/facetedSearch";
+import { signUserSession } from "../src/lib/authSessionHelper";
 
 describe("JewelleryOS Faceted Search & Command Palette Engine Tests", () => {
   const mockTenantId = "tenant-sandhya-jaipur";
@@ -463,15 +464,15 @@ describe("JewelleryOS Faceted Search & Command Palette Engine Tests", () => {
   // 8. SESSION EXTRACTION & SECURITY CONTEXT
   // ==========================================
   describe("Session Context & Cookie Verification", () => {
-    test("Session: Extracts businessId from jewellery_os_session cookie", () => {
-      const sessionPayload = {
+    test("Session: Extracts businessId from signed jewellery_os_session cookie", () => {
+      const signedToken = signUserSession({
         id: "user-1",
         businessId: "tenant-sandhya-jaipur",
         role: "OWNER",
-      };
+      });
       const req = new Request("http://localhost/api/products/search", {
         headers: {
-          cookie: `jewellery_os_session=${encodeURIComponent(JSON.stringify(sessionPayload))}`,
+          cookie: `jewellery_os_session=${encodeURIComponent(signedToken)}`,
         },
       });
 
@@ -481,14 +482,15 @@ describe("JewelleryOS Faceted Search & Command Palette Engine Tests", () => {
       assert.strictEqual(session.userId, "user-1");
     });
 
-    test("Session: Extracts businessId from Authorization Bearer JSON token", () => {
-      const token = JSON.stringify({
+    test("Session: Extracts businessId from signed Authorization Bearer token", () => {
+      const signedToken = signUserSession({
+        id: "user-vikram",
         businessId: "tenant-sandhya-jaipur",
-        userId: "user-vikram",
+        role: "INVENTORY_CLERK",
       });
       const req = new Request("http://localhost/api/products/search", {
         headers: {
-          authorization: `Bearer ${token}`,
+          authorization: `Bearer ${signedToken}`,
         },
       });
 
@@ -497,16 +499,20 @@ describe("JewelleryOS Faceted Search & Command Palette Engine Tests", () => {
       assert.strictEqual(session.businessId, "tenant-sandhya-jaipur");
     });
 
-    test("Session: Extracts businessId from x-business-id header for internal gateway calls", () => {
-      const req = new Request("http://localhost/api/products/search", {
+    test("Session: Strictly rejects forged unsigned JSON and custom header spoofing", () => {
+      const reqRawJson = new Request("http://localhost/api/products/search", {
+        headers: {
+          cookie: `jewellery_os_session=${encodeURIComponent(JSON.stringify({ businessId: "tenant-sandhya-jaipur" }))}`,
+        },
+      });
+      assert.strictEqual(extractSessionContext(reqRawJson), null);
+
+      const reqHeader = new Request("http://localhost/api/products/search", {
         headers: {
           "x-business-id": "tenant-sandhya-jaipur",
         },
       });
-
-      const session = extractSessionContext(req);
-      assert.ok(session);
-      assert.strictEqual(session.businessId, "tenant-sandhya-jaipur");
+      assert.strictEqual(extractSessionContext(reqHeader), null);
     });
 
     test("Session: Returns null when no session cookie or authorization header is present", () => {

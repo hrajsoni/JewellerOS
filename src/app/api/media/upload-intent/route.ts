@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { buildMediaStorageKey, getPresignedUploadUrl } from "@/lib/media/s3Client";
 import { ALLOWED_MIME_TYPES, MAX_FILE_SIZE_BYTES } from "@/lib/media/imageProcessor";
-import { extractSessionFromRequest } from "@/lib/media/authHelper";
+import { extractSessionFromRequest } from "@/lib/authSessionHelper";
 import { checkUsageLimit } from "@/lib/entitlements/service";
 import crypto from "crypto";
 

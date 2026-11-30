@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { mapDbGirviLoan } from "@/lib/prismaMappers";
 import { ensureBusinessRecord, adjustAccountBalance } from "@/lib/prismaBusinessHelper";
 import { resolveRequestBusinessId } from "@/lib/authSessionHelper";
+import { checkFeatureAccess } from "@/lib/entitlements/service";
 
 export async function GET(request: Request) {
   try {
@@ -56,6 +57,14 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "customerName, customerPhone, ornamentName, and principalAmount are required." },
         { status: 400 }
+      );
+    }
+
+    const access = await checkFeatureAccess(businessId, "module.girvi");
+    if (!access.allowed) {
+      return NextResponse.json(
+        { error: access.reason || "Girvi module requires Growth or Enterprise plan." },
+        { status: 403 }
       );
     }
 
@@ -132,6 +141,14 @@ export async function PATCH(request: Request) {
 
     if (!loanId && !loanNumber) {
       return NextResponse.json({ error: "loanId or loanNumber is required." }, { status: 400 });
+    }
+
+    const access = await checkFeatureAccess(businessId, "module.girvi");
+    if (!access.allowed) {
+      return NextResponse.json(
+        { error: access.reason || "Girvi module requires Growth or Enterprise plan." },
+        { status: 403 }
+      );
     }
 
     const updated = await prisma.$transaction(async (tx) => {

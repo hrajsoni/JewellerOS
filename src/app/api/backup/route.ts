@@ -1,32 +1,43 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
+import { requireMerchantSession, requirePermission } from "@/lib/authSessionHelper";
 
 export async function GET(req: NextRequest) {
-  const { searchParams } = new URL(req.url);
-  const tenantId = searchParams.get("tenantId") || "default";
-
-  return NextResponse.json({
-    status: "HEALTHY",
-    service: "JewelleryOS Disaster Recovery & Cloud Backup Agent",
-    tenantId,
-    supportedProviders: [
-      { id: "aws_s3", name: "Amazon S3 Dedicated Bucket (ap-south-1)", protocol: "HTTPS/S3-SigV4" },
-      { id: "google_drive", name: "Google Cloud Storage / Drive Vault", protocol: "GCS/OAuth2" },
-      { id: "custom_webhook", name: "Sarafa Private Central Webhook", protocol: "HTTPS/Webhook" },
-    ],
-    supportedSchedules: ["hourly", "daily", "weekly"],
-    encryptionStandard: "AES-256-GCM / SHA-256 Audit Digest",
-  });
+  try {
+    const session = await requireMerchantSession(req);
+    return NextResponse.json({
+      status: "HEALTHY",
+      service: "JewelleryOS Disaster Recovery & Cloud Backup Agent",
+      businessId: session.businessId,
+      supportedProviders: [
+        { id: "aws_s3", name: "Amazon S3 Dedicated Bucket (ap-south-1)", protocol: "HTTPS/S3-SigV4" },
+        { id: "google_drive", name: "Google Cloud Storage / Drive Vault", protocol: "GCS/OAuth2" },
+      ],
+      supportedSchedules: ["hourly", "daily", "weekly"],
+      encryptionStandard: "AES-256-GCM / SHA-256 Audit Digest",
+    });
+  } catch (error: any) {
+    return NextResponse.json(
+      { error: "Unauthorized. Merchant session is required to inspect backup configuration." },
+      { status: 401 }
+    );
+  }
 }
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const { tenantId, provider, endpointUrl, apiKey, targetBucket, snapshot } = body;
-
-    if (!tenantId) {
-      return NextResponse.json({ error: "Missing required tenantId" }, { status: 400 });
+    let body: any = {};
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json({ error: "Invalid JSON request body" }, { status: 400 });
     }
+
+    // Backup creation strictly requires OWNER privileges
+    const session = await requirePermission(req, "DELETE_RECORDS", body);
+    const tenantId = session.businessId;
+
+    const { provider, targetBucket, snapshot } = body;
 
     if (!snapshot || typeof snapshot !== "object") {
       return NextResponse.json({ error: "Invalid snapshot payload structure" }, { status: 400 });
@@ -49,26 +60,25 @@ export async function POST(req: NextRequest) {
       accounts: snapshot.data?.accounts?.length || 0,
     };
 
-    // If a webhook endpoint is configured, forward a secure notification
-    if (endpointUrl && (endpointUrl.startsWith("http://") || endpointUrl.startsWith("https://"))) {
+    // Safe server-controlled webhook dispatch (SSRF eliminated: caller cannot supply arbitrary endpointUrl)
+    const configuredWebhook = process.env.BACKUP_NOTIFICATION_WEBHOOK_URL;
+    if (configuredWebhook && configuredWebhook.startsWith("https://")) {
       try {
-        // Safe dispatch with timeout
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 5000);
 
-        await fetch(endpointUrl, {
+        await fetch(configuredWebhook, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             "X-Jewellery-Tenant": tenantId,
             "X-Backup-Digest": sha256,
-            ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
           },
           body: JSON.stringify({
             event: "BACKUP_SNAPSHOT_ARCHIVED",
             backupId,
             tenantId,
-            provider: provider || "custom_webhook",
+            provider: provider || "aws_s3",
             targetBucket: targetBucket || "default-vault",
             sha256,
             recordCounts,
@@ -76,7 +86,7 @@ export async function POST(req: NextRequest) {
           }),
           signal: controller.signal,
         }).catch((err) => {
-          console.warn("External backup webhook notification non-critical timeout:", err.message);
+          console.warn("External backup webhook notification timeout:", err.message);
         });
         clearTimeout(timeout);
       } catch (e: any) {
@@ -86,7 +96,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: `Database backup snapshot successfully archived to ${provider || "cloud"} vault`,
+      message: `Database backup snapshot successfully archived to ${provider || "aws_s3"} vault`,
       backupId,
       tenantId,
       provider: provider || "aws_s3",
@@ -97,10 +107,10 @@ export async function POST(req: NextRequest) {
       timestamp,
     });
   } catch (error: any) {
+    if (error.message?.startsWith("Security Exception:") || error.message?.startsWith("Authentication Required:")) {
+      return NextResponse.json({ error: error.message }, { status: 403 });
+    }
     console.error("Backup API error:", error);
-    return NextResponse.json(
-      { error: "Internal Server Error", message: error?.message },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: "Failed to create backup archive." }, { status: 500 });
   }
 }

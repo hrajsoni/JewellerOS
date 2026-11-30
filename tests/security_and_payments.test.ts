@@ -9,10 +9,13 @@ import {
 import {
   createPaymentOrder,
   verifyGatewayWebhookSignature,
+  verifyRazorpayPaymentSignature,
   completePaymentAndActivateSubscription,
   submitManualPaymentForReview,
   approveManualPaymentByAdmin,
   rejectManualPaymentByAdmin,
+  handlePaymentFailure,
+  handleRefundProcessed,
 } from "../src/lib/payments/gatewayService";
 import { checkFeatureAccess, checkUsageLimit } from "../src/lib/entitlements/service";
 import prisma from "../src/lib/prisma";
@@ -118,7 +121,33 @@ describe("JewelBill Security Hardening & Payment Integrity Tests", () => {
       assert.equal(isValid, false, "Modified body must fail HMAC verification");
     });
 
-    it("creates pending order and activates only upon verified completion", async () => {
+    it("verifies authentic Razorpay checkout payment signature", () => {
+      const secret = "test_rzp_secret_key_123";
+      const orderId = "order_test_123456";
+      const paymentId = "pay_test_987654";
+      const signature = crypto
+        .createHmac("sha256", secret)
+        .update(`${orderId}|${paymentId}`)
+        .digest("hex");
+
+      const isValid = verifyRazorpayPaymentSignature({
+        orderId,
+        paymentId,
+        signature,
+        secret,
+      });
+      assert.equal(isValid, true, "Authentic Razorpay signature must verify");
+
+      const isInvalid = verifyRazorpayPaymentSignature({
+        orderId,
+        paymentId,
+        signature: "forged_signature_hex_value",
+        secret,
+      });
+      assert.equal(isInvalid, false, "Forged signature must fail verification");
+    });
+
+    it("creates pending order with 18% SaaS GST and activates with sequential invoice", async () => {
       // 1. Create Pending Order
       const order = await createPaymentOrder({
         businessId: testBusinessId,
@@ -129,6 +158,14 @@ describe("JewelBill Security Hardening & Payment Integrity Tests", () => {
 
       assert.ok(order.orderId.startsWith("order_"));
       assert.equal(order.currency, "INR");
+      assert.equal(order.gstRate, 0.18, "Statutory SaaS GST rate must be 18%");
+      assert.equal(order.hsnSac, "998314", "HSN/SAC must be 998314");
+      assert.ok(Number(order.taxAmount) > 0, "Tax amount must be calculated");
+      assert.equal(
+        Number(order.amount),
+        Math.round((Number(order.taxableAmount) + Number(order.taxAmount)) * 100) / 100,
+        "Total payable must equal taxable amount + 18% GST"
+      );
 
       // Verify payment row is PENDING
       const dbPayment = await prisma.subscriptionPayment.findUnique({
@@ -136,6 +173,7 @@ describe("JewelBill Security Hardening & Payment Integrity Tests", () => {
       });
       assert.ok(dbPayment);
       assert.equal(dbPayment.status, "PENDING", "Initial status must be PENDING");
+      assert.ok(Number(dbPayment.taxAmount) > 0);
 
       // 2. Verified Gateway Callback
       const activation = await completePaymentAndActivateSubscription({
@@ -146,8 +184,58 @@ describe("JewelBill Security Hardening & Payment Integrity Tests", () => {
 
       assert.equal(activation.success, true);
       assert.equal(activation.payment.status, "COMPLETED");
-      assert.ok(activation.payment.invoiceNumber?.startsWith("JB-INV-"));
+      assert.ok(
+        /^JB-\d{4}-\d{4}$/.test(activation.payment.invoiceNumber || ""),
+        `Invoice '${activation.payment.invoiceNumber}' must strictly follow Rule 46(b) CGST sequential format JB-YYZZ-XXXX`
+      );
       assert.equal(activation.newSubscription?.status, SubscriptionStatus.ACTIVE);
+    });
+
+    it("handles payment.failed webhook event and marks payment FAILED", async () => {
+      const order = await createPaymentOrder({
+        businessId: testBusinessId,
+        planSlug: "growth",
+        billingInterval: "MONTHLY",
+      });
+
+      const failed = await handlePaymentFailure({
+        gatewayOrderId: order.orderId,
+        reason: "Card expired or insufficient balance",
+      });
+
+      assert.ok(failed);
+      assert.equal(failed.status, "FAILED");
+      assert.equal(failed.rejectionReason, "Card expired or insufficient balance");
+    });
+
+    it("handles refund.processed webhook event and cancels subscription", async () => {
+      const order = await createPaymentOrder({
+        businessId: testBusinessId,
+        planSlug: "growth",
+        billingInterval: "MONTHLY",
+      });
+
+      const payId = `pay_refund_test_${Date.now()}`;
+      await completePaymentAndActivateSubscription({
+        gatewayOrderId: order.orderId,
+        gatewayPaymentId: payId,
+      });
+
+      const refund = await handleRefundProcessed({
+        gatewayPaymentId: payId,
+        gatewayRefundId: `rfnd_${Date.now()}`,
+        refundAmountPaise: Math.round(Number(order.amount) * 100),
+        reason: "Customer requested cancellation within guarantee period",
+      });
+
+      assert.ok(refund);
+      assert.equal(refund.status, "REFUNDED");
+
+      const sub = await prisma.businessSubscription.findUnique({
+        where: { id: refund.subscriptionId },
+      });
+      assert.ok(sub);
+      assert.equal(sub.status, SubscriptionStatus.CANCELLED);
     });
   });
 

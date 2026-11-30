@@ -135,25 +135,33 @@ export async function POST(request: Request) {
           bizRecord.email || undefined
         );
 
-        // Assign initial SaaS subscription (Free Trial by default or selected tier)
-        const selectedPlan = await tx.plan.findFirst({
-          where: { slug: String(planSlug).trim().toLowerCase() },
-        }) || await tx.plan.findFirst({ where: { slug: "trial" } });
+        // Force all new self-serve registrations to trial tier with status TRIALING
+        const trialPlan =
+          (await tx.plan.findFirst({
+            where: { slug: "trial" },
+          })) ||
+          (await tx.plan.findFirst({
+            where: { isPublished: true },
+            orderBy: { sortOrder: "asc" },
+          }));
 
-        if (selectedPlan) {
+        if (trialPlan) {
           const now = new Date();
-          const trialEnds = new Date(now.getTime() + (selectedPlan.trialDays || 14) * 24 * 60 * 60 * 1000);
+          const trialDays = trialPlan.trialDays || 14;
+          const trialEnds = new Date(now.getTime() + trialDays * 24 * 60 * 60 * 1000);
 
           const subscription = await tx.businessSubscription.create({
             data: {
               businessId: bizRecord.id,
-              planId: selectedPlan.id,
-              status: selectedPlan.slug === "trial" ? "TRIALING" : "ACTIVE",
+              planId: trialPlan.id,
+              status: "TRIALING",
               billingInterval: "MONTHLY",
-              agreedPrice: selectedPlan.monthlyPrice,
+              agreedPrice: trialPlan.monthlyPrice,
               startedAt: now,
-              trialEndsAt: selectedPlan.slug === "trial" ? trialEnds : null,
-              notes: `Initial registration subscription: ${selectedPlan.name}`,
+              currentPeriodStart: now,
+              currentPeriodEnd: trialEnds,
+              trialEndsAt: trialEnds,
+              notes: `Initial self-serve registration trial: ${trialPlan.name}`,
             },
           });
 
@@ -167,8 +175,8 @@ export async function POST(request: Request) {
               payload: {
                 businessName: finalName,
                 ownerName: fullName,
-                planId: selectedPlan.id,
-                planName: selectedPlan.name,
+                planId: trialPlan.id,
+                planName: trialPlan.name,
                 subscriptionId: subscription.id,
                 trialEndsAt: trialEnds.toISOString(),
               },

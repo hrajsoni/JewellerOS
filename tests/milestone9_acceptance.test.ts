@@ -318,7 +318,7 @@ describe("Milestone 9: Production Readiness & End-to-End SaaS Acceptance", () =>
     });
     assert.ok(payments.length >= 1);
     assert.equal(payments[0].status, "COMPLETED");
-    assert.ok(payments[0].invoiceNumber?.startsWith("JB-INV-"));
+    assert.ok(payments[0].invoiceNumber?.startsWith("JB-"), "Invoice number must follow statutory format starting with JB-");
   });
 
   // =========================================================================

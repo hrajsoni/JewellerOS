@@ -1,0 +1,236 @@
+"use client";
+
+import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import { StockItem } from "../modules/inventory/types";
+import { FinalizedInvoice } from "../modules/invoicing/types";
+import { Customer } from "../modules/customers/types";
+import { GirviLoan } from "../modules/girvi/types";
+import { Karigar, KarigarTransaction, JobCard } from "../modules/karigar/types";
+import { Account, ShopExpense, DailyCashClosing } from "../modules/accounts/types";
+import { StaffMember, StaffPaymentRecord } from "../modules/staff/types";
+import { SupplierProfile, PurchaseInvoice, SupplierPaymentRecord } from "../modules/suppliers/types";
+import { ConsignmentMemo, B2BPartnerProfile } from "../modules/wholesale/types";
+import { RepairJob, CustomBookingOrder } from "../modules/repairs/types";
+import { ShowroomMasterSettings } from "../modules/settings/types";
+import { JewellerTenant } from "../modules/tenants/types";
+import { getActiveTenant, getAllTenants, setActiveTenantId } from "../modules/tenants/store";
+import { getLatestMetalRates } from "../modules/rates/store";
+import { getSavedSettings } from "../modules/settings/store";
+import { neonApi, BootstrapPayload } from "../lib/neonApi";
+
+export interface ShowroomContextType {
+  activeTenant: JewellerTenant;
+  allTenants: JewellerTenant[];
+  goldRate: number;
+  silverRate: number;
+  stockItems: StockItem[];
+  invoices: FinalizedInvoice[];
+  customers: Customer[];
+  accounts: Account[];
+  expenses: ShopExpense[];
+  dailyClosings: DailyCashClosing[];
+  girviLoans: GirviLoan[];
+  karigars: Karigar[];
+  karigarTxns: KarigarTransaction[];
+  jobCards: JobCard[];
+  suppliers: SupplierProfile[];
+  purchases: PurchaseInvoice[];
+  supplierPayments: SupplierPaymentRecord[];
+  memos: ConsignmentMemo[];
+  b2bPartners: B2BPartnerProfile[];
+  repairs: RepairJob[];
+  bookings: CustomBookingOrder[];
+  staff: StaffMember[];
+  staffPayments: StaffPaymentRecord[];
+  showroomSettings: ShowroomMasterSettings;
+  dbSyncStatus: "connecting" | "connected" | "syncing" | "offline";
+  theme: "dark" | "light";
+  toggleTheme: () => void;
+  switchTenant: (tenant: JewellerTenant) => void;
+  refreshData: () => Promise<void>;
+  setGoldRate: (rate: number) => void;
+  setSilverRate: (rate: number) => void;
+  addStockItem: (item: StockItem) => Promise<void>;
+  updateStockItem: (id: string, updates: Partial<StockItem>) => Promise<void>;
+  recordNewInvoice: (invoice: FinalizedInvoice, userId?: string) => Promise<void>;
+}
+
+const ShowroomContext = createContext<ShowroomContextType | null>(null);
+
+export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [activeTenant, setActiveTenant] = useState<JewellerTenant>(() => getActiveTenant());
+  const [allTenants, setAllTenants] = useState<JewellerTenant[]>(() => getAllTenants());
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [dbSyncStatus, setDbSyncStatus] = useState<"connecting" | "connected" | "syncing" | "offline">("connecting");
+
+  const [goldRate, setGoldRate] = useState<number>(() => {
+    if (typeof window !== "undefined") return getLatestMetalRates().gold24k;
+    return 150000;
+  });
+  const [silverRate, setSilverRate] = useState<number>(() => {
+    if (typeof window !== "undefined") return getLatestMetalRates().silver999PerKg;
+    return 95000;
+  });
+
+  const [stockItems, setStockItems] = useState<StockItem[]>([]);
+  const [invoices, setInvoices] = useState<FinalizedInvoice[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [expenses, setExpenses] = useState<ShopExpense[]>([]);
+  const [dailyClosings, setDailyClosings] = useState<DailyCashClosing[]>([]);
+  const [girviLoans, setGirviLoans] = useState<GirviLoan[]>([]);
+  const [karigars, setKarigars] = useState<Karigar[]>([]);
+  const [karigarTxns, setKarigarTxns] = useState<KarigarTransaction[]>([]);
+  const [jobCards, setJobCards] = useState<JobCard[]>([]);
+  const [suppliers, setSuppliers] = useState<SupplierProfile[]>([]);
+  const [purchases, setPurchases] = useState<PurchaseInvoice[]>([]);
+  const [supplierPayments, setSupplierPayments] = useState<SupplierPaymentRecord[]>([]);
+  const [memos, setMemos] = useState<ConsignmentMemo[]>([]);
+  const [b2bPartners, setB2BPartners] = useState<B2BPartnerProfile[]>([]);
+  const [repairs, setRepairs] = useState<RepairJob[]>([]);
+  const [bookings, setBookings] = useState<CustomBookingOrder[]>([]);
+  const [staff, setStaff] = useState<StaffMember[]>([]);
+  const [staffPayments, setStaffPayments] = useState<StaffPaymentRecord[]>([]);
+  const [showroomSettings, setShowroomSettings] = useState<ShowroomMasterSettings>(() =>
+    getSavedSettings(activeTenant.id)
+  );
+
+  const applyBootstrapData = useCallback((data: BootstrapPayload) => {
+    if (data.tenants?.length) setAllTenants(data.tenants);
+    if (data.rates) {
+      setGoldRate(data.rates.gold24k);
+      setSilverRate(data.rates.silver999PerKg);
+    }
+    if (data.stockItems) setStockItems(data.stockItems);
+    if (data.invoices) setInvoices(data.invoices);
+    if (data.customers) setCustomers(data.customers);
+    if (data.accounts) setAccounts(data.accounts);
+    if (data.expenses) setExpenses(data.expenses);
+    if (data.dailyClosings) setDailyClosings(data.dailyClosings);
+    if (data.girviLoans) setGirviLoans(data.girviLoans);
+    if (data.karigars) setKarigars(data.karigars);
+    if (data.karigarTxns) setKarigarTxns(data.karigarTxns);
+    if (data.jobCards) setJobCards(data.jobCards);
+    if (data.suppliers) setSuppliers(data.suppliers);
+    if (data.purchases) setPurchases(data.purchases);
+    if (data.supplierPayments) setSupplierPayments(data.supplierPayments);
+    if (data.memos) setMemos(data.memos);
+    if (data.b2bPartners) setB2BPartners(data.b2bPartners);
+    if (data.repairs) setRepairs(data.repairs);
+    if (data.bookings) setBookings(data.bookings);
+    if (data.staff) setStaff(data.staff);
+    if (data.staffPayments) setStaffPayments(data.staffPayments);
+    if (data.settings) setShowroomSettings(data.settings);
+  }, []);
+
+  const refreshData = useCallback(async () => {
+    setDbSyncStatus("connecting");
+    try {
+      const data = await neonApi.bootstrap(activeTenant.id);
+      if (data && data.success) {
+        applyBootstrapData(data);
+        setDbSyncStatus("connected");
+      } else {
+        setDbSyncStatus("offline");
+      }
+    } catch {
+      setDbSyncStatus("offline");
+    }
+  }, [activeTenant.id, applyBootstrapData]);
+
+  useEffect(() => {
+    void refreshData();
+  }, [refreshData]);
+
+  const switchTenant = useCallback((tenant: JewellerTenant) => {
+    setActiveTenant(tenant);
+    setActiveTenantId(tenant.id);
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  }, []);
+
+  const addStockItem = useCallback(async (item: StockItem) => {
+    setStockItems((prev) => [item, ...prev]);
+    setDbSyncStatus("syncing");
+    const res = await neonApi.addStockItem(activeTenant.id, item);
+    setDbSyncStatus(res ? "connected" : "offline");
+  }, [activeTenant.id]);
+
+  const updateStockItem = useCallback(async (id: string, updates: Partial<StockItem>) => {
+    let targetItem: StockItem | undefined;
+    setStockItems((prev) =>
+      prev.map((item) => {
+        if (item.id === id) {
+          targetItem = { ...item, ...updates };
+          return targetItem;
+        }
+        return item;
+      })
+    );
+    setDbSyncStatus("syncing");
+    const res = targetItem ? await neonApi.updateStockItem(targetItem) : null;
+    setDbSyncStatus(res ? "connected" : "offline");
+  }, []);
+
+  const recordNewInvoice = useCallback(async (invoice: FinalizedInvoice, userId?: string) => {
+    setInvoices((prev) => [invoice, ...prev]);
+    setDbSyncStatus("syncing");
+    const res = await neonApi.persistInvoice(activeTenant.id, invoice, userId);
+    setDbSyncStatus(res ? "connected" : "offline");
+    // Background refresh to update inventory and customer balances
+    void refreshData();
+  }, [activeTenant.id, refreshData]);
+
+  return (
+    <ShowroomContext.Provider
+      value={{
+        activeTenant,
+        allTenants,
+        goldRate,
+        silverRate,
+        stockItems,
+        invoices,
+        customers,
+        accounts,
+        expenses,
+        dailyClosings,
+        girviLoans,
+        karigars,
+        karigarTxns,
+        jobCards,
+        suppliers,
+        purchases,
+        supplierPayments,
+        memos,
+        b2bPartners,
+        repairs,
+        bookings,
+        staff,
+        staffPayments,
+        showroomSettings,
+        dbSyncStatus,
+        theme,
+        toggleTheme,
+        switchTenant,
+        refreshData,
+        setGoldRate,
+        setSilverRate,
+        addStockItem,
+        updateStockItem,
+        recordNewInvoice,
+      }}
+    >
+      {children}
+    </ShowroomContext.Provider>
+  );
+};
+
+export const useShowroom = () => {
+  const ctx = useContext(ShowroomContext);
+  if (!ctx) {
+    throw new Error("useShowroom must be used within a ShowroomProvider");
+  }
+  return ctx;
+};

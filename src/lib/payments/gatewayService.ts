@@ -83,7 +83,10 @@ export async function createPaymentOrder(
     promoId = promoCheck.promoCodeId;
   }
 
-  const netAmount = Math.max(0, basePrice - discountAmount);
+  // Statutory 18% SaaS GST (SAC 998314 - Information Technology Software Services)
+  const taxableAmount = Math.max(0, basePrice - discountAmount);
+  const taxAmount = Math.round(taxableAmount * 18) / 100;
+  const netAmount = Math.round((taxableAmount + taxAmount) * 100) / 100;
   const now = new Date();
 
   // Find latest active subscription to link
@@ -99,8 +102,16 @@ export async function createPaymentOrder(
   let gatewayOrderId = `order_jb_${Date.now().toString(36)}_${crypto.randomBytes(4).toString("hex")}`;
 
   // If live Razorpay API keys are configured, create real order on Razorpay
-  const rzpKeyId = process.env.RAZORPAY_KEY_ID;
+  const isProd = process.env.NODE_ENV === "production";
+  const rzpKeyId = process.env.RAZORPAY_KEY_ID || process.env.PAYMENT_GATEWAY_KEY_ID;
   const rzpSecret = process.env.RAZORPAY_KEY_SECRET;
+
+  if (isProd && (!rzpKeyId || !rzpSecret)) {
+    throw new Error(
+      "Production Error: Live Razorpay credentials (RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET) must be configured."
+    );
+  }
+
   if (rzpKeyId && rzpSecret) {
     try {
       const auth = Buffer.from(`${rzpKeyId}:${rzpSecret}`).toString("base64");
@@ -118,6 +129,10 @@ export async function createPaymentOrder(
             businessId,
             planSlug,
             billingInterval,
+            hsnSac: "998314",
+            taxableAmount: String(taxableAmount),
+            taxAmount: String(taxAmount),
+            netAmount: String(netAmount),
           },
         }),
       });
@@ -127,9 +142,15 @@ export async function createPaymentOrder(
         if (rzpData?.id) {
           gatewayOrderId = rzpData.id;
         }
+      } else if (isProd) {
+        const errText = await rzpRes.text();
+        throw new Error(`Razorpay Order API rejected request: ${errText}`);
       }
-    } catch (e) {
-      console.warn("[GatewayService] Live Razorpay order API call fell back to deterministic order ID:", e);
+    } catch (e: any) {
+      if (isProd) {
+        throw new Error(`Razorpay Order Creation Failed in production: ${e?.message || e}`);
+      }
+      console.warn("[GatewayService] Live Razorpay order API call fell back to deterministic order ID in test:", e);
     }
   }
 
@@ -138,6 +159,7 @@ export async function createPaymentOrder(
       subscriptionId: currentSub.id,
       amount: new Prisma.Decimal(basePrice),
       discountAmount: new Prisma.Decimal(discountAmount),
+      taxAmount: new Prisma.Decimal(taxAmount),
       netPaid: new Prisma.Decimal(netAmount),
       currency: "INR",
       paymentMethod,
@@ -149,6 +171,13 @@ export async function createPaymentOrder(
         targetPlanId: plan.id,
         targetPlanSlug: plan.slug,
         billingInterval,
+        sacCode: "998314",
+        gstRate: 0.18,
+        taxableAmount,
+        cgst: taxAmount / 2,
+        sgst: taxAmount / 2,
+        taxAmount,
+        netAmount,
         userNotes: notes || `Order for ${plan.name} (${billingInterval})`,
       }),
     },
@@ -157,12 +186,17 @@ export async function createPaymentOrder(
   return {
     orderId: gatewayOrderId,
     paymentId: payment.id,
+    basePrice,
+    discountAmount,
+    taxableAmount,
+    taxAmount,
     amount: netAmount,
     currency: "INR",
     planName: plan.name,
     billingInterval,
-    discountAmount,
-    keyId: process.env.PAYMENT_GATEWAY_KEY_ID || "rzp_live_jewelbill",
+    keyId: rzpKeyId || "rzp_test_U5rc4zjPtIoLQR",
+    hsnSac: "998314",
+    gstRate: 0.18,
   };
 }
 
@@ -186,6 +220,43 @@ export function verifyGatewayWebhookSignature(
 
     const sigBuf = Buffer.from(signature);
     const expectedBuf = Buffer.from(expectedSignature);
+
+    if (sigBuf.length !== expectedBuf.length) return false;
+    return crypto.timingSafeEqual(sigBuf, expectedBuf);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Cryptographically verifies frontend Razorpay checkout payment signature
+ * using HMAC SHA-256 (order_id + "|" + razorpay_payment_id) with constant-time equality.
+ */
+export function verifyRazorpayPaymentSignature(params: {
+  orderId: string;
+  paymentId: string;
+  signature: string;
+  secret?: string;
+}): boolean {
+  const { orderId, paymentId, signature, secret } = params;
+  if (!orderId || !paymentId || !signature) return false;
+
+  const rzpSecret = secret || process.env.RAZORPAY_KEY_SECRET;
+  if (!rzpSecret) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("Configuration Error: RAZORPAY_KEY_SECRET is required to verify payment signatures.");
+    }
+    return false;
+  }
+
+  try {
+    const expected = crypto
+      .createHmac("sha256", rzpSecret)
+      .update(`${orderId}|${paymentId}`)
+      .digest("hex");
+
+    const sigBuf = Buffer.from(signature);
+    const expectedBuf = Buffer.from(expected);
 
     if (sigBuf.length !== expectedBuf.length) return false;
     return crypto.timingSafeEqual(sigBuf, expectedBuf);
@@ -254,8 +325,31 @@ export async function completePaymentAndActivateSubscription(params: {
         await redeemPromoCode(payment.promoCodeId, tx);
       }
 
-      // Generate immutable formal tax invoice number
-      const invoiceNumber = `JB-INV-${now.getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`;
+      // Generate immutable consecutive serial tax invoice according to Rule 46(b) CGST Rules
+      // Format: JB-YYZZ-XXXX (where YYZZ is FY e.g. 2627, and XXXX is gapless 4-digit sequential count)
+      const year = now.getFullYear();
+      const month = now.getMonth(); // 0-indexed: April is 3
+      const fyCode =
+        month >= 3
+          ? `${String(year).slice(-2)}${String(year + 1).slice(-2)}`
+          : `${String(year - 1).slice(-2)}${String(year).slice(-2)}`;
+      const prefix = `JB-${fyCode}-`;
+
+      const lastPayment = await tx.subscriptionPayment.findFirst({
+        where: { invoiceNumber: { startsWith: prefix } },
+        orderBy: { invoiceNumber: "desc" },
+        select: { invoiceNumber: true },
+      });
+
+      let nextSeq = 1;
+      if (lastPayment?.invoiceNumber) {
+        const parts = lastPayment.invoiceNumber.split("-");
+        const lastNum = parseInt(parts[parts.length - 1], 10);
+        if (!isNaN(lastNum)) {
+          nextSeq = lastNum + 1;
+        }
+      }
+      const invoiceNumber = `${prefix}${String(nextSeq).padStart(4, "0")}`;
 
       // 1. Mark Payment COMPLETED
       const updatedPayment = await tx.subscriptionPayment.update({
@@ -382,7 +476,9 @@ export async function submitManualPaymentForReview(params: ManualPaymentSubmissi
     promoId = promoCheck.promoCodeId;
   }
 
-  const netAmount = Math.max(0, basePrice - discountAmount);
+  const taxableAmount = Math.max(0, basePrice - discountAmount);
+  const taxAmount = Math.round(taxableAmount * 18) / 100;
+  const netAmount = Math.round((taxableAmount + taxAmount) * 100) / 100;
 
   const currentSub = await prisma.businessSubscription.findFirst({
     where: { businessId },
@@ -398,6 +494,7 @@ export async function submitManualPaymentForReview(params: ManualPaymentSubmissi
       subscriptionId: currentSub.id,
       amount: new Prisma.Decimal(basePrice),
       discountAmount: new Prisma.Decimal(discountAmount),
+      taxAmount: new Prisma.Decimal(taxAmount),
       netPaid: new Prisma.Decimal(netAmount),
       currency: "INR",
       paymentMethod,
@@ -409,6 +506,13 @@ export async function submitManualPaymentForReview(params: ManualPaymentSubmissi
         targetPlanId: plan.id,
         targetPlanSlug: plan.slug,
         billingInterval,
+        sacCode: "998314",
+        gstRate: 0.18,
+        taxableAmount,
+        cgst: taxAmount / 2,
+        sgst: taxAmount / 2,
+        taxAmount,
+        netAmount,
         userNotes: notes || `Manual payment submitted for approval (Ref: ${referenceNumber})`,
       }),
     },
@@ -503,4 +607,113 @@ export async function rejectManualPaymentByAdmin(paymentId: string, adminId: str
   });
 
   return { success: true, payment: updated };
+}
+
+/**
+ * Handles payment failure webhook events.
+ */
+export async function handlePaymentFailure(params: {
+  gatewayOrderId?: string;
+  gatewayPaymentId?: string;
+  reason?: string;
+}) {
+  const { gatewayOrderId, gatewayPaymentId, reason } = params;
+
+  const payment = await prisma.subscriptionPayment.findFirst({
+    where: {
+      OR: [
+        gatewayOrderId ? { gatewayOrderId } : undefined,
+        gatewayPaymentId ? { gatewayPaymentId } : undefined,
+      ].filter(Boolean) as any,
+    },
+    include: { subscription: true },
+  });
+
+  if (!payment) return null;
+
+  const updated = await prisma.subscriptionPayment.update({
+    where: { id: payment.id },
+    data: {
+      status: "FAILED",
+      rejectionReason: reason || "Payment failed or was declined by bank",
+    },
+  });
+
+  await queueOutboxEvent({
+    eventType: "SUBSCRIPTION_PAYMENT_FAILED",
+    businessId: payment.subscription.businessId,
+    aggregateType: "Payment",
+    aggregateId: payment.id,
+    idempotencyKey: `pay_fail_${payment.id}_${Date.now()}`,
+    payload: {
+      action: "GATEWAY_PAYMENT_FAILED",
+      paymentId: payment.id,
+      gatewayOrderId,
+      gatewayPaymentId,
+      reason,
+    },
+  });
+
+  return updated;
+}
+
+/**
+ * Handles refund processed webhook events.
+ */
+export async function handleRefundProcessed(params: {
+  gatewayPaymentId?: string;
+  gatewayRefundId?: string;
+  refundAmountPaise?: number;
+  reason?: string;
+}) {
+  const { gatewayPaymentId, gatewayRefundId, refundAmountPaise, reason } = params;
+
+  const payment = await prisma.subscriptionPayment.findFirst({
+    where: {
+      OR: [
+        gatewayPaymentId ? { gatewayPaymentId } : undefined,
+      ].filter(Boolean) as any,
+    },
+    include: { subscription: true },
+  });
+
+  if (!payment) return null;
+
+  const updated = await prisma.subscriptionPayment.update({
+    where: { id: payment.id },
+    data: {
+      status: "REFUNDED",
+      notes: payment.notes
+        ? `${payment.notes} | Refund: ${gatewayRefundId || "processed"} (${reason || "No reason given"})`
+        : `Refund: ${gatewayRefundId || "processed"}`,
+    },
+  });
+
+  // Downgrade subscription to CANCELLED
+  await prisma.businessSubscription.update({
+    where: { id: payment.subscriptionId },
+    data: {
+      status: SubscriptionStatus.CANCELLED,
+      cancelledAt: new Date(),
+      notes: `Cancelled due to payment refund ${gatewayRefundId || ""}`.trim(),
+    },
+  });
+
+  await queueOutboxEvent({
+    eventType: "REFUND_PROCESSED",
+    businessId: payment.subscription.businessId,
+    aggregateType: "Subscription",
+    aggregateId: payment.subscriptionId,
+    idempotencyKey: `refund_${payment.id}_${Date.now()}`,
+    payload: {
+      action: "PAYMENT_REFUNDED",
+      paymentId: payment.id,
+      subscriptionId: payment.subscriptionId,
+      gatewayRefundId,
+      refundAmountPaise,
+      reason,
+    },
+  });
+
+  return updated;
 }

@@ -1,0 +1,46 @@
+name: JewelBill Continuous Integration & Verification Pipeline
+
+on:
+  push:
+    branches: [ master, dev ]
+  pull_request:
+    branches: [ master, dev ]
+
+jobs:
+  verify:
+    name: Build, Lint & Automated Test Suite
+    runs-on: ubuntu-latest
+
+    env:
+      DATABASE_URL: "postgresql://neondb_owner:npg_gY5rVq8kGhzc@ep-patient-lake-bdbixfly.c-8.us-east-2.aws.neon.tech:5432/neondb?sslmode=require"
+      ADMIN_SESSION_SECRET: "ci_pipeline_test_admin_session_secret_key_32bytes_minimum_length_2026"
+      SESSION_SECRET: "ci_pipeline_test_merchant_session_secret_key_32bytes_minimum_length_2026"
+      PAYMENT_WEBHOOK_SECRET: "whsec_test_jewelbill_webhook_secret_2026"
+      CRON_SECRET: "ci_cron_secret_jewelbill_2026"
+      RAZORPAY_KEY_ID: "rzp_test_U5rc4zjPtIoLQR"
+      RAZORPAY_KEY_SECRET: "2gl3yGcvkyaeV7w3iIhTILuj"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma Client
+        run: npx prisma generate
+
+      - name: Typecheck TypeScript Codebase
+        run: npx tsc --noEmit
+
+      - name: Run JewelBill Automated Test Suite
+        run: npm test
+
+      - name: Build Next.js Production Bundle
+        run: npm run build

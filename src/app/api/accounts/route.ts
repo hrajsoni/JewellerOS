@@ -177,6 +177,27 @@ export async function POST(request: Request) {
         },
       });
 
+      // Synchronize account.currentBalance for all affected accounts according to GAAP
+      for (const line of lines) {
+        const account = await tx.account.findUnique({ where: { id: line.accountId } });
+        if (account) {
+          const debit = Number(line.debitAmount || 0);
+          const credit = Number(line.creditAmount || 0);
+          let delta = 0;
+          if (account.type === "ASSET" || account.type === "EXPENSE") {
+            delta = debit - credit;
+          } else {
+            delta = credit - debit;
+          }
+          if (delta !== 0) {
+            await tx.account.update({
+              where: { id: account.id },
+              data: { currentBalance: { increment: new Prisma.Decimal(delta) } },
+            });
+          }
+        }
+      }
+
       return createdEntry;
     });
 

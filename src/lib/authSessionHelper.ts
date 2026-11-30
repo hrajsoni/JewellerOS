@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { ROLE_PERMISSIONS } from "@/modules/auth/permissions";
+import type { PermissionKey, RoleType } from "@/modules/auth/types";
 
 export interface ResolvedUserSession {
   id?: string;
@@ -133,15 +135,13 @@ export function requireUserSession(
 }
 
 /**
- * Authoritative resolver for authenticated merchant endpoints.
- * Strictly requires a cryptographically verified merchant session.
- * Rejects cross-tenant query or body spoofing with 403.
- * Fails closed with an error if unauthenticated (NEVER falls back to arbitrary tenants).
+ * Authoritative resolver for authenticated merchant sessions.
+ * Validates cryptographic signature and checks active user status in database if userId is present.
  */
-export async function requireMerchantBusinessId(
+export async function requireMerchantSession(
   request: Request,
   body?: any
-): Promise<string> {
+): Promise<ResolvedUserSession> {
   const session = extractSessionFromRequest(request, body);
 
   if (!session?.businessId || !session.businessId.trim()) {
@@ -149,6 +149,28 @@ export async function requireMerchantBusinessId(
   }
 
   const authTenant = session.businessId.trim();
+
+  // If session carries user ID, re-verify active status and role in database
+  if (session.id) {
+    try {
+      const dbUser = await prisma.user.findUnique({
+        where: { id: session.id },
+        select: { id: true, isActive: true, role: true, businessId: true },
+      });
+      if (dbUser) {
+        if (!dbUser.isActive) {
+          throw new Error("Security Exception: User account is deactivated or deleted.");
+        }
+        if (dbUser.businessId !== authTenant) {
+          throw new Error("Security Exception: Tenant mismatch between user session and database.");
+        }
+        session.role = dbUser.role;
+      }
+    } catch (e: any) {
+      if (e.message?.startsWith("Security Exception:")) throw e;
+      // In disconnected/test environments without DB, proceed with verified token payload
+    }
+  }
 
   // Check query params for cross-tenant tampering attempt
   try {
@@ -173,11 +195,44 @@ export async function requireMerchantBusinessId(
     }
   }
 
-  return authTenant;
+  return session;
 }
 
 /**
- * Resolves businessId for public or semi-public read-only routes (e.g. public metal rate displays).
+ * Authoritative resolver for authenticated merchant endpoints.
+ * Strictly requires a cryptographically verified merchant session.
+ * Rejects cross-tenant query or body spoofing with 403.
+ * Fails closed with an error if unauthenticated (NEVER falls back to arbitrary tenants).
+ */
+export async function requireMerchantBusinessId(
+  request: Request,
+  body?: any
+): Promise<string> {
+  const session = await requireMerchantSession(request, body);
+  return session.businessId;
+}
+
+/**
+ * Enforces role-based permission requirements on backend endpoints.
+ */
+export async function requirePermission(
+  request: Request,
+  permission: PermissionKey,
+  body?: any
+): Promise<ResolvedUserSession> {
+  const session = await requireMerchantSession(request, body);
+  const role = (session.role || "SALESPERSON") as RoleType;
+  const permissions = ROLE_PERMISSIONS[role];
+
+  if (!permissions || !permissions[permission]) {
+    throw new Error(`Security Exception: Access denied. Role '${role}' lacks permission '${permission}'.`);
+  }
+
+  return session;
+}
+
+/**
+ * Resolves businessId for explicitly public read-only routes (e.g. public metal rate displays).
  */
 export async function resolvePublicBusinessId(
   request: Request,
@@ -199,10 +254,9 @@ export async function resolvePublicBusinessId(
 }
 
 /**
- * Resolves the target businessId for an incoming API request with strict tenant isolation:
- * - If authenticated, returns session.businessId (verifying no cross-tenant tampering).
- * - If unauthenticated and an explicit query/fallback is provided, uses it.
- * - Otherwise strictly fails closed (no silent database fallback to other merchants).
+ * Resolves the target businessId for an incoming API request with strict tenant isolation.
+ * Strictly fails closed if the request is unauthenticated.
+ * NO client-supplied query parameter or body tenant fallback is allowed for unauthenticated calls.
  */
 export async function resolveRequestBusinessId(
   request: Request,
@@ -215,25 +269,10 @@ export async function resolveRequestBusinessId(
     return requireMerchantBusinessId(request, body);
   }
 
-  // Fallback for explicitly requested public / unauthenticated lookup routes
+  // Programmatic fallback allowed ONLY if explicitly supplied by a verified internal/public handler
   if (explicitFallback && explicitFallback.trim()) {
     return explicitFallback.trim();
   }
 
-  try {
-    const url = new URL(request.url);
-    const qTenant = url.searchParams.get("tenantId") || url.searchParams.get("businessId");
-    if (qTenant && qTenant.trim()) {
-      return qTenant.trim();
-    }
-  } catch {}
-
-  if (body) {
-    const bTenant = body.businessId || body.tenantId;
-    if (typeof bTenant === "string" && bTenant.trim()) {
-      return bTenant.trim();
-    }
-  }
-
-  throw new Error("Security Exception: Tenant context is required. Unauthenticated fallback is forbidden.");
+  throw new Error("Authentication Required: Valid cryptographically signed merchant session is required. Unauthenticated access is forbidden.");
 }

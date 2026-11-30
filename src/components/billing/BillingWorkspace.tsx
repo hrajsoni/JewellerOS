@@ -49,6 +49,7 @@ export interface BillingWorkspaceProps {
     address: string;
     phone: string;
     gstin: string;
+    state?: string;
   };
   selectedCustomer?: CustomerProfile | null;
 }
@@ -186,9 +187,11 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
   const [ogPurity, setOgPurity] = useState("85"); // 85% touch/tunch
   const [ogMeltDeduction, setOgMeltDeduction] = useState("2"); // 2% melting loss
 
-  // Concession & Tax
+  // Concession & Tax (Default TRUE for statutory compliance under CGST Section 15)
   const [discountTotal, setDiscountTotal] = useState("0");
-  const [applyGst, setApplyGst] = useState(false);
+  const [applyGst, setApplyGst] = useState(true);
+  const [customerState, setCustomerState] = useState("Rajasthan");
+  const [customerPan, setCustomerPan] = useState("");
 
   // Payment Recording
   const [primaryPaymentMode, setPrimaryPaymentMode] = useState<PaymentMethod>("UPI");
@@ -213,12 +216,25 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
   );
 
   const discountAmount = parseFloat(discountTotal) || 0;
-  const taxableAmount = Math.max(0, itemsSubtotal - oldGoldTotalCredit - discountAmount);
+  // Statutory CGST Section 15: Taxable value is the gross outward jewellery supply (Items - Discount)
+  const taxableAmount = Math.max(0, itemsSubtotal - discountAmount);
 
-  // 3% GST
+  // 3% GST on gross jewellery sale
   const gstRate = 3;
   const gstAmount = applyGst ? Math.round(taxableAmount * 0.03) : 0;
-  const grandTotal = taxableAmount + gstAmount;
+  const invoiceGrossTotal = taxableAmount + gstAmount;
+
+  // Inter-state IGST vs Intra-state CGST + SGST
+  const isInterState =
+    Boolean(customerState && shopDetails?.state && customerState.trim().toLowerCase() !== shopDetails.state.trim().toLowerCase()) ||
+    Boolean(customerGstin && shopDetails?.gstin && customerGstin.slice(0, 2) !== shopDetails.gstin.slice(0, 2));
+
+  const cgstAmount = isInterState ? 0 : (applyGst ? Math.round((gstAmount / 2) * 100) / 100 : 0);
+  const sgstAmount = isInterState ? 0 : (applyGst ? Math.round((gstAmount / 2) * 100) / 100 : 0);
+  const igstAmount = isInterState ? (applyGst ? gstAmount : 0) : 0;
+
+  // Old gold exchange credit is applied against the gross invoice total as payment tender
+  const grandTotal = Math.max(0, invoiceGrossTotal - oldGoldTotalCredit);
 
   // Split calculations
   const cashNum = parseFloat(cashPart) || 0;
@@ -227,6 +243,10 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
   const creditNum = parseFloat(creditPart) || 0;
   const splitTotalPaid = cashNum + upiNum + cardNum + creditNum;
   const splitBalanceDue = Math.max(0, grandTotal - splitTotalPaid);
+
+  // Section 269ST & Rule 114B checks
+  const isCashExceedingLimit = (!isSplitPayment && primaryPaymentMode === "Cash" && grandTotal >= 200000) || (isSplitPayment && cashNum >= 200000);
+  const requiresPan = invoiceGrossTotal >= 200000;
 
   const handleAddOldGold = () => {
     const gross = parseFloat(ogWeight) || 0;
@@ -339,6 +359,8 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
         name: customerName,
         phone: customerPhone,
         city: customerCity,
+        state: customerState,
+        pan: customerPan,
         gstin: customerGstin,
       },
       items: draftItems,
@@ -348,9 +370,11 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
       discountTotal: discountAmount,
       taxableAmount,
       gstPercentage: applyGst ? gstRate : 0,
-      cgstAmount: gstAmount / 2,
-      sgstAmount: gstAmount / 2,
+      cgstAmount,
+      sgstAmount,
+      igstAmount,
       totalGst: gstAmount,
+      invoiceGrossTotal,
       roundoff: 0,
       grandTotal,
       payments,
@@ -658,18 +682,9 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
                 </span>
               </div>
 
-              {oldGoldTotalCredit > 0 && (
-                <div className="flex justify-between text-[var(--accent-emerald)]">
-                  <span>Old-Gold Exchange Credit:</span>
-                  <span className="font-mono font-medium">
-                    −{formatINR(oldGoldTotalCredit)}
-                  </span>
-                </div>
-              )}
-
               {discountAmount > 0 && (
                 <div className="flex justify-between text-[var(--accent-emerald)]">
-                  <span>Concession:</span>
+                  <span>Concession / Discount:</span>
                   <span className="font-mono font-medium">
                     −{formatINR(discountAmount)}
                   </span>
@@ -678,10 +693,39 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
 
               {applyGst && (
                 <div className="flex justify-between text-[var(--text-secondary)] pt-2 border-t border-white/[0.04]">
-                  <span>GST (3%):</span>
+                  <span>{isInterState ? "IGST (3.0% Inter-State):" : "GST (1.5% CGST + 1.5% SGST):"}</span>
                   <span className="font-mono text-[var(--text-primary)]">
                     +{formatINR(gstAmount)}
                   </span>
+                </div>
+              )}
+
+              <div className="flex justify-between font-semibold text-[var(--text-primary)] pt-1 border-t border-white/[0.04]">
+                <span>Gross Invoice Total:</span>
+                <span className="font-mono text-[#DFC488]">
+                  {formatINR(invoiceGrossTotal)}
+                </span>
+              </div>
+
+              {oldGoldTotalCredit > 0 && (
+                <div className="flex justify-between text-[var(--accent-emerald)]">
+                  <span>Old-Gold Exchange Credit (Tender):</span>
+                  <span className="font-mono font-medium">
+                    −{formatINR(oldGoldTotalCredit)}
+                  </span>
+                </div>
+              )}
+
+              {/* Statutory Income Tax Notices */}
+              {isCashExceedingLimit && (
+                <div className="p-2.5 bg-red-500/10 border border-red-500/30 rounded-lg text-xs text-red-400">
+                  ⚠️ <strong>Section 269ST Warning:</strong> Cash receipts of ₹2,00,000 or more for a single invoice are prohibited by Indian Income Tax law. Please accept payment via UPI, Bank Transfer, or Card.
+                </div>
+              )}
+
+              {requiresPan && (
+                <div className="p-2 bg-amber-500/10 border border-amber-500/20 rounded-lg text-xs text-amber-300 flex items-center justify-between">
+                  <span>Quoting Customer PAN is mandatory under Rule 114B for sales ≥ ₹2,00,000.</span>
                 </div>
               )}
             </div>

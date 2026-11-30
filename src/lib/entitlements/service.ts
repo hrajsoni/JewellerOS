@@ -22,7 +22,42 @@ export async function getBusinessSubscription(
     orderBy: { createdAt: "desc" },
   });
 
-  if (!sub) return null;
+  if (!sub) {
+    // If no subscription exists, auto-provision a standard 14-day evaluation trial
+    const trialPlan = await dbClient.plan.findUnique({
+      where: { slug: "trial" },
+      include: { entitlements: true },
+    });
+    if (trialPlan) {
+      const now = new Date();
+      const trialEndsAt = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000);
+      try {
+        const newSub = await dbClient.businessSubscription.create({
+          data: {
+            businessId,
+            planId: trialPlan.id,
+            status: SubscriptionStatus.TRIALING,
+            trialEndsAt,
+            currentPeriodStart: now,
+            currentPeriodEnd: trialEndsAt,
+            agreedPrice: trialPlan.monthlyPrice,
+            notes: "Automatic 14-day evaluation trial initialized",
+          },
+          include: {
+            plan: { include: { entitlements: true } },
+            addons: true,
+          },
+        });
+        return newSub;
+      } catch {
+        return await dbClient.businessSubscription.findFirst({
+          where: { businessId },
+          include: { plan: { include: { entitlements: true } }, addons: true },
+        });
+      }
+    }
+    return null;
+  }
 
   // Auto-evaluate trial expiration and persist to database
   const now = new Date();
@@ -151,6 +186,30 @@ export async function checkUsageLimit(
 
   let limit = override?.limitValue ?? planEnt?.limitValue ?? 0;
   const unit = planEnt?.unit || "units";
+
+  if (sub?.status === SubscriptionStatus.SUSPENDED) {
+    return {
+      allowed: false,
+      metricKey,
+      current: 0,
+      limit: 0,
+      remaining: 0,
+      unit,
+      reason: "Showroom account is suspended. Resource creation blocked.",
+    };
+  }
+
+  if (sub?.status === SubscriptionStatus.EXPIRED) {
+    return {
+      allowed: false,
+      metricKey,
+      current: 0,
+      limit: 0,
+      remaining: 0,
+      unit,
+      reason: "Subscription has expired. Resource creation blocked.",
+    };
+  }
 
   // Add applicable add-ons (e.g. EXTRA_STAFF, EXTRA_BRANCH)
   if (sub?.addons) {

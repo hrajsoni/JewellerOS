@@ -36,12 +36,13 @@ export async function seedDefaultAccountsForBusiness(
     { code: "2030", name: "Customer Booking Advances", type: AccountType.LIABILITY, balance: 0 },
     { code: "2040", name: "GST Output Payable Pool", type: AccountType.LIABILITY, balance: 0 },
     { code: "2050", name: "Customer Credit Notes Payable", type: AccountType.LIABILITY, balance: 0 },
+    { code: "2910", name: "Owner's Capital / Equity", type: AccountType.EQUITY, balance: 300000 },
     { code: "3010", name: "Retail Jewellery Sales Revenue", type: AccountType.REVENUE, balance: 0 },
     { code: "3020", name: "Making Charges Income (Ghadai)", type: AccountType.REVENUE, balance: 0 },
     { code: "3030", name: "Girvi Loan Interest Income", type: AccountType.REVENUE, balance: 0 },
     { code: "4010", name: "Showroom Refreshments & Utilities", type: AccountType.EXPENSE, balance: 0 },
     { code: "4020", name: "BIS Hallmarking & Assaying Charges", type: AccountType.EXPENSE, balance: 0 },
-    { code: "4030", name: "Inventory Asset / Cost of Goods", type: AccountType.ASSET, balance: 0 },
+    { code: "4030", name: "Presentation Boxes & Packaging", type: AccountType.EXPENSE, balance: 0 },
   ];
 
   for (const acc of defaults) {
@@ -135,4 +136,102 @@ export async function adjustAccountBalance(
     where: { id: existing.id },
     data: { currentBalance: { increment: new Prisma.Decimal(delta) } },
   });
+}
+
+export interface JournalLineInput {
+  accountCode: string;
+  debit: number;
+  credit: number;
+}
+
+/**
+ * Executes a strictly balanced double-entry accounting transaction:
+ * 1. Verifies sum(Debits) === sum(Credits).
+ * 2. Creates the immutable JournalEntry and JournalLine records.
+ * 3. Updates account.currentBalance according to GAAP/Indian Accounting Standards.
+ */
+export async function postBalancedJournalEntry(
+  tx: Prisma.TransactionClient,
+  businessId: string,
+  params: {
+    voucherNumber: string;
+    description: string;
+    date?: Date;
+    lines: JournalLineInput[];
+  }
+) {
+  const { voucherNumber, description, date = new Date(), lines } = params;
+
+  // Filter out non-monetary lines
+  const activeLines = lines.filter((l) => (l.debit || 0) > 0 || (l.credit || 0) > 0);
+  if (activeLines.length < 2) return null;
+
+  let totalDebit = 0;
+  let totalCredit = 0;
+  for (const l of activeLines) {
+    totalDebit += Math.round((l.debit || 0) * 100) / 100;
+    totalCredit += Math.round((l.credit || 0) * 100) / 100;
+  }
+
+  if (Math.abs(totalDebit - totalCredit) > 0.05) {
+    throw new Error(
+      `Double-Entry Accounting Violation: Total Debits (₹${totalDebit.toFixed(2)}) must equal Total Credits (₹${totalCredit.toFixed(2)}) for voucher ${voucherNumber}.`
+    );
+  }
+
+  const resolvedLines: Array<{ accountId: string; debitAmount: Prisma.Decimal; creditAmount: Prisma.Decimal }> = [];
+
+  for (const line of activeLines) {
+    let account = await tx.account.findUnique({
+      where: { businessId_code: { businessId, code: line.accountCode } },
+    });
+
+    if (!account) {
+      await seedDefaultAccountsForBusiness(tx, businessId);
+      account = await tx.account.findUnique({
+        where: { businessId_code: { businessId, code: line.accountCode } },
+      });
+      if (!account) {
+        throw new Error(`Chart of Accounts Error: Account code '${line.accountCode}' does not exist.`);
+      }
+    }
+
+    // GAAP & Ind-AS Normal Balances:
+    // ASSET / EXPENSE: Debit increases (+), Credit decreases (-)
+    // LIABILITY / EQUITY / REVENUE: Credit increases (+), Debit decreases (-)
+    let balanceDelta = 0;
+    if (account.type === AccountType.ASSET || account.type === AccountType.EXPENSE) {
+      balanceDelta = (line.debit || 0) - (line.credit || 0);
+    } else {
+      balanceDelta = (line.credit || 0) - (line.debit || 0);
+    }
+
+    if (balanceDelta !== 0) {
+      await tx.account.update({
+        where: { id: account.id },
+        data: { currentBalance: { increment: new Prisma.Decimal(balanceDelta) } },
+      });
+    }
+
+    resolvedLines.push({
+      accountId: account.id,
+      debitAmount: new Prisma.Decimal(line.debit || 0),
+      creditAmount: new Prisma.Decimal(line.credit || 0),
+    });
+  }
+
+  const entry = await tx.journalEntry.create({
+    data: {
+      businessId,
+      voucherNumber,
+      description,
+      date,
+      lines: {
+        create: resolvedLines,
+      },
+    },
+    include: { lines: true },
+  });
+
+  return entry;
 }

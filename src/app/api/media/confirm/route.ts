@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { MediaType } from "@prisma/client";
 import { ensureBusinessRecord } from "@/lib/prismaBusinessHelper";
-import { extractSessionFromRequest } from "@/lib/media/authHelper";
+import { extractSessionFromRequest } from "@/lib/authSessionHelper";
 import { getPresignedDownloadUrl } from "@/lib/media/s3Client";
 
 export async function POST(request: Request) {

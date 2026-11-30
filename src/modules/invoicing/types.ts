@@ -48,7 +48,10 @@ export interface CustomerProfile {
   phone: string;
   address?: string;
   city?: string;
+  state?: string;
+  stateCode?: string;
   gstin?: string;
+  pan?: string;
   panNumber?: string;
   aadhaarUid?: string;
 }
@@ -78,7 +81,10 @@ export interface FinalizedInvoice {
   gstPercentage: number; // e.g. 3
   cgstAmount: number;    // 1.5%
   sgstAmount: number;    // 1.5%
+  igstAmount?: number;   // 3% (Inter-state)
   totalGst: number;      // 3%
+  invoiceGrossTotal?: number; // Gross value including GST before old gold tender credit
+  placeOfSupply?: string; // 2-digit state code (e.g. "08", "24")
   roundoff: number;
   grandTotal: number;
 

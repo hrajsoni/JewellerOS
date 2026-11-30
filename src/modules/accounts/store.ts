@@ -86,6 +86,16 @@ export const INITIAL_ACCOUNTS: Account[] = [
     notes: "Total wholesale bullion & ornament balances due to vendors.",
   },
   {
+    id: "acc-2910",
+    code: "2910",
+    name: "Owner's Capital / Equity",
+    nameHindi: "पूंजी / मालिक का खाता",
+    type: "equity",
+    balance: 2813150,
+    isSystem: true,
+    notes: "Owner's net equity and retained initial capital (Double-Entry Balance).",
+  },
+  {
     id: "acc-2020",
     code: "2020",
     name: "Karigar Labour & Making Due",
@@ -935,4 +945,52 @@ export function postGirviPrincipalRepaymentToAccounts(
     },
     tenantId
   );
+}
+
+export interface TrialBalanceResult {
+  totalDebits: number;
+  totalCredits: number;
+  difference: number;
+  isBalanced: boolean;
+  rows: Array<{
+    code: string;
+    name: string;
+    type: string;
+    debit: number;
+    credit: number;
+  }>;
+}
+
+/**
+ * Computes the Double-Entry General Ledger Trial Balance according to standard GAAP:
+ * - Assets & Expenses carry normal DEBIT balances
+ * - Liabilities, Equity & Revenue carry normal CREDIT balances
+ * Total Debits must strictly equal Total Credits.
+ */
+export function generateTrialBalance(accounts: Account[]): TrialBalanceResult {
+  let totalDebits = 0;
+  let totalCredits = 0;
+  const rows = accounts.map((acc) => {
+    const isDebitNormal = acc.type === "asset" || acc.type === "expense";
+    const debit = isDebitNormal ? acc.balance : 0;
+    const credit = !isDebitNormal ? acc.balance : 0;
+    totalDebits += debit;
+    totalCredits += credit;
+    return {
+      code: acc.code,
+      name: acc.name,
+      type: acc.type,
+      debit,
+      credit,
+    };
+  });
+
+  const diff = Math.round(Math.abs(totalDebits - totalCredits) * 100) / 100;
+  return {
+    totalDebits: Math.round(totalDebits * 100) / 100,
+    totalCredits: Math.round(totalCredits * 100) / 100,
+    difference: diff,
+    isBalanced: diff === 0,
+    rows,
+  };
 }

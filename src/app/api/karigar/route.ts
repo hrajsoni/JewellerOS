@@ -3,7 +3,8 @@ import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { mapDbKarigar, mapDbKarigarTxn, mapDbJobCard } from "@/lib/prismaMappers";
 import { ensureBusinessRecord, adjustAccountBalance } from "@/lib/prismaBusinessHelper";
-import { resolveRequestBusinessId } from "@/lib/authSessionHelper";
+import { resolveRequestBusinessId, requireMerchantBusinessId } from "@/lib/authSessionHelper";
+import { checkFeatureAccess } from "@/lib/entitlements/service";
 
 export async function GET(request: Request) {
   try {
@@ -39,6 +40,14 @@ export async function POST(request: Request) {
     const body = await request.json();
     const resolvedBusinessId = await resolveRequestBusinessId(request, body);
     const { action, businessId = resolvedBusinessId, payload = {} } = body;
+
+    const access = await checkFeatureAccess(businessId, "module.karigar");
+    if (!access.allowed) {
+      return NextResponse.json(
+        { error: access.reason || "Karigar workshop module requires Growth or Enterprise plan." },
+        { status: 403 }
+      );
+    }
 
     await ensureBusinessRecord(businessId);
 
@@ -94,7 +103,24 @@ export async function POST(request: Request) {
 
     if (action === "receive_ornament") {
       const metalType = String(payload.metal || "gold").toUpperCase() === "SILVER" ? "SILVER" : "GOLD";
-      const fineReturned = Number(payload.fineReturned || payload.netWeight || 0);
+      let fineReturned = Number(payload.fineReturned || 0);
+      const netWeight = Number(payload.netWeight || payload.grossWeight || 0);
+
+      // Convert finished ornament net weight to 24K pure equivalent based on hallmarked purity
+      if (fineReturned <= 0 && netWeight > 0) {
+        const purityStr = String(payload.purity || "22K").toUpperCase();
+        let purityPercent = 0.9167; // Default 22K (916)
+        if (purityStr.includes("24K") || purityStr.includes("999")) purityPercent = 1.0;
+        else if (purityStr.includes("22K") || purityStr.includes("916")) purityPercent = 0.9167;
+        else if (purityStr.includes("18K") || purityStr.includes("750")) purityPercent = 0.75;
+        else if (purityStr.includes("14K") || purityStr.includes("585")) purityPercent = 0.5833;
+        else if (purityStr.includes("925")) purityPercent = 0.925;
+        else if (parseFloat(purityStr) > 0) {
+          const num = parseFloat(purityStr);
+          purityPercent = num > 1 ? num / 100 : num;
+        }
+        fineReturned = Math.round(netWeight * purityPercent * 1000) / 1000;
+      }
       const labourDue = Number(payload.labourCharges || 0);
 
       const res = await prisma.$transaction(async (tx) => {
@@ -255,12 +281,28 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const body = await request.json();
+    const businessId = await requireMerchantBusinessId(request, body);
+
+    const access = await checkFeatureAccess(businessId, "module.karigar");
+    if (!access.allowed) {
+      return NextResponse.json(
+        { error: access.reason || "Karigar workshop module requires Growth or Enterprise plan." },
+        { status: 403 }
+      );
+    }
+
     const { jobCardId, status, huid } = body;
     if (!jobCardId || !status) {
       return NextResponse.json({ error: "jobCardId and status required" }, { status: 400 });
     }
+    const existing = await prisma.jobCard.findFirst({
+      where: { id: jobCardId, businessId },
+    });
+    if (!existing) {
+      return NextResponse.json({ error: "Job card not found." }, { status: 404 });
+    }
     const updated = await prisma.jobCard.update({
-      where: { id: jobCardId },
+      where: { id: existing.id },
       data: {
         status,
         ...(huid ? { huid } : {}),

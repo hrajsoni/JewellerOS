@@ -8,6 +8,7 @@ export interface Gstr1HsnItem {
   qty: number;
   val: number;
   txval: number;
+  iamt: number;
   camt: number;
   samt: number;
   csamt: number;
@@ -19,6 +20,7 @@ export interface Gstr1B2csItem {
   typ: "OE";
   rt: number;
   txval: number;
+  iamt: number;
   camt: number;
   samt: number;
   csamt: number;
@@ -38,6 +40,7 @@ export interface Gstr1B2bCustomer {
       itm_det: {
         rt: number;
         txval: number;
+        iamt: number;
         camt: number;
         samt: number;
         csamt: number;
@@ -72,33 +75,91 @@ export interface Gstr1GovtJsonPayload {
   };
 }
 
+export interface Gstr1ExportOptions {
+  startDate?: string;
+  endDate?: string;
+  showroomGstin?: string;
+  stateCode?: string;
+}
+
 /**
  * Transforms retail and wholesale finalised invoices into Government GST Offline Tool
  * compliant GSTR-1 schema (HSN 7113 Gold/Silver jewellery) ready for GST Portal upload.
+ * Strictly adheres to Indian GSTN specifications:
+ * - Proper date filtering (startDate, endDate)
+ * - Excludes cancelled invoices from taxable supply while tracking in Table 13 (doc_issue)
+ * - Supports inter-state IGST vs intra-state CGST+SGST by Place of Supply (POS)
  */
 export function generateGstr1GovtJson(
   invoices: FinalizedInvoice[],
-  showroomGstin = "08AAAAJ1234F1Z8",
-  stateCode = "08"
+  options?: string | Gstr1ExportOptions,
+  legacyStateCode = "08"
 ): Gstr1GovtJsonPayload {
+  const opts: Gstr1ExportOptions =
+    typeof options === "string"
+      ? { showroomGstin: options, stateCode: legacyStateCode }
+      : options || {};
+
+  const showroomGstin = opts.showroomGstin || "08AAAAJ1234F1Z8";
+  const showroomStateCode = opts.stateCode || (showroomGstin ? showroomGstin.slice(0, 2) : "08");
+
+  // Date Filtering
+  const start = opts.startDate ? new Date(opts.startDate) : null;
+  const end = opts.endDate ? new Date(opts.endDate) : null;
+
+  const filteredInvoices = invoices.filter((inv) => {
+    const invDate = new Date(inv.invoiceDate || inv.createdAt);
+    if (start && invDate < start) return false;
+    if (end && invDate > end) return false;
+    return true;
+  });
+
   const now = new Date();
   const currentMonth = String(now.getMonth() + 1).padStart(2, "0");
   const currentYear = String(now.getFullYear());
   const fp = `${currentMonth}${currentYear}`;
 
-  let totalTaxableB2CS = 0;
-  let totalCgstB2CS = 0;
-  let totalSgstB2CS = 0;
   let totalGoldGrams = 0;
   let totalSilverGrams = 0;
   let totalGrossValue = 0;
+  let totalHsnTxval = 0;
+  let totalHsnIamt = 0;
+  let totalHsnCamt = 0;
+  let totalHsnSamt = 0;
 
   const b2bMap: Record<string, Gstr1B2bCustomer> = {};
+  const b2csMap: Record<string, Gstr1B2csItem> = {};
+  let cancelledCount = 0;
 
-  invoices.forEach((inv) => {
-    totalGrossValue += inv.grandTotal || 0;
-    const invGstin = inv.customer?.gstin?.trim();
-    const isB2B = invGstin && invGstin.length === 15 && !invGstin.startsWith("URP");
+  filteredInvoices.forEach((inv) => {
+    const isCancelled =
+      (inv as any).status === "cancelled" ||
+      (inv as any).status === "CANCELLED";
+    if (isCancelled) {
+      cancelledCount++;
+      return; // Exclude cancelled invoices from outward taxable calculations
+    }
+
+    const pos =
+      (inv as any).placeOfSupply ||
+      (inv as any).pos ||
+      (inv.customer as any)?.stateCode ||
+      (inv.customer as any)?.state?.slice(0, 2) ||
+      showroomStateCode;
+    const isInterState = pos !== showroomStateCode || Number((inv as any).igstAmount || 0) > 0;
+    const sply_ty: "INTRA" | "INTER" = isInterState ? "INTER" : "INTRA";
+
+    const taxable = Number(inv.taxableAmount || 0);
+    const cgst = isInterState ? 0 : Number(inv.cgstAmount || (taxable * 0.015));
+    const sgst = isInterState ? 0 : Number(inv.sgstAmount || (taxable * 0.015));
+    const igst = isInterState ? Number((inv as any).igstAmount || (taxable * 0.03)) : 0;
+    const invoiceVal = Number(inv.grandTotal || (taxable + cgst + sgst + igst));
+
+    totalGrossValue += invoiceVal;
+    totalHsnTxval += taxable;
+    totalHsnIamt += igst;
+    totalHsnCamt += cgst;
+    totalHsnSamt += sgst;
 
     inv.items.forEach((item) => {
       if (item.metal === "silver") {
@@ -115,6 +176,9 @@ export function generateGstr1GovtJson(
       return `${dd}-${mm}-${d.getFullYear()}`;
     })();
 
+    const invGstin = inv.customer?.gstin?.trim();
+    const isB2B = invGstin && invGstin.length === 15 && !invGstin.startsWith("URP");
+
     if (isB2B) {
       if (!b2bMap[invGstin]) {
         b2bMap[invGstin] = {
@@ -126,8 +190,8 @@ export function generateGstr1GovtJson(
       b2bMap[invGstin].inv.push({
         inum: inv.invoiceNumber,
         idt: invDateStr,
-        val: Math.round(inv.grandTotal * 100) / 100,
-        pos: stateCode,
+        val: Math.round(invoiceVal * 100) / 100,
+        pos,
         rchrg: "N",
         inv_typ: "R",
         itms: [
@@ -135,43 +199,47 @@ export function generateGstr1GovtJson(
             num: 1,
             itm_det: {
               rt: 3.0,
-              txval: Math.round(inv.taxableAmount * 100) / 100,
-              camt: Math.round(inv.cgstAmount * 100) / 100,
-              samt: Math.round(inv.sgstAmount * 100) / 100,
+              txval: Math.round(taxable * 100) / 100,
+              iamt: Math.round(igst * 100) / 100,
+              camt: Math.round(cgst * 100) / 100,
+              samt: Math.round(sgst * 100) / 100,
               csamt: 0,
             },
           },
         ],
       });
     } else {
-      totalTaxableB2CS += inv.taxableAmount || 0;
-      totalCgstB2CS += inv.cgstAmount || 0;
-      totalSgstB2CS += inv.sgstAmount || 0;
+      const groupKey = `${pos}_${sply_ty}`;
+      if (!b2csMap[groupKey]) {
+        b2csMap[groupKey] = {
+          sply_ty,
+          pos,
+          typ: "OE",
+          rt: 3.0,
+          txval: 0,
+          iamt: 0,
+          camt: 0,
+          samt: 0,
+          csamt: 0,
+        };
+      }
+      b2csMap[groupKey].txval += taxable;
+      b2csMap[groupKey].iamt += igst;
+      b2csMap[groupKey].camt += cgst;
+      b2csMap[groupKey].samt += sgst;
     }
   });
 
   const b2bList: Gstr1B2bCustomer[] = Object.values(b2bMap);
-
-  const b2csList: Gstr1B2csItem[] =
-    totalTaxableB2CS > 0
-      ? [
-          {
-            sply_ty: "INTRA",
-            pos: stateCode,
-            typ: "OE",
-            rt: 3.0,
-            txval: Math.round(totalTaxableB2CS * 100) / 100,
-            camt: Math.round(totalCgstB2CS * 100) / 100,
-            samt: Math.round(totalSgstB2CS * 100) / 100,
-            csamt: 0,
-          },
-        ]
-      : [];
+  const b2csList: Gstr1B2csItem[] = Object.values(b2csMap).map((b) => ({
+    ...b,
+    txval: Math.round(b.txval * 100) / 100,
+    iamt: Math.round(b.iamt * 100) / 100,
+    camt: Math.round(b.camt * 100) / 100,
+    samt: Math.round(b.samt * 100) / 100,
+  }));
 
   const totalQuantityGms = Math.round((totalGoldGrams + totalSilverGrams) * 1000) / 1000;
-  const totalTaxableAll = Math.round((totalTaxableB2CS + invoices.reduce((s, i) => s + (i.customer?.gstin && !i.customer.gstin.startsWith("URP") ? i.taxableAmount : 0), 0)) * 100) / 100;
-  const totalCgstAll = Math.round((totalCgstB2CS + invoices.reduce((s, i) => s + (i.customer?.gstin && !i.customer.gstin.startsWith("URP") ? i.cgstAmount : 0), 0)) * 100) / 100;
-  const totalSgstAll = Math.round((totalSgstB2CS + invoices.reduce((s, i) => s + (i.customer?.gstin && !i.customer.gstin.startsWith("URP") ? i.sgstAmount : 0), 0)) * 100) / 100;
 
   const hsnData: Gstr1HsnItem[] = [
     {
@@ -181,16 +249,20 @@ export function generateGstr1GovtJson(
       uqc: "GMS",
       qty: totalQuantityGms,
       val: Math.round(totalGrossValue * 100) / 100,
-      txval: totalTaxableAll,
-      camt: totalCgstAll,
-      samt: totalSgstAll,
+      txval: Math.round(totalHsnTxval * 100) / 100,
+      iamt: Math.round(totalHsnIamt * 100) / 100,
+      camt: Math.round(totalHsnCamt * 100) / 100,
+      samt: Math.round(totalHsnSamt * 100) / 100,
       csamt: 0,
     },
   ];
 
-  const sortedInvoices = [...invoices].sort((a, b) =>
+  const sortedInvoices = [...filteredInvoices].sort((a, b) =>
     a.invoiceNumber.localeCompare(b.invoiceNumber)
   );
+
+  const totalInvoices = sortedInvoices.length;
+  const netIssued = Math.max(0, totalInvoices - cancelledCount);
 
   const docIssue = {
     doc_det: [
@@ -202,9 +274,9 @@ export function generateGstr1GovtJson(
             num: 1,
             from: sortedInvoices[0]?.invoiceNumber || "INV-001",
             to: sortedInvoices[sortedInvoices.length - 1]?.invoiceNumber || "INV-001",
-            totnum: sortedInvoices.length,
-            canc: 0,
-            net_issue: sortedInvoices.length,
+            totnum: totalInvoices,
+            canc: cancelledCount,
+            net_issue: netIssued,
           },
         ],
       },
@@ -215,7 +287,7 @@ export function generateGstr1GovtJson(
     gstin: showroomGstin,
     fp,
     version: "GST3.0.4",
-    hash: "hash_gst_sha256",
+    hash: `hash_${Date.now().toString(36)}`,
     b2b: b2bList,
     b2cs: b2csList,
     hsn: { data: hsnData },
@@ -231,7 +303,7 @@ export function downloadGstr1JsonFile(
   showroomGstin = "08AAAAJ1234F1Z8",
   stateCode = "08"
 ): void {
-  const payload = generateGstr1GovtJson(invoices, showroomGstin, stateCode);
+  const payload = generateGstr1GovtJson(invoices, { showroomGstin, stateCode });
   const jsonString = JSON.stringify(payload, null, 2);
   const blob = new Blob([jsonString], { type: "application/json" });
   const url = URL.createObjectURL(blob);

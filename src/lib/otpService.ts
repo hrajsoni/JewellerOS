@@ -118,6 +118,9 @@ export async function deliverOtp(params: {
 
   // Honest sandbox fallback when external email/SMS API keys are not configured or external delivery fails
   console.info(`[JewelleryOS OTP Sandbox] ${channel} -> ${target} (${purpose}): ${code}`);
+  if (process.env.NODE_ENV === "production") {
+    return { deliveredVia: "dev_sandbox" };
+  }
   return { deliveredVia: "dev_sandbox", devOtpPreview: code };
 }
 
@@ -125,6 +128,7 @@ export async function verifyAndValidateChallenge(params: {
   challengeId: string;
   otp?: string;
   expectedTarget?: string;
+  expectedPurpose?: OtpPurposeType;
   consume?: boolean;
 }): Promise<{ ok: true; challengeId: string; channel: OtpChannelType; target: string } | { ok: false; error: string; status: number }> {
   const challenge = await prisma.otpChallenge.findUnique({
@@ -133,6 +137,10 @@ export async function verifyAndValidateChallenge(params: {
 
   if (!challenge) {
     return { ok: false, error: "OTP session not found. Request a new OTP.", status: 404 };
+  }
+
+  if (params.expectedPurpose && challenge.purpose !== params.expectedPurpose) {
+    return { ok: false, error: "OTP purpose mismatch. Request a fresh OTP.", status: 400 };
   }
 
   if (params.expectedTarget && challenge.target !== params.expectedTarget) {

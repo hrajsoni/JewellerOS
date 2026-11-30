@@ -1,4 +1,5 @@
 import { Prisma, MetalType, StockStatus } from "@prisma/client";
+import { extractSessionFromRequest } from "@/lib/authSessionHelper";
 
 export interface FacetedSearchParams {
   q?: string;
@@ -278,95 +279,19 @@ export function parseCookieHeader(
 }
 
 /**
- * Extracts authenticated session context strictly from cookies or authorization headers.
- * NEVER trusts client-supplied query parameters or request body for businessId.
+ * Extracts authenticated session context strictly from cryptographic HMAC session.
+ * Rejects header spoofing and raw unverified JSON.
  */
 export function extractSessionContext(
   request: Request
 ): SessionContext | null {
-  // 1. Check HTTP cookies
-  const cookieHeader = request.headers.get("cookie");
-  const cookies = parseCookieHeader(cookieHeader);
-
-  const rawSession =
-    cookies["jewellery_os_session"] ||
-    cookies["jewellery_session"] ||
-    cookies["session"];
-
-  if (rawSession) {
-    try {
-      const parsed = JSON.parse(rawSession);
-      if (parsed && typeof parsed.businessId === "string" && parsed.businessId.trim()) {
-        return {
-          businessId: parsed.businessId.trim(),
-          userId: parsed.id || parsed.userId,
-          role: parsed.role,
-        };
-      }
-    } catch {
-      // Might be base64-encoded JWT
-      try {
-        const parts = rawSession.split(".");
-        if (parts.length === 3) {
-          const payload = JSON.parse(
-            Buffer.from(parts[1], "base64").toString("utf-8")
-          );
-          if (payload && typeof payload.businessId === "string" && payload.businessId.trim()) {
-            return {
-              businessId: payload.businessId.trim(),
-              userId: payload.userId || payload.sub,
-              role: payload.role,
-            };
-          }
-        }
-      } catch {}
-    }
-  }
-
-  // 2. Check Authorization Bearer header
-  const authHeader = request.headers.get("authorization");
-  if (authHeader && authHeader.startsWith("Bearer ")) {
-    const token = authHeader.slice(7).trim();
-    try {
-      const parsed = JSON.parse(token);
-      if (parsed && typeof parsed.businessId === "string" && parsed.businessId.trim()) {
-        return {
-          businessId: parsed.businessId.trim(),
-          userId: parsed.id || parsed.userId,
-          role: parsed.role,
-        };
-      }
-    } catch {
-      try {
-        const parts = token.split(".");
-        if (parts.length === 3) {
-          const payload = JSON.parse(
-            Buffer.from(parts[1], "base64").toString("utf-8")
-          );
-          if (payload && typeof payload.businessId === "string" && payload.businessId.trim()) {
-            return {
-              businessId: payload.businessId.trim(),
-              userId: payload.userId || payload.sub,
-              role: payload.role,
-            };
-          }
-        }
-      } catch {}
-    }
-  }
-
-  // 3. Check trusted server-to-server gateway headers
-  const headerBusinessId =
-    request.headers.get("x-business-id") ||
-    request.headers.get("x-session-business-id");
-
-  if (headerBusinessId && headerBusinessId.trim()) {
+  const session = extractSessionFromRequest(request);
+  if (session?.businessId && session.businessId.trim()) {
     return {
-      businessId: headerBusinessId.trim(),
-      userId: request.headers.get("x-user-id") || undefined,
-      role: request.headers.get("x-user-role") || undefined,
+      businessId: session.businessId.trim(),
+      userId: session.id,
+      role: session.role,
     };
   }
-
   return null;
 }

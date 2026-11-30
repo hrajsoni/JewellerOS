@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
-import { resolveRequestBusinessId } from "@/lib/authSessionHelper";
+import { resolveRequestBusinessId, requireMerchantBusinessId } from "@/lib/authSessionHelper";
 import { checkUsageLimit } from "@/lib/entitlements/service";
 
 export async function GET(request: Request) {
@@ -109,7 +109,7 @@ export async function POST(request: Request) {
 
       // Create StockItem
       const stock = await tx.stockItem.upsert({
-        where: { barcode },
+        where: { businessId_barcode: { businessId, barcode } },
         update: {
           status: "IN_SHOWCASE",
           trayLocation,
@@ -165,6 +165,7 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const body = await request.json();
+    const businessId = await requireMerchantBusinessId(request, body);
     const {
       stockItemId,
       barcode,
@@ -190,8 +191,10 @@ export async function PATCH(request: Request) {
     }
 
     const existing = stockItemId
-      ? await prisma.stockItem.findUnique({ where: { id: stockItemId } })
-      : await prisma.stockItem.findUnique({ where: { barcode } });
+      ? await prisma.stockItem.findFirst({ where: { id: stockItemId, businessId } })
+      : await prisma.stockItem.findUnique({
+          where: { businessId_barcode: { businessId, barcode } },
+        });
 
     if (!existing) {
       return NextResponse.json({ error: "Stock item not found" }, { status: 404 });

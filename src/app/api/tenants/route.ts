@@ -2,9 +2,13 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { mapDbBusinessToTenant } from "@/lib/prismaMappers";
 import { seedDefaultAccountsForBusiness } from "@/lib/prismaBusinessHelper";
+import { requireAdminSession } from "@/lib/adminAuth";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    const auth = await requireAdminSession(request);
+    if ("error" in auth) return auth.error;
+
     const businesses = await prisma.business.findMany({
       orderBy: { createdAt: "asc" },
     });
@@ -22,6 +26,9 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    const auth = await requireAdminSession(request);
+    if ("error" in auth) return auth.error;
+
     const body = await request.json();
     const {
       id,
@@ -114,6 +121,9 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
+    const auth = await requireAdminSession(request);
+    if ("error" in auth) return auth.error;
+
     const body = await request.json();
     const { id, businessName, ownerName, phone, email, city, address, gstin, bisLicense } = body;
     if (!id) {

@@ -3,7 +3,7 @@ import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { mapDbRepair, mapDbBooking } from "@/lib/prismaMappers";
 import { ensureBusinessRecord } from "@/lib/prismaBusinessHelper";
-import { resolveRequestBusinessId } from "@/lib/authSessionHelper";
+import { resolveRequestBusinessId, requireMerchantBusinessId } from "@/lib/authSessionHelper";
 
 export async function GET(request: Request) {
   try {
@@ -89,18 +89,36 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const body = await request.json();
+    const businessId = await requireMerchantBusinessId(request, body);
     const { action, id, status, finalCharges } = body;
 
+    if (!id) {
+      return NextResponse.json({ error: "Record id is required." }, { status: 400 });
+    }
+
     if (action === "update_booking") {
+      const existing = await prisma.customBookingOrder.findFirst({
+        where: { id, businessId },
+      });
+      if (!existing) {
+        return NextResponse.json({ error: "Booking order not found." }, { status: 404 });
+      }
       const updated = await prisma.customBookingOrder.update({
-        where: { id },
+        where: { id: existing.id },
         data: { status },
       });
       return NextResponse.json({ success: true, booking: mapDbBooking(updated) });
     }
 
+    const existing = await prisma.repairJob.findFirst({
+      where: { id, businessId },
+    });
+    if (!existing) {
+      return NextResponse.json({ error: "Repair record not found." }, { status: 404 });
+    }
+
     const updated = await prisma.repairJob.update({
-      where: { id },
+      where: { id: existing.id },
       data: {
         status,
         ...(finalCharges !== undefined ? { estimatedCost: new Prisma.Decimal(finalCharges) } : {}),

@@ -13,7 +13,7 @@ import {
 } from "../../src/modules/auth/store";
 import { ROLE_PERMISSIONS, hasPermission } from "../../src/modules/auth/permissions";
 import { resolveOtpDestination } from "../../src/lib/otpRules";
-import { extractSessionFromRequest, resolveRequestBusinessId } from "../../src/lib/authSessionHelper";
+import { extractSessionFromRequest, resolveRequestBusinessId, signUserSession } from "../../src/lib/authSessionHelper";
 
 describe("JewelleryOS Milestone 10: Authentication, Unique Salted PINs & Strict RBAC Tests", () => {
   beforeEach(() => {
@@ -232,13 +232,12 @@ describe("JewelleryOS Milestone 10: Authentication, Unique Salted PINs & Strict 
     assert.strictEqual(missing.ok, false);
   });
 
-  it("Session Extraction: Extracts tenant and user from cookie, Bearer header, or custom headers", () => {
-    // 1. From cookie
+  it("Session Extraction: Extracts tenant and user exclusively from signed cookies or Bearer tokens, rejecting spoofing", () => {
+    // 1. From cryptographically signed cookie
+    const token1 = signUserSession({ id: "user-123", businessId: "biz_royal_jewellers", role: "OWNER" });
     const mockCookieReq = new Request("http://localhost:3000/api/invoices", {
       headers: {
-        cookie: `jewellery_os_session=${encodeURIComponent(
-          JSON.stringify({ id: "user-123", businessId: "biz_royal_jewellers", role: "OWNER" })
-        )}`,
+        cookie: `jewellery_os_session=${encodeURIComponent(token1)}`,
       },
     });
     const s1 = extractSessionFromRequest(mockCookieReq);
@@ -246,10 +245,11 @@ describe("JewelleryOS Milestone 10: Authentication, Unique Salted PINs & Strict 
     assert.strictEqual(s1?.businessId, "biz_royal_jewellers");
     assert.strictEqual(s1?.role, "OWNER");
 
-    // 2. From Authorization Bearer
+    // 2. From cryptographically signed Authorization Bearer token
+    const token2 = signUserSession({ id: "user-456", businessId: "biz_soni_sons", role: "MANAGER" });
     const mockAuthReq = new Request("http://localhost:3000/api/invoices", {
       headers: {
-        authorization: `Bearer ${JSON.stringify({ id: "user-456", businessId: "biz_soni_sons", role: "MANAGER" })}`,
+        authorization: `Bearer ${token2}`,
       },
     });
     const s2 = extractSessionFromRequest(mockAuthReq);
@@ -257,32 +257,48 @@ describe("JewelleryOS Milestone 10: Authentication, Unique Salted PINs & Strict 
     assert.strictEqual(s2?.businessId, "biz_soni_sons");
     assert.strictEqual(s2?.id, "user-456");
 
-    // 3. From custom header
+    // 3. Forged unsigned raw JSON cookie is strictly rejected
+    const mockForgedReq = new Request("http://localhost:3000/api/invoices", {
+      headers: {
+        cookie: `jewellery_os_session=${encodeURIComponent(JSON.stringify({ businessId: "biz_stolen" }))}`,
+      },
+    });
+    assert.strictEqual(extractSessionFromRequest(mockForgedReq), null);
+
+    // 4. Custom header spoofing (x-business-id) is strictly rejected
     const mockCustomReq = new Request("http://localhost:3000/api/invoices", {
       headers: {
         "x-business-id": "biz_header_tenant",
         "x-user-id": "user-789",
       },
     });
-    const s3 = extractSessionFromRequest(mockCustomReq);
-    assert.ok(s3);
-    assert.strictEqual(s3?.businessId, "biz_header_tenant");
+    assert.strictEqual(extractSessionFromRequest(mockCustomReq), null);
   });
 
-  it("Business Resolution: Resolves businessId from query, body, session, or explicit fallback", async () => {
-    // 1. From query parameter
-    const req1 = new Request("http://localhost:3000/api/stock?tenantId=biz_query_tenant");
-    const b1 = await resolveRequestBusinessId(req1);
-    assert.strictEqual(b1, "biz_query_tenant");
+  it("Business Resolution: Fails closed for unauthenticated requests and permits explicit programmatic fallback", async () => {
+    // 1. Authenticated signed request resolves businessId
+    const token = signUserSession({ id: "user-101", businessId: "biz_verified_tenant", role: "OWNER" });
+    const authReq = new Request("http://localhost:3000/api/stock", {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    const b1 = await resolveRequestBusinessId(authReq);
+    assert.strictEqual(b1, "biz_verified_tenant");
 
-    // 2. From body
-    const req2 = new Request("http://localhost:3000/api/stock", { method: "POST" });
-    const b2 = await resolveRequestBusinessId(req2, { businessId: "biz_body_tenant" });
-    assert.strictEqual(b2, "biz_body_tenant");
+    // 2. From explicit programmatic fallback (for verified public handlers)
+    const reqFallback = new Request("http://localhost:3000/api/rates");
+    const b2 = await resolveRequestBusinessId(reqFallback, {}, "biz_fallback_tenant");
+    assert.strictEqual(b2, "biz_fallback_tenant");
 
-    // 3. From explicit fallback
-    const req3 = new Request("http://localhost:3000/api/stock");
-    const b3 = await resolveRequestBusinessId(req3, {}, "biz_fallback_tenant");
-    assert.strictEqual(b3, "biz_fallback_tenant");
+    // 3. Unauthenticated query parameter fallback is strictly forbidden (fails closed)
+    const reqQuery = new Request("http://localhost:3000/api/stock?tenantId=biz_query_tenant");
+    await assert.rejects(async () => {
+      await resolveRequestBusinessId(reqQuery);
+    }, /Authentication Required/);
+
+    // 4. Unauthenticated body fallback is strictly forbidden (fails closed)
+    const reqBody = new Request("http://localhost:3000/api/stock", { method: "POST" });
+    await assert.rejects(async () => {
+      await resolveRequestBusinessId(reqBody, { businessId: "biz_body_tenant" });
+    }, /Authentication Required/);
   });
 });
