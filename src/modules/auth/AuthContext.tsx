@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useState, ReactNode, useCallback } from "react";
+import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback } from "react";
 import { UserSession, RoleType, PermissionKey, LoginCredentials, UserProfile } from "./types";
 import { neonApi } from "../../lib/neonApi";
 import {
@@ -45,6 +45,7 @@ export interface AuthContextType {
   user: UserSession;
   role: RoleType;
   isAuthenticated: boolean;
+  authLoading: boolean;
   hasPermission: (permission: PermissionKey) => boolean;
   switchUser: (userId: string) => void;
   login: (credentials: LoginCredentials) => { success: boolean; error?: string };
@@ -78,12 +79,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     return DEFAULT_SESSION;
   });
 
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
-    if (typeof window !== "undefined") {
-      return !isLoggedOutState();
-    }
-    return true;
-  });
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
 
   const [allUsers, setAllUsers] = useState<(UserProfile & { pin: string })[]>(() => {
     if (typeof window !== "undefined") {
@@ -101,6 +98,49 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     },
     [user.businessId]
   );
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/auth/me")
+      .then(async (res) => {
+        if (!res.ok) {
+          if (active) {
+            setIsAuthenticated(false);
+          }
+          return;
+        }
+        const data = await res.json();
+        if (active && data?.authenticated && data?.session) {
+          const verifiedSession: UserSession = {
+            id: data.session.id || DEFAULT_SESSION.id,
+            fullName: data.session.fullName || "Showroom User",
+            email: data.session.email || "",
+            phone: data.session.phone || "",
+            role: (data.session.role as RoleType) || "OWNER",
+            businessId: data.session.businessId,
+            businessName: data.session.businessName || "Showroom Workspace",
+            branchName: data.session.branchName || "Main Showroom",
+          };
+          setLoggedOutState(false);
+          setCurrentSession(verifiedSession);
+          setUser(verifiedSession);
+          setIsAuthenticated(true);
+          refreshUsers(verifiedSession.businessId);
+        } else if (active) {
+          setIsAuthenticated(false);
+        }
+      })
+      .catch(() => {
+        if (active) setIsAuthenticated(false);
+      })
+      .finally(() => {
+        if (active) setAuthLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [refreshUsers]);
 
   const applyAuthenticatedSession = useCallback(
     (session: UserSession, pinForLocalCache?: string) => {
@@ -251,6 +291,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         user,
         role: user.role,
         isAuthenticated,
+        authLoading,
         hasPermission,
         switchUser,
         login,

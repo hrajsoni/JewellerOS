@@ -21,6 +21,7 @@ import {
   Wrench,
   FileSpreadsheet,
   Tag,
+  LogOut,
 } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { useAuth } from "../../modules/auth/AuthContext";
@@ -72,7 +73,7 @@ export const GlassSidebar: React.FC<GlassSidebarProps> = ({
   onSelectTab,
   onOpenShowroomSwitcher,
 }) => {
-  const { user, role, hasPermission, openLoginModal } = useAuth();
+  const { user, role, hasPermission, openLoginModal, logout } = useAuth();
   const roleBadgeColor = getRoleBadgeColor(role);
 
   return (
@@ -194,6 +195,14 @@ export const GlassSidebar: React.FC<GlassSidebarProps> = ({
               </>
             )}
           </span>
+        </button>
+
+        <button
+          onClick={logout}
+          className="flex items-center justify-between text-[11px] text-rose-400/90 hover:text-rose-300 px-2 py-1.5 rounded hover:bg-rose-500/10 transition-colors"
+        >
+          <span>Sign Out</span>
+          <LogOut size={12} />
         </button>
 
         {/* Harshit Raj Attribution */}

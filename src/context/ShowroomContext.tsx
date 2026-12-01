@@ -17,6 +17,7 @@ import { getActiveTenant, getAllTenants, setActiveTenantId } from "../modules/te
 import { getLatestMetalRates } from "../modules/rates/store";
 import { getSavedSettings } from "../modules/settings/store";
 import { neonApi, BootstrapPayload } from "../lib/neonApi";
+import { useAuth } from "../modules/auth/AuthContext";
 
 export interface ShowroomContextType {
   activeTenant: JewellerTenant;
@@ -58,6 +59,7 @@ export interface ShowroomContextType {
 const ShowroomContext = createContext<ShowroomContextType | null>(null);
 
 export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user, isAuthenticated } = useAuth();
   const [activeTenant, setActiveTenant] = useState<JewellerTenant>(() => getActiveTenant());
   const [allTenants, setAllTenants] = useState<JewellerTenant[]>(() => getAllTenants());
   const [theme, setTheme] = useState<"dark" | "light">("dark");
@@ -96,7 +98,14 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const applyBootstrapData = useCallback((data: BootstrapPayload) => {
-    if (data.tenants?.length) setAllTenants(data.tenants);
+    if (data.tenants?.length) {
+      setAllTenants(data.tenants);
+      const matched = data.tenants.find((t) => t.id === user.businessId);
+      if (matched) {
+        setActiveTenant(matched);
+        setActiveTenantId(matched.id);
+      }
+    }
     if (data.rates) {
       setGoldRate(data.rates.gold24k);
       setSilverRate(data.rates.silver999PerKg);
@@ -121,12 +130,13 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (data.staff) setStaff(data.staff);
     if (data.staffPayments) setStaffPayments(data.staffPayments);
     if (data.settings) setShowroomSettings(data.settings);
-  }, []);
+  }, [user.businessId]);
 
   const refreshData = useCallback(async () => {
+    if (!isAuthenticated || !user.businessId) return;
     setDbSyncStatus("connecting");
     try {
-      const data = await neonApi.bootstrap(activeTenant.id);
+      const data = await neonApi.bootstrap(user.businessId);
       if (data && data.success) {
         applyBootstrapData(data);
         setDbSyncStatus("connected");
@@ -136,11 +146,24 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     } catch {
       setDbSyncStatus("offline");
     }
-  }, [activeTenant.id, applyBootstrapData]);
+  }, [isAuthenticated, user.businessId, applyBootstrapData]);
 
   useEffect(() => {
-    void refreshData();
-  }, [refreshData]);
+    if (isAuthenticated && user.businessId) {
+      setActiveTenant((prev) =>
+        prev.id === user.businessId
+          ? prev
+          : {
+              ...prev,
+              id: user.businessId,
+              businessName: user.businessName || prev.businessName,
+              ownerName: user.fullName || prev.ownerName,
+            }
+      );
+      setActiveTenantId(user.businessId);
+      void refreshData();
+    }
+  }, [isAuthenticated, user.businessId, user.businessName, user.fullName, refreshData]);
 
   const switchTenant = useCallback((tenant: JewellerTenant) => {
     setActiveTenant(tenant);

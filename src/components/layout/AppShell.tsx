@@ -8,7 +8,7 @@ import { GlassSidebar } from "../glass/GlassSidebar";
 import { TopRateBar } from "./TopRateBar";
 import { JewellerSwitcherModal } from "../tenants/JewellerSwitcherModal";
 import { MetalRatesModal } from "../rates/MetalRatesModal";
-import { LoginModal } from "../auth/LoginModal";
+import { LoginModal, AuthGateScreen } from "../auth/LoginModal";
 import { CommandPalette } from "../search/CommandPalette";
 import { registerNewTenant } from "../../modules/tenants/store";
 import { RegisterJewellerInput } from "../../modules/tenants/types";
@@ -21,6 +21,7 @@ interface AppShellContentProps {
 const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
   const router = useRouter();
   const pathname = usePathname();
+  const { isAuthenticated, authLoading } = useAuth();
   const {
     activeTenant,
     allTenants,
@@ -50,6 +51,21 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
     switchTenant(newTenant);
     setIsTenantModalOpen(false);
   };
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-[#08090C] text-[#F3F4F6] flex flex-col items-center justify-center gap-3">
+        <div className="w-8 h-8 rounded-full border-2 border-[#C5A059] border-t-transparent animate-spin" />
+        <p className="text-xs tracking-wider uppercase text-[#DFC488]">
+          Verifying Showroom Session...
+        </p>
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return <AuthGateScreen />;
+  }
 
   return (
     <div className={`min-h-screen flex ${theme === "dark" ? "dark bg-[#08090C] text-[#F3F4F6]" : "light bg-[#F9FAFB] text-[#111827]"}`}>
