@@ -14,9 +14,14 @@ export async function deliverOtp(params: {
   target: string;
   code: string;
   purpose: OtpPurposeType;
-}): Promise<{ deliveredVia: "resend_email" | "sms_gateway" | "dev_sandbox"; devOtpPreview?: string }> {
+}): Promise<{
+  deliveredVia: "resend_email" | "sms_gateway" | "dev_sandbox";
+  devOtpPreview?: string;
+  deliveryError?: string;
+}> {
   const { channel, target, code, purpose } = params;
   const purposeLabel = purpose === "SIGNUP" ? "Account Registration" : "Showroom Sign-In";
+  let deliveryError: string | undefined;
 
   // 1. Resend Email Delivery
   const resendKey =
@@ -50,44 +55,77 @@ export async function deliverOtp(params: {
         return { deliveredVia: "resend_email" };
       }
       const errText = await res.text().catch(() => "");
-      console.warn("Resend email delivery failed, status:", res.status, errText);
-    } catch (err) {
+      try {
+        const parsed = JSON.parse(errText);
+        deliveryError = parsed.message || errText;
+      } catch {
+        deliveryError = errText || `Resend HTTP ${res.status}`;
+      }
+      console.warn("Resend email delivery failed, status:", res.status, deliveryError);
+    } catch (err: any) {
+      deliveryError = err?.message || "Resend network error";
       console.warn("Resend email delivery failed, falling back:", err);
     }
   }
 
-  // 2. TextBee SMS Gateway (supports txb_* API keys)
+  // 2. TextBee SMS Gateway (supports txb_* or standard TextBee API keys + /devices/{deviceId}/send-sms)
   const textbeeKey =
     process.env.TEXTBEE_API_KEY ||
-    (process.env.SMS_API_KEY?.startsWith("txb_") ? process.env.SMS_API_KEY : undefined);
+    process.env.SMS_API_KEY;
   if (channel === "PHONE" && textbeeKey) {
     try {
-      const cleanDigits = target.replace(/[^0-9]/g, "");
-      const recipientE164 = target.startsWith("+")
-        ? target
-        : cleanDigits.length === 10
-        ? `+91${cleanDigits}`
-        : cleanDigits.length === 12 && cleanDigits.startsWith("91")
-        ? `+${cleanDigits}`
-        : `+${cleanDigits}`;
+      let deviceId = process.env.TEXTBEE_DEVICE_ID?.trim();
 
-      const res = await fetch("https://api.textbee.dev/api/v1/gateway/send-sms", {
-        method: "POST",
-        headers: {
-          "x-api-key": textbeeKey,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          recipients: [recipientE164],
-          message: `Your JewelleryOS ${purposeLabel} OTP is: ${code}. Valid for 10 minutes.`,
-        }),
-      });
-      if (res.ok) {
-        return { deliveredVia: "sms_gateway" };
+      // Auto-discover paired Android device from TextBee if TEXTBEE_DEVICE_ID is not explicitly set
+      if (!deviceId) {
+        const devRes = await fetch("https://api.textbee.dev/api/v1/gateway/devices", {
+          headers: { "x-api-key": textbeeKey },
+        });
+        if (devRes.ok) {
+          const devJson = await devRes.json().catch(() => null);
+          const devices: any[] = Array.isArray(devJson?.data) ? devJson.data : [];
+          const activeDevice = devices.find((d) => d?.enabled !== false) || devices[0];
+          deviceId = activeDevice?._id || activeDevice?.id;
+        }
       }
-      const errText = await res.text().catch(() => "");
-      console.warn("TextBee SMS gateway responded with error:", res.status, errText);
-    } catch (err) {
+
+      if (!deviceId) {
+        deliveryError =
+          "No active TextBee SMS device paired. Link an Android device in TextBee or set TEXTBEE_DEVICE_ID.";
+        console.warn("TextBee SMS skipped:", deliveryError);
+      } else {
+        const cleanDigits = target.replace(/[^0-9]/g, "");
+        const recipientE164 = target.startsWith("+")
+          ? target
+          : cleanDigits.length === 10
+          ? `+91${cleanDigits}`
+          : cleanDigits.length === 12 && cleanDigits.startsWith("91")
+          ? `+${cleanDigits}`
+          : `+${cleanDigits}`;
+
+        const res = await fetch(
+          `https://api.textbee.dev/api/v1/gateway/devices/${encodeURIComponent(deviceId)}/send-sms`,
+          {
+            method: "POST",
+            headers: {
+              "x-api-key": textbeeKey,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              recipients: [recipientE164],
+              message: `Your JewelleryOS ${purposeLabel} OTP is: ${code}. Valid for 10 minutes.`,
+            }),
+          }
+        );
+        if (res.ok) {
+          return { deliveredVia: "sms_gateway" };
+        }
+        const errText = await res.text().catch(() => "");
+        deliveryError = errText || `TextBee HTTP ${res.status}`;
+        console.warn("TextBee SMS gateway responded with error:", res.status, deliveryError);
+      }
+    } catch (err: any) {
+      deliveryError = err?.message || "TextBee network error";
       console.warn("TextBee SMS gateway delivery failed, falling back:", err);
     }
   }
@@ -119,9 +157,9 @@ export async function deliverOtp(params: {
   // Honest sandbox fallback when external email/SMS API keys are not configured or external delivery fails
   console.info(`[JewelleryOS OTP Sandbox] ${channel} -> ${target} (${purpose}): ${code}`);
   if (process.env.NODE_ENV === "production") {
-    return { deliveredVia: "dev_sandbox" };
+    return { deliveredVia: "dev_sandbox", deliveryError };
   }
-  return { deliveredVia: "dev_sandbox", devOtpPreview: code };
+  return { deliveredVia: "dev_sandbox", devOtpPreview: code, deliveryError };
 }
 
 export async function verifyAndValidateChallenge(params: {

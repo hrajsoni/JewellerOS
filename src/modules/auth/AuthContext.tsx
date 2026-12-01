@@ -26,6 +26,7 @@ export interface SendOtpResponse {
   maskedTarget?: string;
   deliveredVia?: "resend_email" | "sms_gateway" | "dev_sandbox";
   devOtpPreview?: string;
+  deliveryError?: string;
   error?: string;
 }
 
@@ -218,6 +219,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       maskedTarget: res.data.maskedTarget,
       deliveredVia: res.data.deliveredVia,
       devOtpPreview: res.data.devOtpPreview,
+      deliveryError: res.data.deliveryError,
     };
   };
 
