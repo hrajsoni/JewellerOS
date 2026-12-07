@@ -123,7 +123,7 @@ export async function processPendingOutboxEvents(
         });
       }
 
-      // 2. Real Notification Delivery via Resend / TextBee
+      // 2. Real Notification Delivery via Brevo
       const payload = (typeof event.payload === "string" ? JSON.parse(event.payload) : event.payload) as Record<string, any>;
       if (event.businessId && payload?.sendNotification !== false) {
         await deliverRealNotification(event.businessId, event.eventType, payload, dbClient);
@@ -170,7 +170,7 @@ export async function processPendingOutboxEvents(
 }
 
 /**
- * Dispatches live production emails via Resend API and SMS via TextBee API.
+ * Dispatches live transactional emails via Brevo HTTP API.
  */
 async function deliverRealNotification(
   businessId: string,
@@ -185,13 +185,18 @@ async function deliverRealNotification(
 
   if (!biz) return;
 
-  const resendApiKey = process.env.RESEND_API_KEY;
-  const textbeeApiKey = process.env.TEXTBEE_API_KEY;
+  const brevoApiKey = process.env.BREVO_API_KEY?.trim();
+  const brevoFromEmail = process.env.BREVO_FROM_EMAIL?.trim();
+  const brevoFromName = process.env.BREVO_FROM_NAME?.trim() || "JewelBill";
 
   let subject = "JewelBill Account Notification";
   let text = "";
 
   switch (eventType) {
+    case "REGISTRATION_COMPLETED":
+      subject = `Welcome to JewelBill, ${biz.name}!`;
+      text = `Hello ${payload.ownerName || biz.name},\n\nWelcome to JewelBill! Your showroom "${biz.name}" is now active on the ${payload.planName || "14-Day Free Trial"}.\n\nYou can now manage multi-counter POS billing, HUID inventory, Karigar ledgers, Girvi loans, and GST reports.\n\nThank you for choosing JewelBill.`;
+      break;
     case "SUBSCRIPTION_PAYMENT_CONFIRMED":
       subject = `Payment Confirmed: ${payload.invoiceNumber || "Subscription"}`;
       text = `Hello ${biz.name},\n\nYour payment of INR ${payload.amount} for JewelBill ${payload.planName || "JewelleryOS"} has been verified. Your subscription is active until ${new Date(payload.periodEnd || Date.now()).toLocaleDateString("en-IN")}.\n\nInvoice Number: ${payload.invoiceNumber}\n\nThank you for choosing JewelBill.`;
@@ -216,47 +221,29 @@ async function deliverRealNotification(
       return;
   }
 
-  // 1. Dispatch Email via Resend HTTP API
-  if (biz.email && resendApiKey && resendApiKey.startsWith("re_")) {
+  // Dispatch Email via Brevo Transactional Email API
+  if (biz.email && brevoApiKey && brevoFromEmail) {
     try {
-      await fetch("https://api.resend.com/emails", {
+      const res = await fetch("https://api.brevo.com/v3/smtp/email", {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${resendApiKey}`,
+          "api-key": brevoApiKey,
           "Content-Type": "application/json",
+          Accept: "application/json",
         },
         body: JSON.stringify({
-          from: process.env.RESEND_FROM_EMAIL || "JewelleryOS <onboarding@resend.dev>",
-          to: [biz.email],
+          sender: { name: brevoFromName, email: brevoFromEmail },
+          to: [{ email: biz.email, name: biz.name }],
           subject,
-          text,
+          textContent: text,
         }),
       });
-    } catch (e) {
-      console.warn(`[OutboxWorker] Resend delivery failed for ${biz.email}:`, e);
-    }
-  }
-
-  // 2. Dispatch SMS via TextBee HTTP API
-  if (biz.phone && textbeeApiKey && textbeeApiKey.startsWith("txb_")) {
-    try {
-      // Clean phone number for Indian standard (+91)
-      const cleanPhone = biz.phone.replace(/[^0-9]/g, "").slice(-10);
-      if (cleanPhone.length === 10) {
-        await fetch("https://api.textbee.dev/api/v1/gateway/devices/messages", {
-          method: "POST",
-          headers: {
-            "x-api-key": textbeeApiKey,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            recipients: [`+91${cleanPhone}`],
-            message: text.slice(0, 160), // SMS segment length
-          }),
-        });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => "");
+        console.warn(`[OutboxWorker] Brevo delivery failed (${res.status}) for ${biz.email}:`, errText);
       }
     } catch (e) {
-      console.warn(`[OutboxWorker] TextBee delivery failed for ${biz.phone}:`, e);
+      console.warn(`[OutboxWorker] Brevo delivery failed for ${biz.email}:`, e);
     }
   }
 }
