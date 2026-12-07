@@ -7,7 +7,6 @@ import { GlassButton } from "../glass/GlassButton";
 import { GlassInput } from "../glass/GlassInput";
 import { GlassBadge } from "../glass/GlassBadge";
 import { useAuth, SendOtpResponse } from "../../modules/auth/AuthContext";
-import { PhoneEmailWidget } from "./PhoneEmailWidgets";
 import { PermissionKey } from "../../modules/auth/types";
 import { getRoleBadgeColor, ROLE_PERMISSIONS } from "../../modules/auth/permissions";
 import {
@@ -46,9 +45,7 @@ const OtpDeliveryBanner: React.FC<{
   onAutofill: (code: string) => void;
 }> = ({ challenge, onAutofill }) => {
   const isLive =
-    challenge.deliveredVia === "brevo_email" ||
-    challenge.deliveredVia === "resend_email" ||
-    challenge.deliveredVia === "sms_gateway";
+    challenge.deliveredVia === "brevo_email" || challenge.deliveredVia === "brevo_sms";
 
   return (
     <div className="p-3.5 rounded-xl bg-black/50 border border-white/[0.08] text-xs space-y-2">
@@ -68,10 +65,10 @@ const OtpDeliveryBanner: React.FC<{
               : "bg-amber-500/15 text-amber-300 border border-amber-500/30"
           }`}
         >
-          {challenge.deliveredVia === "brevo_email" || challenge.deliveredVia === "resend_email"
-            ? "Live Email"
-            : challenge.deliveredVia === "sms_gateway"
-            ? "Live SMS"
+          {challenge.deliveredVia === "brevo_email"
+            ? "Brevo Email"
+            : challenge.deliveredVia === "brevo_sms"
+            ? "Brevo SMS"
             : "Sandbox Mode"}
         </span>
       </div>
@@ -115,7 +112,6 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
     sendOtp,
     loginWithOtp,
     registerAccount,
-    verifyWithPhoneEmail,
   } = useAuth();
 
   const [activeTab, setActiveTab] = useState<AuthTab>(
@@ -354,57 +350,6 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
       }
     } else {
       setErrorMsg(res.error || "Registration failed.");
-    }
-  };
-
-  const handlePhoneEmailLogin = async (userJsonUrl: string) => {
-    resetMessages();
-    setBusy(true);
-    const res = await verifyWithPhoneEmail({
-      user_json_url: userJsonUrl,
-      mode: "login",
-    });
-    setBusy(false);
-
-    if (res.success) {
-      setSuccessToast("Verified via Phone.email! Signing in...");
-      if (!isGateMode) {
-        setTimeout(() => {
-          setSuccessToast(null);
-          closeLoginModal();
-        }, 450);
-      }
-    } else {
-      setErrorMsg(res.error || "Instant sign-in failed.");
-    }
-  };
-
-  const handlePhoneEmailSignup = async (userJsonUrl: string) => {
-    resetMessages();
-    if (!signupPin.trim() || signupPin.trim().length < 4) {
-      setErrorMsg("Please set a 4 to 6-digit Security PIN above before verifying.");
-      return;
-    }
-    setBusy(true);
-    const res = await verifyWithPhoneEmail({
-      user_json_url: userJsonUrl,
-      mode: "signup",
-      fullName: signupName.trim() || undefined,
-      businessName: signupBusinessName.trim() || undefined,
-      pin: signupPin.trim(),
-    });
-    setBusy(false);
-
-    if (res.success) {
-      setSuccessToast("Showroom verified & created via Phone.email!");
-      if (!isGateMode) {
-        setTimeout(() => {
-          setSuccessToast(null);
-          closeLoginModal();
-        }, 500);
-      }
-    } else {
-      setErrorMsg(res.error || "Instant registration failed.");
     }
   };
 
@@ -732,13 +677,6 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
                   {busy ? "Sending OTP..." : `Send ${otpLoginMethod === "EMAIL" ? "Email" : "SMS"} OTP`}
                 </GlassButton>
               </div>
-
-              <div className="pt-3 border-t border-white/[0.06] space-y-2.5">
-                <div className="text-[11px] text-center text-[var(--text-tertiary)] uppercase tracking-wider">
-                  Or Instant Verify via Phone.email ({otpLoginMethod === "EMAIL" ? "Email" : "SMS"})
-                </div>
-                <PhoneEmailWidget channel={otpLoginMethod} onVerified={handlePhoneEmailLogin} />
-              </div>
             </form>
           ) : (
             <form onSubmit={handleVerifyLoginOtp} className="space-y-4">
@@ -910,16 +848,6 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
                 >
                   {busy ? "Sending OTP..." : "Continue & Verify OTP"}
                 </GlassButton>
-              </div>
-
-              <div className="pt-3 border-t border-white/[0.06] space-y-2">
-                <div className="text-[11px] text-center text-[var(--text-tertiary)] uppercase tracking-wider">
-                  Or Instant Verify & Launch via Phone.email ({signupMethod === "EMAIL" ? "Email" : "SMS"})
-                </div>
-                <p className="text-[10px] text-center text-[var(--text-tertiary)]">
-                  Enter your Name, Showroom Name & PIN above first, then click below:
-                </p>
-                <PhoneEmailWidget channel={signupMethod} onVerified={handlePhoneEmailSignup} />
               </div>
             </form>
           ) : (

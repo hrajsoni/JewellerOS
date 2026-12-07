@@ -24,7 +24,7 @@ export interface SendOtpResponse {
   challengeId?: string;
   channel?: "EMAIL" | "PHONE";
   maskedTarget?: string;
-  deliveredVia?: "brevo_email" | "resend_email" | "sms_gateway" | "dev_sandbox";
+  deliveredVia?: "brevo_email" | "brevo_sms" | "dev_sandbox";
   devOtpPreview?: string;
   deliveryError?: string;
   error?: string;
@@ -61,13 +61,6 @@ export interface AuthContextType {
     otp: string;
   }) => Promise<{ success: boolean; error?: string }>;
   registerAccount: (input: RegisterWithOtpInput) => Promise<{ success: boolean; error?: string }>;
-  verifyWithPhoneEmail: (payload: {
-    user_json_url: string;
-    mode: "login" | "signup";
-    fullName?: string;
-    businessName?: string;
-    pin?: string;
-  }) => Promise<{ success: boolean; error?: string }>;
   logout: () => void;
   updatePin: (currentPin: string, newPin: string) => { success: boolean; error?: string };
   adminResetPin: (targetUserId: string, newPin: string) => { success: boolean; error?: string };
@@ -267,30 +260,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     return { success: true };
   };
 
-  const verifyWithPhoneEmail = async (payload: {
-    user_json_url: string;
-    mode: "login" | "signup";
-    fullName?: string;
-    businessName?: string;
-    pin?: string;
-  }): Promise<{ success: boolean; error?: string }> => {
-    try {
-      const response = await fetch("/api/auth/phone-email", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await response.json();
-      if (!response.ok || !data?.session) {
-        return { success: false, error: data?.error || "Phone.email verification failed." };
-      }
-      applyAuthenticatedSession(data.session, payload.pin);
-      return { success: true };
-    } catch (err: any) {
-      return { success: false, error: err?.message || "Network error during verification." };
-    }
-  };
-
   const logout = () => {
     logoutUser();
     setIsAuthenticated(false);
@@ -333,7 +302,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         verifyOtp,
         loginWithOtp,
         registerAccount,
-        verifyWithPhoneEmail,
         logout,
         updatePin,
         adminResetPin,
