@@ -45,7 +45,10 @@ const OtpDeliveryBanner: React.FC<{
   challenge: SendOtpResponse;
   onAutofill: (code: string) => void;
 }> = ({ challenge, onAutofill }) => {
-  const isLive = challenge.deliveredVia === "resend_email" || challenge.deliveredVia === "sms_gateway";
+  const isLive =
+    challenge.deliveredVia === "brevo_email" ||
+    challenge.deliveredVia === "resend_email" ||
+    challenge.deliveredVia === "sms_gateway";
 
   return (
     <div className="p-3.5 rounded-xl bg-black/50 border border-white/[0.08] text-xs space-y-2">
@@ -65,7 +68,7 @@ const OtpDeliveryBanner: React.FC<{
               : "bg-amber-500/15 text-amber-300 border border-amber-500/30"
           }`}
         >
-          {challenge.deliveredVia === "resend_email"
+          {challenge.deliveredVia === "brevo_email" || challenge.deliveredVia === "resend_email"
             ? "Live Email"
             : challenge.deliveredVia === "sms_gateway"
             ? "Live SMS"

@@ -15,7 +15,7 @@ export async function deliverOtp(params: {
   code: string;
   purpose: OtpPurposeType;
 }): Promise<{
-  deliveredVia: "resend_email" | "sms_gateway" | "dev_sandbox";
+  deliveredVia: "brevo_email" | "resend_email" | "sms_gateway" | "dev_sandbox";
   devOtpPreview?: string;
   deliveryError?: string;
 }> {
@@ -23,7 +23,56 @@ export async function deliverOtp(params: {
   const purposeLabel = purpose === "SIGNUP" ? "Account Registration" : "Showroom Sign-In";
   let deliveryError: string | undefined;
 
-  // 1. Resend Email Delivery
+  const emailHtml = `<div style="font-family:sans-serif;padding:24px;background:#0d0e12;color:#f3f4f6;border-radius:12px;max-width:480px;margin:auto;border:1px solid rgba(197,160,89,0.3)">
+    <h2 style="color:#DFC488;margin-bottom:6px">JewelBill Security Verification</h2>
+    <p style="font-size:13px;color:#9ca3af;margin-top:0">Showroom Identity & Access Control</p>
+    <p style="font-size:14px">Your 6-digit verification OTP for <strong>${purposeLabel}</strong> is:</p>
+    <div style="font-size:32px;font-weight:bold;letter-spacing:6px;margin:20px 0;padding:12px 20px;background:rgba(197,160,89,0.15);color:#DFC488;border-radius:8px;display:inline-block;border:1px solid rgba(197,160,89,0.4)">
+      ${code}
+    </div>
+    <p style="font-size:12px;color:#6b7280;margin-top:20px">This security code expires in 10 minutes. If you did not request this OTP, please contact your showroom administrator.</p>
+  </div>`;
+
+  // 1A. Brevo Transactional Email API (supports verified single sender email without custom domain)
+  const brevoKey = process.env.BREVO_API_KEY?.trim();
+  const brevoFromEmail = process.env.BREVO_FROM_EMAIL?.trim();
+  if (channel === "EMAIL" && brevoKey && brevoFromEmail) {
+    try {
+      const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+        method: "POST",
+        headers: {
+          "api-key": brevoKey,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          sender: {
+            name: process.env.BREVO_FROM_NAME?.trim() || "JewelBill",
+            email: brevoFromEmail,
+          },
+          to: [{ email: target }],
+          subject: `${code} is your JewelBill ${purposeLabel} OTP`,
+          htmlContent: emailHtml,
+        }),
+      });
+      if (res.ok) {
+        return { deliveredVia: "brevo_email" };
+      }
+      const errText = await res.text().catch(() => "");
+      try {
+        const parsed = JSON.parse(errText);
+        deliveryError = parsed.message || errText;
+      } catch {
+        deliveryError = errText || `Brevo HTTP ${res.status}`;
+      }
+      console.warn("Brevo email delivery failed, status:", res.status, deliveryError);
+    } catch (err: any) {
+      deliveryError = err?.message || "Brevo network error";
+      console.warn("Brevo email delivery failed, falling back:", err);
+    }
+  }
+
+  // 1B. Resend Email Delivery
   const resendKey =
     process.env.RESEND_API_KEY ||
     (process.env.EMAIL_API_KEY?.startsWith("re_") ? process.env.EMAIL_API_KEY : undefined);
@@ -39,16 +88,8 @@ export async function deliverOtp(params: {
         body: JSON.stringify({
           from: fromEmail,
           to: [target],
-          subject: `${code} is your JewelleryOS ${purposeLabel} OTP`,
-          html: `<div style="font-family:sans-serif;padding:24px;background:#0d0e12;color:#f3f4f6;border-radius:12px;max-width:480px;margin:auto;border:1px solid rgba(197,160,89,0.3)">
-            <h2 style="color:#DFC488;margin-bottom:6px">JewelleryOS Security Verification</h2>
-            <p style="font-size:13px;color:#9ca3af;margin-top:0">Showroom Identity & Access Control</p>
-            <p style="font-size:14px">Your 6-digit verification OTP for <strong>${purposeLabel}</strong> is:</p>
-            <div style="font-size:32px;font-weight:bold;letter-spacing:6px;margin:20px 0;padding:12px 20px;background:rgba(197,160,89,0.15);color:#DFC488;border-radius:8px;display:inline-block;border:1px solid rgba(197,160,89,0.4)">
-              ${code}
-            </div>
-            <p style="font-size:12px;color:#6b7280;margin-top:20px">This security code expires in 10 minutes. If you did not request this OTP, please contact your showroom administrator.</p>
-          </div>`,
+          subject: `${code} is your JewelBill ${purposeLabel} OTP`,
+          html: emailHtml,
         }),
       });
       if (res.ok) {

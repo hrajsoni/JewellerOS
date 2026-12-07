@@ -24,7 +24,7 @@ export interface SendOtpResponse {
   challengeId?: string;
   channel?: "EMAIL" | "PHONE";
   maskedTarget?: string;
-  deliveredVia?: "resend_email" | "sms_gateway" | "dev_sandbox";
+  deliveredVia?: "brevo_email" | "resend_email" | "sms_gateway" | "dev_sandbox";
   devOtpPreview?: string;
   deliveryError?: string;
   error?: string;
