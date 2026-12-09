@@ -193,16 +193,21 @@ export const FinancialOverview: React.FC<FinancialOverviewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
             <SkymetricsCard index={0} className="p-4 sm:p-5 flex flex-col justify-between gap-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-[var(--text-secondary)]">
-                  Today&apos;s Sales Turnover
-                </span>
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="p-1.5 rounded-lg bg-emerald-500/12 border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 shrink-0">
+                    <TrendingUp size={14} />
+                  </div>
+                  <span className="text-xs font-semibold text-[var(--text-secondary)] truncate">
+                    Today&apos;s Sales Turnover
+                  </span>
+                </div>
                 <DeltaPill
                   value={invoiceCount > 0 ? `${invoiceCount} bills` : "0 bills"}
                   positive
                 />
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-2xl font-bold tracking-tight text-[var(--text-primary)] num-tabular">
+                <span className="text-2xl font-bold tracking-tight text-emerald-600 dark:text-emerald-400 num-tabular">
                   <AnimatedNumber
                     value={totalSalesVolume}
                     formatter={(v) => formatINR(Math.round(v))}
@@ -212,7 +217,7 @@ export const FinancialOverview: React.FC<FinancialOverviewProps> = ({
               </div>
               <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
                 <span>{invoiceCount} counter invoices settled</span>
-                <TrendingUp size={14} className="text-[var(--accent-emerald)]" />
+                <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">POS Live</span>
               </div>
             </SkymetricsCard>
 
@@ -222,9 +227,14 @@ export const FinancialOverview: React.FC<FinancialOverviewProps> = ({
               className="p-4 sm:p-5 flex flex-col justify-between gap-2.5"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-[var(--text-secondary)]">
-                  Stock Retail Valuation
-                </span>
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="p-1.5 rounded-lg bg-indigo-500/12 border border-indigo-500/25 text-indigo-600 dark:text-indigo-400 shrink-0">
+                    <Receipt size={14} />
+                  </div>
+                  <span className="text-xs font-semibold text-[var(--text-secondary)] truncate">
+                    Stock Retail Valuation
+                  </span>
+                </div>
                 <DeltaPill
                   value={`+${formatINR(unrealizedGrossMargin)}`}
                   positive={unrealizedGrossMargin >= 0}
@@ -241,7 +251,7 @@ export const FinancialOverview: React.FC<FinancialOverviewProps> = ({
               </div>
               <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
                 <span className="truncate">Acquisition cost: {formatINR(totalAcquisitionCost)}</span>
-                <Receipt size={14} className="text-[var(--accent-emerald)] shrink-0" />
+                <span className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400 shrink-0">Valuation</span>
               </div>
             </SkymetricsCard>
 
@@ -251,15 +261,20 @@ export const FinancialOverview: React.FC<FinancialOverviewProps> = ({
               className="p-4 sm:p-5 flex flex-col justify-between gap-2.5"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-medium text-[var(--text-secondary)]">
-                  Physical Gold in Safe
-                </span>
-                <span className="text-[10px] px-2 py-0.5 rounded-md bg-[var(--surface-secondary)] text-[var(--text-secondary)] font-medium">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="p-1.5 rounded-lg bg-[var(--accent-gold)]/15 border border-[var(--accent-gold-border)] text-[var(--accent-gold-text)] shrink-0">
+                    <Coins size={14} />
+                  </div>
+                  <span className="text-xs font-semibold text-[var(--text-secondary)] truncate">
+                    Physical Gold in Safe
+                  </span>
+                </div>
+                <span className="text-[10px] px-2 py-0.5 rounded-md bg-[var(--accent-gold-soft)] border border-[var(--accent-gold-border)] text-[var(--accent-gold-text)] font-semibold shrink-0">
                   {inShowcaseItems.length} pcs
                 </span>
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
+                <span className="text-2xl font-bold tracking-tight text-[var(--accent-gold-text)] num-tabular">
                   <AnimatedNumber
                     value={totalGoldGrossGrams}
                     formatter={(v) => formatGrams(v)}
@@ -267,9 +282,9 @@ export const FinancialOverview: React.FC<FinancialOverviewProps> = ({
                 </span>
                 <DirectionDot positive />
               </div>
-              <div className="flex items-center justify-between text-[11px] text-[var(--text-tertiary)]">
-                <span>Fine 24K Equiv: {formatGrams(totalGoldFineGrams)}</span>
-                <Coins size={13} className="text-[#D99B26] shrink-0" />
+              <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
+                <span>Fine 24K Equiv: <strong className="text-[var(--accent-gold-text)]">{formatGrams(totalGoldFineGrams)}</strong></span>
+                <span className="text-[11px] font-medium text-[var(--accent-gold-text)] shrink-0">Bullion</span>
               </div>
             </SkymetricsCard>
 
@@ -279,13 +294,18 @@ export const FinancialOverview: React.FC<FinancialOverviewProps> = ({
               className="p-4 sm:p-5 flex flex-col justify-between gap-2.5"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-medium text-[var(--text-secondary)]">
-                  Liquid Cash &amp; Bank
-                </span>
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="p-1.5 rounded-lg bg-teal-500/12 border border-teal-500/25 text-teal-600 dark:text-teal-400 shrink-0">
+                    <Landmark size={14} />
+                  </div>
+                  <span className="text-xs font-semibold text-[var(--text-secondary)] truncate">
+                    Liquid Cash &amp; Bank
+                  </span>
+                </div>
                 <DeltaPill value="Live" positive />
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
+                <span className="text-2xl font-bold tracking-tight text-teal-600 dark:text-teal-400 num-tabular">
                   <AnimatedNumber
                     value={liquidCashBank}
                     formatter={(v) => formatINR(Math.round(v))}
@@ -293,25 +313,32 @@ export const FinancialOverview: React.FC<FinancialOverviewProps> = ({
                 </span>
                 <DirectionDot positive />
               </div>
-              <div className="flex items-center justify-between text-[11px] text-[var(--text-tertiary)]">
+              <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
                 <span className="truncate">
                   Drawer: {formatINR(drawerCash)} · Bank: {formatINR(bankCurrent)}
                 </span>
-                <Landmark size={13} className="text-[var(--accent-emerald)] shrink-0" />
+                <span className="text-[11px] font-medium text-teal-600 dark:text-teal-400 shrink-0">Treasury</span>
               </div>
             </SkymetricsCard>
           </div>
 
           {/* Sarafa Working Capital Ledger Balances (6 Cards) */}
           <div className="p-4 sm:p-5 rounded-xl bg-[var(--surface-primary)] border border-[var(--border-subtle)] shadow-[var(--glass-panel-shadow)] space-y-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-subtle)]">
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-[var(--accent-brand)]" />
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
-                  Sarafa Working Capital &amp; Bullion Balances (रोकड़ व धातु स्थिति)
-                </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-subtle)]">
+              <div className="flex items-center gap-2.5">
+                <div className="p-1.5 rounded-lg bg-[var(--accent-gold)]/15 border border-[var(--accent-gold-border)] text-[var(--accent-gold-text)] shrink-0">
+                  <Scale size={15} />
+                </div>
+                <div>
+                  <h3 className="text-xs sm:text-sm font-bold tracking-tight text-[var(--text-primary)] flex flex-wrap items-center gap-2">
+                    <span>Sarafa Working Capital &amp; Bullion Balances</span>
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--accent-gold-soft)] border border-[var(--accent-gold-border)] text-[var(--accent-gold-text)]">
+                      रोकड़ व धातु स्थिति
+                    </span>
+                  </h3>
+                </div>
               </div>
-              <span className="text-[11px] text-[var(--text-tertiary)] font-mono">
+              <span className="text-[11px] text-[var(--accent-emerald)] font-mono font-medium bg-[var(--accent-emerald-soft)] border border-[var(--accent-emerald-border)] px-2 py-0.5 rounded-md">
                 Real-time Ledger Sync
               </span>
             </div>
@@ -320,16 +347,18 @@ export const FinancialOverview: React.FC<FinancialOverviewProps> = ({
               {/* Customer Udhar */}
               <div
                 onClick={() => onNavigateTab && onNavigateTab("/customers")}
-                className="p-3 rounded-xl bg-[var(--surface-secondary)]/60 border border-[var(--border-subtle)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-secondary)] transition-all cursor-pointer group"
+                className="p-3 rounded-xl bg-[var(--accent-gold-soft)]/50 border border-[var(--accent-gold-border)] hover:brightness-95 transition-all cursor-pointer group"
               >
-                <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-secondary)]">
                   <span>Customer Udhar</span>
-                  <Users size={13} className="text-[#D99B26]" />
+                  <div className="p-1 rounded-md bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                    <Users size={12} />
+                  </div>
                 </div>
-                <div className="text-sm sm:text-base font-semibold text-[var(--text-primary)] mt-1.5 num-tabular">
+                <div className="text-sm sm:text-base font-bold text-[var(--accent-gold-text)] mt-1.5 num-tabular">
                   {formatINR(customerReceivables)}
                 </div>
-                <div className="text-[10px] text-[#94640D] dark:text-[#F2B84B] mt-1 flex items-center gap-1 font-medium">
+                <div className="text-[10px] text-[var(--accent-gold-text)] mt-1 flex items-center gap-1 font-medium">
                   <span>Ledger Due</span>
                   <ArrowRight size={10} className="group-hover:translate-x-0.5 transition-transform" />
                 </div>
@@ -338,13 +367,15 @@ export const FinancialOverview: React.FC<FinancialOverviewProps> = ({
               {/* Supplier Payables */}
               <div
                 onClick={() => onNavigateTab && onNavigateTab("/purchases")}
-                className="p-3 rounded-xl bg-[var(--surface-secondary)]/60 border border-[var(--border-subtle)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-secondary)] transition-all cursor-pointer group"
+                className="p-3 rounded-xl bg-[var(--accent-coral-soft)]/50 border border-[var(--accent-coral-border)] hover:brightness-95 transition-all cursor-pointer group"
               >
-                <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-secondary)]">
                   <span>Supplier Dues</span>
-                  <Truck size={13} className="text-[var(--accent-coral)]" />
+                  <div className="p-1 rounded-md bg-red-500/15 text-[var(--accent-coral)]">
+                    <Truck size={12} />
+                  </div>
                 </div>
-                <div className="text-sm sm:text-base font-semibold text-[var(--accent-coral)] mt-1.5 num-tabular">
+                <div className="text-sm sm:text-base font-bold text-[var(--accent-coral)] mt-1.5 num-tabular">
                   {formatINR(supplierPayables)}
                 </div>
                 <div className="text-[10px] text-[var(--text-tertiary)] mt-1 flex items-center gap-1">
@@ -355,13 +386,15 @@ export const FinancialOverview: React.FC<FinancialOverviewProps> = ({
               {/* Karigar Pure Gold */}
               <div
                 onClick={() => onNavigateTab && onNavigateTab("/karigar")}
-                className="p-3 rounded-xl bg-[var(--surface-secondary)]/60 border border-[var(--border-subtle)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-secondary)] transition-all cursor-pointer group"
+                className="p-3 rounded-xl bg-orange-500/5 border border-orange-500/20 hover:bg-orange-500/10 transition-all cursor-pointer group"
               >
-                <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-secondary)]">
                   <span>Karigar 24K Gold</span>
-                  <Hammer size={13} className="text-[#D99B26]" />
+                  <div className="p-1 rounded-md bg-orange-500/15 text-orange-600 dark:text-orange-400">
+                    <Hammer size={12} />
+                  </div>
                 </div>
-                <div className="text-sm sm:text-base font-semibold text-[var(--text-primary)] mt-1.5 num-tabular">
+                <div className="text-sm sm:text-base font-bold text-orange-600 dark:text-orange-400 mt-1.5 num-tabular">
                   {formatGrams(karigarPureGoldGrams)}
                 </div>
                 <div className="text-[10px] text-[var(--text-tertiary)] mt-1">
@@ -372,13 +405,15 @@ export const FinancialOverview: React.FC<FinancialOverviewProps> = ({
               {/* Active Girvi Capital */}
               <div
                 onClick={() => onNavigateTab && onNavigateTab("/girvi")}
-                className="p-3 rounded-xl bg-[var(--surface-secondary)]/60 border border-[var(--border-subtle)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-secondary)] transition-all cursor-pointer group"
+                className="p-3 rounded-xl bg-[var(--accent-emerald-soft)]/50 border border-[var(--accent-emerald-border)] hover:brightness-95 transition-all cursor-pointer group"
               >
-                <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-secondary)]">
                   <span>Girvi Principal</span>
-                  <Landmark size={13} className="text-[var(--accent-emerald)]" />
+                  <div className="p-1 rounded-md bg-emerald-500/15 text-[var(--accent-emerald)]">
+                    <Landmark size={12} />
+                  </div>
                 </div>
-                <div className="text-sm sm:text-base font-semibold text-[var(--accent-emerald)] mt-1.5 num-tabular">
+                <div className="text-sm sm:text-base font-bold text-[var(--accent-emerald)] mt-1.5 num-tabular">
                   {formatINR(girviCapitalDeployed)}
                 </div>
                 <div className="text-[10px] text-[var(--text-tertiary)] mt-1">
@@ -389,13 +424,15 @@ export const FinancialOverview: React.FC<FinancialOverviewProps> = ({
               {/* Wholesale Consignments */}
               <div
                 onClick={() => onNavigateTab && onNavigateTab("/wholesale")}
-                className="p-3 rounded-xl bg-[var(--surface-secondary)]/60 border border-[var(--border-subtle)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-secondary)] transition-all cursor-pointer group"
+                className="p-3 rounded-xl bg-sky-500/5 border border-sky-500/20 hover:bg-sky-500/10 transition-all cursor-pointer group"
               >
-                <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-secondary)]">
                   <span>Wholesale Memos</span>
-                  <FileSpreadsheet size={13} className="text-[#4F8FF7]" />
+                  <div className="p-1 rounded-md bg-sky-500/15 text-sky-600 dark:text-sky-400">
+                    <FileSpreadsheet size={12} />
+                  </div>
                 </div>
-                <div className="text-sm sm:text-base font-semibold text-[var(--text-primary)] mt-1.5 num-tabular">
+                <div className="text-sm sm:text-base font-bold text-sky-600 dark:text-sky-400 mt-1.5 num-tabular">
                   {formatINR(memoGoodsValuation)}
                 </div>
                 <div className="text-[10px] text-[var(--text-tertiary)] mt-1">
@@ -406,13 +443,15 @@ export const FinancialOverview: React.FC<FinancialOverviewProps> = ({
               {/* Physical Silver Stock */}
               <div
                 onClick={() => onNavigateTab && onNavigateTab("/inventory")}
-                className="p-3 rounded-xl bg-[var(--surface-secondary)]/60 border border-[var(--border-subtle)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-secondary)] transition-all cursor-pointer group"
+                className="p-3 rounded-xl bg-slate-500/5 border border-slate-500/20 hover:bg-slate-500/10 transition-all cursor-pointer group"
               >
-                <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-secondary)]">
                   <span>Silver Stock</span>
-                  <Scale size={13} className="text-[var(--text-secondary)]" />
+                  <div className="p-1 rounded-md bg-slate-500/15 text-slate-600 dark:text-slate-300">
+                    <Scale size={12} />
+                  </div>
                 </div>
-                <div className="text-sm sm:text-base font-semibold text-[var(--text-primary)] mt-1.5 num-tabular">
+                <div className="text-sm sm:text-base font-bold text-[var(--text-primary)] mt-1.5 num-tabular">
                   {(totalSilverGrossGrams / 1000).toFixed(2)} kg
                 </div>
                 <div className="text-[10px] text-[var(--text-tertiary)] mt-1">

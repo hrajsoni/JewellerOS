@@ -18,6 +18,8 @@ import {
   Hammer,
   BookOpen,
   Settings,
+  Store,
+  Sparkles,
 } from "lucide-react";
 
 function DashboardContent() {
@@ -41,36 +43,95 @@ function DashboardContent() {
   const [selectedInvoice, setSelectedInvoice] = useState<FinalizedInvoice | null>(null);
 
   const quickLinks = [
-    { label: "POS Counter", href: "/pos", icon: Calculator, tint: "text-[var(--accent-emerald)]" },
-    { label: "Invoices", href: "/invoices", icon: Receipt, tint: "text-[var(--text-primary)]" },
-    { label: "Inventory", href: "/inventory", icon: Package, tint: "text-[#D99B26]" },
-    { label: "Customers", href: "/customers", icon: Users, tint: "text-[#4F8FF7]" },
-    { label: "Girvi Loans", href: "/girvi", icon: Landmark, tint: "text-[#9B6CF6]" },
-    { label: "Karigar", href: "/karigar", icon: Hammer, tint: "text-[#E07A38]" },
-    { label: "Accounts", href: "/accounts", icon: BookOpen, tint: "text-[#45B69C]" },
-    { label: "Settings", href: "/settings", icon: Settings, tint: "text-[var(--text-secondary)]" },
+    {
+      label: "POS Counter",
+      href: "/pos",
+      icon: Calculator,
+      tint: "text-emerald-600 dark:text-emerald-400",
+      badgeBg: "bg-emerald-500/12 border-emerald-500/25",
+    },
+    {
+      label: "Invoices",
+      href: "/invoices",
+      icon: Receipt,
+      tint: "text-indigo-600 dark:text-indigo-400",
+      badgeBg: "bg-indigo-500/12 border-indigo-500/25",
+    },
+    {
+      label: "Inventory",
+      href: "/inventory",
+      icon: Package,
+      tint: "text-amber-600 dark:text-amber-400",
+      badgeBg: "bg-amber-500/12 border-amber-500/25",
+    },
+    {
+      label: "Customers",
+      href: "/customers",
+      icon: Users,
+      tint: "text-sky-600 dark:text-sky-400",
+      badgeBg: "bg-sky-500/12 border-sky-500/25",
+    },
+    {
+      label: "Girvi Loans",
+      href: "/girvi",
+      icon: Landmark,
+      tint: "text-violet-600 dark:text-violet-400",
+      badgeBg: "bg-violet-500/12 border-violet-500/25",
+    },
+    {
+      label: "Karigar",
+      href: "/karigar",
+      icon: Hammer,
+      tint: "text-orange-600 dark:text-orange-400",
+      badgeBg: "bg-orange-500/12 border-orange-500/25",
+    },
+    {
+      label: "Accounts",
+      href: "/accounts",
+      icon: BookOpen,
+      tint: "text-teal-600 dark:text-teal-400",
+      badgeBg: "bg-teal-500/12 border-teal-500/25",
+    },
+    {
+      label: "Settings",
+      href: "/settings",
+      icon: Settings,
+      tint: "text-slate-600 dark:text-slate-300",
+      badgeBg: "bg-slate-500/12 border-slate-500/25",
+    },
   ];
 
   return (
     <div className="space-y-5">
       {/* Executive Welcome & Multi-Counter Quick Access */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-4 sm:p-5 rounded-xl bg-[var(--surface-primary)] border border-[var(--border-subtle)] shadow-[var(--glass-panel-shadow)]">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-[var(--accent-brand)] animate-pulse" />
-            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
-              {activeTenant.businessName} · Executive Control Board
-            </h1>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-4 sm:p-5 rounded-xl bg-gradient-to-r from-[var(--accent-gold-soft)] via-[var(--surface-primary)] to-[var(--surface-primary)] border border-[var(--accent-gold-border)] shadow-[var(--glass-panel-shadow)]">
+        <div className="flex items-start gap-3.5 min-w-0">
+          <div className="w-11 h-11 rounded-xl bg-[var(--accent-gold)]/15 border border-[var(--accent-gold-border)] text-[var(--accent-gold-text)] flex items-center justify-center shrink-0 shadow-sm">
+            <Store size={20} />
           </div>
-          <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] mt-1">
-            Real-time Sarafa operations, multi-counter terminal state, verified GST tax ledger, and bullion vault overview.
-          </p>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-[var(--text-primary)] truncate">
+                {activeTenant.businessName}
+              </h1>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--accent-gold)]/15 border border-[var(--accent-gold-border)] text-[var(--accent-gold-text)]">
+                <Sparkles size={11} />
+                {activeTenant.city || "Showroom"} · Vault
+              </span>
+            </div>
+            <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] mt-1">
+              <span className="font-semibold text-[var(--accent-emerald)]">Live Sarafa Control Board</span>
+              {" · "}
+              Multi-counter terminal, verified GST ledger, and bullion vault overview.
+            </p>
+          </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
           <GlassButton
             variant="primary"
             size="sm"
+            icon={<Calculator size={14} />}
             onClick={() => router.push("/pos")}
           >
             Launch POS Counter
@@ -87,10 +148,14 @@ function DashboardContent() {
               key={link.href}
               index={idx}
               onClick={() => router.push(link.href)}
-              className="p-3 flex flex-col items-center justify-center gap-1.5 text-center group"
+              className="p-3 flex flex-col items-center justify-center gap-2 text-center group"
             >
-              <Icon size={17} className={`${link.tint} group-hover:scale-110 transition-transform`} />
-              <span className="text-[11px] font-medium text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]">
+              <div
+                className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-transform group-hover:scale-110 ${link.badgeBg}`}
+              >
+                <Icon size={17} className={link.tint} />
+              </div>
+              <span className="text-[11px] font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent-gold-text)] transition-colors">
                 {link.label}
               </span>
             </SkymetricsCard>
