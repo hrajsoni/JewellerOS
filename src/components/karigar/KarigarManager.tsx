@@ -674,7 +674,10 @@ export const KarigarManager: React.FC<KarigarManagerProps> = ({
                           <button
                             onClick={() => {
                               const huidPrompt = prompt("Enter BIS Hallmarking HUID (6-digit alphanumeric):");
-                              handleStatusChange(jc.id, "completed", huidPrompt || "HM916-OK");
+                              if (huidPrompt === null) return;
+                              const trimmed = huidPrompt.trim().toUpperCase();
+                              if (!trimmed) return;
+                              handleStatusChange(jc.id, "completed", trimmed);
                             }}
                             className="px-2 py-0.5 rounded text-[10px] font-medium bg-[var(--accent-emerald)]/20 text-[var(--accent-emerald)] hover:bg-[var(--accent-emerald)]/30"
                           >

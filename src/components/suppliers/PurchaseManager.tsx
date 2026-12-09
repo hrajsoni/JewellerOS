@@ -154,7 +154,16 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
     setPurchaseItems((prev) =>
       prev.map((item, i) => {
         if (i !== index) return item;
-        const purityPct = item.purity === "22K" ? 0.9167 : item.purity === "18K" ? 0.75 : 0.585;
+        const purityPct =
+          item.purity === "24K"
+            ? 0.999
+            : item.purity === "22K"
+            ? 0.9167
+            : item.purity === "18K"
+            ? 0.75
+            : item.purity === "925"
+            ? 0.925
+            : 0.585;
         const fine = net * purityPct;
         const ratePerGram = (item.metalRate / 10);
         const metalVal = Math.round(fine * (item.metalRate / 10));
@@ -965,7 +974,7 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
           </div>
 
           <div className="flex justify-end gap-2 pt-2">
-            <GlassButton variant="ghost" size="sm" onClick={() => setIsNewPurchaseModalOpen(false)}>
+            <GlassButton type="button" variant="ghost" size="sm" onClick={() => setIsNewPurchaseModalOpen(false)}>
               Cancel
             </GlassButton>
             <GlassButton variant="primary" size="sm" type="submit">
@@ -1042,7 +1051,7 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
             />
           </div>
           <div className="flex justify-end gap-2 pt-2">
-            <GlassButton variant="ghost" size="sm" onClick={() => setIsAddSupplierModalOpen(false)}>
+            <GlassButton type="button" variant="ghost" size="sm" onClick={() => setIsAddSupplierModalOpen(false)}>
               Cancel
             </GlassButton>
             <GlassButton variant="primary" size="sm" type="submit">
@@ -1095,7 +1104,7 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
             onChange={(e) => setPayNotes(e.target.value)}
           />
           <div className="flex justify-end gap-2 pt-2">
-            <GlassButton variant="ghost" size="sm" onClick={() => setIsPaySupplierModalOpen(false)}>
+            <GlassButton type="button" variant="ghost" size="sm" onClick={() => setIsPaySupplierModalOpen(false)}>
               Cancel
             </GlassButton>
             <GlassButton variant="primary" size="sm" type="submit">

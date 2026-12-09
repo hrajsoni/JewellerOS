@@ -38,7 +38,7 @@ export default function TermsPage() {
               <CheckCircle2 size={16} className="text-[#DFC488]" /> 1. Acceptance of Terms
             </h2>
             <p>
-              By accessing, registering with, or utilizing the JewelBill software platform (also referred to as "JewelleryOS", "we", "us", or "our"), you ("Merchant", "Jeweller", "User") agree to be bound by these Terms of Service. If you are registering on behalf of a partnership, private limited company, or proprietorship showroom, you represent that you have statutory authority to bind the entity to these terms.
+              By accessing, registering with, or utilizing the JewelBill software platform (also referred to as &ldquo;JewelleryOS&rdquo;, &ldquo;we&rdquo;, &ldquo;us&rdquo;, or &ldquo;our&rdquo;), you (&ldquo;Merchant&rdquo;, &ldquo;Jeweller&rdquo;, &ldquo;User&rdquo;) agree to be bound by these Terms of Service. If you are registering on behalf of a partnership, private limited company, or proprietorship showroom, you represent that you have statutory authority to bind the entity to these terms.
             </p>
           </section>
 

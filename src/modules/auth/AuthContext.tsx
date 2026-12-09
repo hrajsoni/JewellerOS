@@ -102,7 +102,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   useEffect(() => {
     let active = true;
-    if (typeof window !== "undefined" && window.location.pathname.startsWith("/admin")) {
+    const isAdminRoute = typeof window !== "undefined" && window.location.pathname.startsWith("/admin");
+    if (isAdminRoute) {
       setAuthLoading(false);
       return;
     }

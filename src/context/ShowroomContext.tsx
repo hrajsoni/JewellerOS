@@ -17,6 +17,7 @@ import { getActiveTenant, getAllTenants, setActiveTenantId } from "../modules/te
 import { getLatestMetalRates } from "../modules/rates/store";
 import { getSavedSettings } from "../modules/settings/store";
 import { neonApi, BootstrapPayload } from "../lib/neonApi";
+import { queueInvoiceMutation, processOutbox } from "../lib/offline/syncManager";
 import { useAuth } from "../modules/auth/AuthContext";
 
 export interface ShowroomContextType {
@@ -237,29 +238,51 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [activeTenant.id]);
 
   const updateStockItem = useCallback(async (id: string, updates: Partial<StockItem>) => {
-    let targetItem: StockItem | undefined;
+    const existing = stockItems.find((item) => item.id === id);
+    const targetItem = existing ? { ...existing, ...updates } : undefined;
     setStockItems((prev) =>
-      prev.map((item) => {
-        if (item.id === id) {
-          targetItem = { ...item, ...updates };
-          return targetItem;
-        }
-        return item;
-      })
+      prev.map((item) => (item.id === id ? { ...item, ...updates } : item))
     );
     setDbSyncStatus("syncing");
     const res = targetItem ? await neonApi.updateStockItem(targetItem) : null;
     setDbSyncStatus(res ? "connected" : "offline");
-  }, []);
+  }, [stockItems]);
 
   const recordNewInvoice = useCallback(async (invoice: FinalizedInvoice, userId?: string) => {
     setInvoices((prev) => [invoice, ...prev]);
     setDbSyncStatus("syncing");
     const res = await neonApi.persistInvoice(activeTenant.id, invoice, userId);
-    setDbSyncStatus(res ? "connected" : "offline");
+    if (!res) {
+      await queueInvoiceMutation(
+        {
+          ...invoice,
+          businessId: activeTenant.id,
+          customerName: invoice.customer?.name,
+          customerPhone: invoice.customer?.phone,
+          customerCity: invoice.customer?.city,
+          customerGstin: invoice.customer?.gstin,
+          createdById: userId,
+        },
+        invoice.payments
+      ).catch(() => {});
+      setDbSyncStatus("offline");
+      return;
+    }
+    setDbSyncStatus("connected");
     // Background refresh to update inventory and customer balances
     void refreshData();
   }, [activeTenant.id, refreshData]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleOnline = () => {
+      void processOutbox().then((res) => {
+        if (res.syncedCount > 0) void refreshData();
+      });
+    };
+    window.addEventListener("online", handleOnline);
+    return () => window.removeEventListener("online", handleOnline);
+  }, [refreshData]);
 
   return (
     <ShowroomContext.Provider

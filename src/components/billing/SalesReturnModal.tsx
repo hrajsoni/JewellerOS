@@ -181,7 +181,7 @@ export const SalesReturnModal: React.FC<SalesReturnModalProps> = ({
     <GlassDialog
       isOpen={isOpen}
       onClose={onClose}
-      title="Sales Return & Credit Note Generation (DEF-019)"
+      title="Sales Return & Credit Note Generation"
       description="Look up past retail bills, process item returns, select restock destination (Showcase vs Repair vs Scrap), and issue Credit Notes."
       maxWidth="xl"
     >

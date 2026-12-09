@@ -151,7 +151,7 @@ export const StockAuditModal: React.FC<StockAuditModalProps> = ({
     <GlassDialog
       isOpen={isOpen}
       onClose={onClose}
-      title="Physical Stock Audit & Tray Reconciliation (DEF-018)"
+      title="Physical Stock Audit & Tray Reconciliation"
       description="Scan showcase trays, detect physical inventory discrepancies, and reconcile missing or surplus jewellery pieces."
       maxWidth="xl"
     >

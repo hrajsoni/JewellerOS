@@ -53,6 +53,9 @@ export const GlassDialog: React.FC<GlassDialogProps> = ({
 
       {/* Modal Card */}
       <motion.div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
         initial={{ opacity: 0, scale: 0.98, y: 8 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ duration: 0.22, ease: ZAJNO_EASE }}

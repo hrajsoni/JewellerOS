@@ -76,7 +76,8 @@ export interface CounterCalculatorProps {
   onBillWithCustomer?: (
     customer: CustomerProfile,
     applyGst: boolean,
-    oldGoldItems?: OldGoldExchangeItem[]
+    oldGoldItems?: OldGoldExchangeItem[],
+    splitPayments?: { cash?: number; upi?: number; card?: number }
   ) => void;
   customers?: Customer[];
   shopName?: string;
@@ -297,6 +298,11 @@ Fine Gold Eq (24ct): ${formatGrams(calculationResult.fineWeight)} = ${formatINR(
     if (isSoldItem) {
       setAddedToast("🔒 Item is already SOLD and locked in inventory.");
       setTimeout(() => setAddedToast(null), 4000);
+      return;
+    }
+    if ((parseFloat(grossWeight) || 0) <= 0) {
+      setAddedToast("Enter a valid Gross Weight (> 0g) before adding to cart.");
+      setTimeout(() => setAddedToast(null), 3500);
       return;
     }
 
@@ -990,7 +996,13 @@ Fine Gold Eq (24ct): ${formatGrams(calculationResult.fineWeight)} = ${formatINR(
                 </span>
                 <button
                   type="button"
-                  onClick={() => setIsCustomerDisplayMode(false)}
+                  onClick={() => {
+                    if (!canViewPurchaseCost) {
+                      openLoginModal();
+                      return;
+                    }
+                    setIsCustomerDisplayMode(false);
+                  }}
                   className="text-[10px] text-[#DFC488] hover:underline"
                 >
                   Owner View
@@ -1122,7 +1134,7 @@ Fine Gold Eq (24ct): ${formatGrams(calculationResult.fineWeight)} = ${formatINR(
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 80, opacity: 0 }}
             transition={{ type: "spring", stiffness: 350, damping: 28 }}
-            className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 max-w-xl w-[92%] sm:w-auto"
+            className="fixed bottom-16 lg:bottom-6 left-1/2 -translate-x-1/2 z-40 max-w-xl w-[92%] sm:w-auto"
           >
             <div className="p-3 sm:px-5 sm:py-3.5 rounded-2xl bg-[var(--surface-primary)]/95 backdrop-blur-xl border border-[#C5A059]/40 shadow-[0_16px_50px_rgba(0,0,0,0.85)] flex items-center justify-between gap-4 sm:gap-6">
               <div
@@ -1182,9 +1194,9 @@ Fine Gold Eq (24ct): ${formatGrams(calculationResult.fineWeight)} = ${formatINR(
           setIsCartDrawerOpen(false);
           onQuickCashBill(gst);
         }}
-        onBillWithCustomer={(cust, gst, og) => {
+        onBillWithCustomer={(cust, gst, og, split) => {
           setIsCartDrawerOpen(false);
-          onBillWithCustomer(cust, gst, og);
+          onBillWithCustomer(cust, gst, og, split);
         }}
         onAddMoreItems={() => {
           setIsCartDrawerOpen(false);

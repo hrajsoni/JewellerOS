@@ -200,7 +200,9 @@ export const WholesaleManager: React.FC<WholesaleManagerProps> = ({
         nearestDue: string;
       }
     >();
-    activeMemos.forEach((m) => {
+    memos
+      .filter((m) => m.status === "active_issued" || m.status === "partially_settled")
+      .forEach((m) => {
       const pendingGrams = m.items
         .filter((i) => i.status === "on_memo")
         .reduce((s, i) => s + i.netWeight, 0);
@@ -223,7 +225,7 @@ export const WholesaleManager: React.FC<WholesaleManagerProps> = ({
       }
     });
     return Array.from(map.values()).sort((a, b) => b.pendingGrams - a.pendingGrams);
-  }, [activeMemos]);
+  }, [memos]);
 
   const openLenDenModal = (memo: ConsignmentMemo) => {
     const pendingWt = memo.items

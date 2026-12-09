@@ -38,7 +38,7 @@ export default function PrivacyPage() {
               <CheckCircle2 size={16} className="text-emerald-400" /> 1. Data Fiduciary & Scope
             </h2>
             <p>
-              JewelBill ("we", "us", "platform") operates as a Data Processor on behalf of the registered Merchant ("Jeweller" / "Data Fiduciary") and as an independent Data Fiduciary with respect to merchant account profiles and billing information. This policy governs how personal and financial data is ingested, processed, protected, and retained.
+              JewelBill (&ldquo;we&rdquo;, &ldquo;us&rdquo;, &ldquo;platform&rdquo;) operates as a Data Processor on behalf of the registered Merchant (&ldquo;Jeweller&rdquo; / &ldquo;Data Fiduciary&rdquo;) and as an independent Data Fiduciary with respect to merchant account profiles and billing information. This policy governs how personal and financial data is ingested, processed, protected, and retained.
             </p>
           </section>
 

@@ -138,6 +138,7 @@ export const SubscriptionBillingManager: React.FC<SubscriptionBillingManagerProp
           planName: targetPlan?.name,
           amount: netPayable,
         });
+        setUpgrading(false);
         fetchSubscription();
         return;
       }

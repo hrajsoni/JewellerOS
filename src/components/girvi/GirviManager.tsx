@@ -836,7 +836,10 @@ export const GirviManager: React.FC<GirviManagerProps> = ({
                 <GlassSelect
                   label="Metal & Purity"
                   value={purity}
-                  onChange={(val) => setPurity(val)}
+                  onChange={(val) => {
+                    setPurity(val);
+                    setMetal(val === "925" ? "silver" : "gold");
+                  }}
                   options={[
                     { value: "22K", label: "22K Gold (916)", dotColor: "#D99B26" },
                     { value: "18K", label: "18K Gold (750)", dotColor: "#E07A38" },

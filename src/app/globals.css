@@ -200,3 +200,53 @@
   font-size: 11px;
   line-height: 1.4;
 }
+
+/* Print Isolation: Hide AppShell chrome, sidebars, and modal toolbars when printing */
+@media print {
+  .no-print,
+  aside,
+  header,
+  nav[aria-label="Mobile Quick Navigation"] {
+    display: none !important;
+  }
+
+  body,
+  html {
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body * {
+    visibility: hidden;
+  }
+
+  #printable-invoice,
+  #printable-invoice *,
+  #jewellery-printable-tag,
+  #jewellery-printable-tag * {
+    visibility: visible !important;
+  }
+
+  #printable-invoice,
+  #jewellery-printable-tag {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -168,7 +168,7 @@ export const StockMovementModal: React.FC<StockMovementModalProps> = ({
                 >
                   <div>
                     <span className="text-[var(--text-primary)] font-medium">
-                      {m.fromStatus} $\rightarrow$ {m.toStatus}
+                      {m.fromStatus} → {m.toStatus}
                     </span>
                     <span className="text-[10px] text-[var(--text-tertiary)] block">
                       {m.reason} · {m.toLocation}

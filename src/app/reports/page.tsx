@@ -35,6 +35,7 @@ function ReportsContent() {
         currentSilverRate={silverRate}
         onViewInvoice={(inv) => setSelectedInvoice(inv)}
         shopName={activeTenant.businessName}
+        gstin={activeTenant.gstin}
       />
 
       {selectedInvoice && (

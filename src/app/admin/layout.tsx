@@ -52,8 +52,20 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     router.push("/admin/login");
   };
 
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
   if (isLoginPage) {
     return <>{children}</>;
+  }
+
+  if (loading || !admin) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-200 flex items-center justify-center">
+        <div className="text-xs tracking-wider uppercase text-amber-400 animate-pulse">
+          Verifying Super Admin Session...
+        </div>
+      </div>
+    );
   }
 
   const navItems = [
@@ -68,8 +80,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col md:flex-row antialiased">
       {/* Sidebar */}
-      <aside className="w-full md:w-72 bg-slate-900/90 border-r border-slate-800 flex flex-col shrink-0">
-        <div className="p-5 border-b border-slate-800/80 flex items-center justify-between">
+      <aside className="w-full md:w-72 bg-slate-900/90 border-b md:border-b-0 md:border-r border-slate-800 flex flex-col shrink-0">
+        <div className="p-4 md:p-5 border-b border-slate-800/80 flex items-center justify-between gap-2">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-amber-600 to-amber-400 flex items-center justify-center text-slate-950 font-bold shadow-lg shadow-amber-500/20">
               <Sparkles className="w-5 h-5 text-slate-950" />
@@ -84,9 +96,18 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               <p className="text-xs text-slate-400">Platform Control Center</p>
             </div>
           </div>
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen((prev) => !prev)}
+            className="md:hidden px-2.5 py-1.5 rounded-lg border border-slate-700 bg-slate-800 text-xs text-slate-200"
+            aria-expanded={mobileNavOpen}
+            aria-label="Toggle admin navigation"
+          >
+            {mobileNavOpen ? "Close" : "Menu"}
+          </button>
         </div>
 
-        <nav className="p-3 space-y-1 flex-1">
+        <nav className={`p-3 space-y-1 flex-1 ${mobileNavOpen ? "block" : "hidden md:block"}`}>
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = pathname === item.href;

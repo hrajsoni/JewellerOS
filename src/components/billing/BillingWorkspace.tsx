@@ -52,6 +52,9 @@ export interface BillingWorkspaceProps {
     state?: string;
   };
   selectedCustomer?: CustomerProfile | null;
+  initialApplyGst?: boolean;
+  initialOldGoldItems?: OldGoldExchangeItem[];
+  initialSplitPayments?: { cash?: number; upi?: number; card?: number };
 }
 
 export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
@@ -66,6 +69,9 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
   onReturnProcessed,
   shopDetails,
   selectedCustomer,
+  initialApplyGst = true,
+  initialOldGoldItems,
+  initialSplitPayments,
 }) => {
   // Customer details (Default Walk-in Cash so phone is optional for fast counter bills)
   const [customerName, setCustomerName] = useState("Walk-in Cash Customer");
@@ -187,8 +193,8 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
   }, [selectedCustomer]);
 
   // Old gold exchange state
-  const [showOldGold, setShowOldGold] = useState(false);
-  const [oldGoldItems, setOldGoldItems] = useState<OldGoldExchangeItem[]>([]);
+  const [showOldGold, setShowOldGold] = useState(Boolean(initialOldGoldItems?.length));
+  const [oldGoldItems, setOldGoldItems] = useState<OldGoldExchangeItem[]>(initialOldGoldItems || []);
   const [ogDescription, setOgDescription] = useState("Old Gold Broken Ring");
   const [ogWeight, setOgWeight] = useState("5.0");
   const [ogDeduction, setOgDeduction] = useState("0.2");
@@ -197,20 +203,33 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
 
   // Concession & Tax (Default TRUE for statutory compliance under CGST Section 15)
   const [discountTotal, setDiscountTotal] = useState("0");
-  const [applyGst, setApplyGst] = useState(true);
-  const [customerState, setCustomerState] = useState("Rajasthan");
+  const [applyGst, setApplyGst] = useState(initialApplyGst);
+  const [customerState, setCustomerState] = useState(shopDetails.state || "Rajasthan");
   const [customerPan, setCustomerPan] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Payment Recording
   const [primaryPaymentMode, setPrimaryPaymentMode] = useState<PaymentMethod>("UPI");
   const [paymentRef, setPaymentRef] = useState("UPI/GPay 489218");
 
   // Split Payment Matrix (Cash + UPI + Card + Customer Ledger)
-  const [isSplitPayment, setIsSplitPayment] = useState<boolean>(false);
-  const [cashPart, setCashPart] = useState<string>("");
-  const [upiPart, setUpiPart] = useState<string>("");
+  const hasInitialSplit = Boolean(
+    initialSplitPayments &&
+      ((initialSplitPayments.cash || 0) > 0 ||
+        (initialSplitPayments.upi || 0) > 0 ||
+        (initialSplitPayments.card || 0) > 0)
+  );
+  const [isSplitPayment, setIsSplitPayment] = useState<boolean>(hasInitialSplit);
+  const [cashPart, setCashPart] = useState<string>(
+    initialSplitPayments?.cash ? String(initialSplitPayments.cash) : ""
+  );
+  const [upiPart, setUpiPart] = useState<string>(
+    initialSplitPayments?.upi ? String(initialSplitPayments.upi) : ""
+  );
   const [upiRef, setUpiRef] = useState<string>("");
-  const [cardPart, setCardPart] = useState<string>("");
+  const [cardPart, setCardPart] = useState<string>(
+    initialSplitPayments?.card ? String(initialSplitPayments.card) : ""
+  );
   const [cardRef, setCardRef] = useState<string>("");
   const [creditPart, setCreditPart] = useState<string>("");
 
@@ -392,7 +411,14 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
       shopSnapshot: shopDetails,
     };
 
-    onFinalizeInvoice(finalized);
+    if (isSubmitting || draftItems.length === 0 || isCashExceedingLimit) return;
+    if (requiresPan && !customerPan.trim()) return;
+    setIsSubmitting(true);
+    try {
+      onFinalizeInvoice(finalized);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -890,10 +916,40 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
               )}
 
               {requiresPan && (
-                <div className="p-2 bg-amber-500/10 border border-amber-500/20 rounded-lg text-xs text-amber-300 flex items-center justify-between">
-                  <span>Quoting Customer PAN is mandatory under Rule 114B for sales ≥ ₹2,00,000.</span>
+                <div className="p-2.5 bg-amber-500/10 border border-amber-500/25 rounded-lg text-xs text-amber-700 dark:text-amber-300 space-y-2">
+                  <div>Quoting Customer PAN is mandatory under Rule 114B for sales ≥ ₹2,00,000.</div>
+                  <GlassInput
+                    label="Customer PAN (10-char) *"
+                    placeholder="e.g. ABCDE1234F"
+                    maxLength={10}
+                    value={customerPan}
+                    onChange={(e) => setCustomerPan(e.target.value.toUpperCase())}
+                  />
                 </div>
               )}
+
+              {/* GST & Place of Supply Controls */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.06] text-xs">
+                <label className="flex items-center gap-2 cursor-pointer text-[var(--text-secondary)]">
+                  <input
+                    type="checkbox"
+                    checked={applyGst}
+                    onChange={(e) => setApplyGst(e.target.checked)}
+                    className="rounded border-[var(--border-strong)]"
+                  />
+                  <span>Apply GST (3%)</span>
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] text-[var(--text-tertiary)]">State:</span>
+                  <input
+                    type="text"
+                    aria-label="Customer State"
+                    value={customerState}
+                    onChange={(e) => setCustomerState(e.target.value)}
+                    className="w-28 px-2 py-1 rounded border border-[var(--border-subtle)] bg-[var(--surface-secondary)] text-xs text-[var(--text-primary)]"
+                  />
+                </div>
+              </div>
             </div>
 
             {/* Payment Method Selector & Split Payment Matrix */}
@@ -1077,9 +1133,15 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
                 className="w-full text-xs sm:text-sm font-semibold"
                 icon={<Receipt size={16} />}
                 onClick={handleFinalize}
-                disabled={draftItems.length === 0}
+                loading={isSubmitting}
+                disabled={
+                  isSubmitting ||
+                  draftItems.length === 0 ||
+                  isCashExceedingLimit ||
+                  (requiresPan && !customerPan.trim())
+                }
               >
-                Finalize & Generate Tax Bill
+                {isSubmitting ? "Finalizing Bill..." : "Finalize & Generate Tax Bill"}
               </GlassButton>
             </div>
           </div>

@@ -78,7 +78,10 @@ export default function AdminSubscriptionsPage() {
         body: JSON.stringify({
           action,
           reason: action === "REJECT" ? "UTR mismatch or uncredited wire" : undefined,
-          notes: "Approved via Super Admin Review Ledger",
+          notes:
+            action === "REJECT"
+              ? "Rejected via Super Admin Review Ledger"
+              : "Approved via Super Admin Review Ledger",
         }),
       });
       if (res.ok) {
@@ -129,26 +132,7 @@ export default function AdminSubscriptionsPage() {
             <tbody className="divide-y divide-slate-800/80">
               {subscriptions.map((sub) => {
                 const lastPayment = sub.payments?.[0];
-                const handleReviewPayment = async (paymentId: string, action: "APPROVE" | "REJECT") => {
-    try {
-      const res = await fetch(`/api/admin/subscriptions/${paymentId}/review`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action,
-          reason: action === "REJECT" ? "UTR mismatch or uncredited wire" : undefined,
-          notes: "Approved via Super Admin Review Ledger",
-        }),
-      });
-      if (res.ok) {
-        fetchSubscriptions();
-      }
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
-  return (
+                return (
                   <tr key={sub.id} className="hover:bg-slate-800/30 transition-colors">
                     <td className="py-3 px-4">
                       <div className="font-semibold text-slate-100">{sub.business?.name || "Merchant"}</div>

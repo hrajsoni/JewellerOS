@@ -168,14 +168,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     setIsOpen(false);
     if (onAddToPOS) {
       onAddToPOS(item);
+      return;
     }
-    onNavigateTab?.("/invoices");
+    onNavigateTab?.(`/inventory?barcode=${encodeURIComponent(item.barcode)}`);
   };
 
   const handleCustomerAction = (customer: Customer) => {
     setIsOpen(false);
     if (onSelectCustomer) {
       onSelectCustomer(customer);
+      return;
     }
     onNavigateTab?.("/customers");
   };

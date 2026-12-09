@@ -391,16 +391,23 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
             )}
 
             {invoiceData.gstPercentage > 0 && (
-              <>
+              (invoiceData.igstAmount ?? 0) > 0 ? (
                 <div className="flex justify-between text-[#555]">
-                  <span>CGST (1.5%):</span>
-                  <span>{formatINR(invoiceData.cgstAmount, { decimals: 2 })}</span>
+                  <span>IGST ({invoiceData.gstPercentage}%):</span>
+                  <span>{formatINR(invoiceData.igstAmount ?? 0, { decimals: 2 })}</span>
                 </div>
-                <div className="flex justify-between text-[#555]">
-                  <span>SGST (1.5%):</span>
-                  <span>{formatINR(invoiceData.sgstAmount, { decimals: 2 })}</span>
-                </div>
-              </>
+              ) : (
+                <>
+                  <div className="flex justify-between text-[#555]">
+                    <span>CGST (1.5%):</span>
+                    <span>{formatINR(invoiceData.cgstAmount, { decimals: 2 })}</span>
+                  </div>
+                  <div className="flex justify-between text-[#555]">
+                    <span>SGST (1.5%):</span>
+                    <span>{formatINR(invoiceData.sgstAmount, { decimals: 2 })}</span>
+                  </div>
+                </>
+              )
             )}
 
             <div className="flex justify-between text-base font-black text-[#1C1B18] pt-2 border-t border-[#1C1B18]">

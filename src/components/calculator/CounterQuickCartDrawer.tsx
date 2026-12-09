@@ -35,7 +35,8 @@ export interface CounterQuickCartDrawerProps {
   onBillWithCustomer: (
     customer: CustomerProfile,
     applyGst: boolean,
-    oldGoldItems?: OldGoldExchangeItem[]
+    oldGoldItems?: OldGoldExchangeItem[],
+    splitPayments?: { cash?: number; upi?: number; card?: number }
   ) => void;
   onAddMoreItems: () => void;
   customers?: Customer[];
@@ -155,9 +156,20 @@ export const CounterQuickCartDrawer: React.FC<CounterQuickCartDrawerProps> = ({
     setSearchCustQuery("");
   };
 
+  const [custError, setCustError] = useState<string | null>(null);
+
   const handleFinalizeCustomerBill = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!custName.trim()) return;
+    if (!custName.trim()) {
+      setCustError("Please enter Customer Name (or select a customer) to generate a Tax Invoice.");
+      return;
+    }
+    setCustError(null);
+
+    const parsedCash = Number(splitCash) || 0;
+    const parsedUpi = Number(splitUpi) || 0;
+    const parsedCard = Number(splitCard) || 0;
+    const hasSplit = parsedCash > 0 || parsedUpi > 0 || parsedCard > 0;
 
     onBillWithCustomer(
       {
@@ -169,7 +181,8 @@ export const CounterQuickCartDrawer: React.FC<CounterQuickCartDrawerProps> = ({
         gstin: custGstin.trim() || undefined,
       },
       applyGst,
-      oldGoldItems.length > 0 ? oldGoldItems : undefined
+      oldGoldItems.length > 0 ? oldGoldItems : undefined,
+      hasSplit ? { cash: parsedCash, upi: parsedUpi, card: parsedCard } : undefined
     );
   };
 
@@ -657,24 +670,34 @@ export const CounterQuickCartDrawer: React.FC<CounterQuickCartDrawerProps> = ({
                     </GlassButton>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-2 gap-2">
-                    <GlassButton
-                      variant="ghost"
-                      size="md"
-                      onClick={() => setCheckoutMode("summary")}
-                    >
-                      Back to Summary
-                    </GlassButton>
+                  <div className="space-y-2">
+                    {custError && (
+                      <div className="text-[11px] text-[var(--accent-coral)] bg-[var(--accent-coral-soft)] border border-[var(--accent-coral-border)] rounded-lg px-2.5 py-1.5 font-medium">
+                        {custError}
+                      </div>
+                    )}
+                    <div className="grid grid-cols-2 gap-2">
+                      <GlassButton
+                        variant="ghost"
+                        size="md"
+                        onClick={() => {
+                          setCustError(null);
+                          setCheckoutMode("summary");
+                        }}
+                      >
+                        Back to Summary
+                      </GlassButton>
 
-                    <GlassButton
-                      variant="primary"
-                      size="md"
-                      onClick={handleFinalizeCustomerBill}
-                      icon={<Receipt size={15} />}
-                      className="font-semibold text-xs"
-                    >
-                      Generate Tax Invoice
-                    </GlassButton>
+                      <GlassButton
+                        variant="primary"
+                        size="md"
+                        onClick={handleFinalizeCustomerBill}
+                        icon={<Receipt size={15} />}
+                        className="font-semibold text-xs"
+                      >
+                        Generate Tax Invoice
+                      </GlassButton>
+                    </div>
                   </div>
                 )}
               </div>

@@ -546,7 +546,7 @@ export function settleLenDenMemo(
   const nowStr = new Date().toISOString();
   let updatedMemo: ConsignmentMemo | null = null;
   let generatedBillAmount = 0;
-  let generatedInvoiceNumber = input.invoiceNumber || `WH-LD-${Date.now().toString().slice(-4)}`;
+  const generatedInvoiceNumber = input.invoiceNumber || `WH-LD-${Date.now().toString().slice(-4)}`;
 
   const soldLines: LenDenSoldLine[] = (input.soldLines || [])
     .filter((l) => Number(l.weight) > 0)

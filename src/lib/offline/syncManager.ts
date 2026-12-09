@@ -218,6 +218,20 @@ export async function processOutbox(options?: ProcessOutboxOptions): Promise<Pro
   const endpoint = options?.endpoint || '/api/sync/outbox';
   const now = Date.now();
 
+  // 0. Recover stale SYNCING items (> 60s old) back to QUEUED in case a tab closed mid-flight
+  const staleSyncing = await db.outbox
+    .where('status')
+    .equals('SYNCING')
+    .filter((item) => now - (item.updatedAt || item.createdAt) > 60_000)
+    .toArray();
+  if (staleSyncing.length > 0) {
+    await db.transaction('rw', db.outbox, async () => {
+      for (const item of staleSyncing) {
+        await db.outbox.update(item.id!, { status: 'QUEUED', updatedAt: now });
+      }
+    });
+  }
+
   // 1. Query QUEUED mutations from Dexie
   const queuedItems = await db.outbox.where('status').equals('QUEUED').sortBy('createdAt');
 

@@ -8,7 +8,7 @@ import { BillingWorkspace } from "../../components/billing/BillingWorkspace";
 import { TaxInvoiceModal } from "../../components/invoicing/TaxInvoiceModal";
 import { useShowroom } from "../../context/ShowroomContext";
 import { useAuth } from "../../modules/auth/AuthContext";
-import { InvoiceLineItem, FinalizedInvoice, CustomerProfile } from "../../modules/invoicing/types";
+import { InvoiceLineItem, FinalizedInvoice, CustomerProfile, OldGoldExchangeItem } from "../../modules/invoicing/types";
 import { GoldPurityKey, SilverPurityKey } from "../../modules/pricing/types";
 import { Calculator, Receipt } from "lucide-react";
 
@@ -29,6 +29,9 @@ function PosContent() {
   const [draftItems, setDraftItems] = useState<InvoiceLineItem[]>([]);
   const [preloadedItem, setPreloadedItem] = useState<PreloadedCalcData | null>(null);
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerProfile | null>(null);
+  const [handoffGst, setHandoffGst] = useState<boolean>(true);
+  const [handoffOldGold, setHandoffOldGold] = useState<OldGoldExchangeItem[] | undefined>(undefined);
+  const [handoffSplit, setHandoffSplit] = useState<{ cash?: number; upi?: number; card?: number } | undefined>(undefined);
   const [finalizedInvoice, setFinalizedInvoice] = useState<FinalizedInvoice | null>(null);
   const [isInvoiceModalOpen, setIsInvoiceModalOpen] = useState(false);
 
@@ -172,8 +175,11 @@ function PosContent() {
           onRemoveCartItem={handleRemoveItem}
           onClearCart={() => setDraftItems([])}
           onQuickCashBill={handleQuickCashBill}
-          onBillWithCustomer={(customer) => {
+          onBillWithCustomer={(customer, applyGst, oldGoldItems, splitPayments) => {
             setSelectedCustomer(customer);
+            setHandoffGst(applyGst);
+            setHandoffOldGold(oldGoldItems);
+            setHandoffSplit(splitPayments);
             setActiveView("billing");
           }}
           preloadedItem={preloadedItem}
@@ -197,6 +203,9 @@ function PosContent() {
             gstin: activeTenant.gstin,
           }}
           selectedCustomer={selectedCustomer}
+          initialApplyGst={handoffGst}
+          initialOldGoldItems={handoffOldGold}
+          initialSplitPayments={handoffSplit}
         />
       )}
 

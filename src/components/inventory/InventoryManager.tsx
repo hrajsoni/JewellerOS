@@ -935,8 +935,9 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
             <GlassSelect
+              className="md:col-span-4"
               label="Category"
               value={category}
               onChange={(val) => setCategory(val as JewelleryCategory)}
@@ -953,7 +954,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
               ]}
             />
 
-            <div>
+            <div className="md:col-span-3">
               <label className="text-[11px] font-semibold text-[var(--text-secondary)] mb-1.5 block">
                 Metal
               </label>
@@ -992,6 +993,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
             </div>
 
             <GlassSelect
+              className="md:col-span-5"
               label="Purity"
               value={purity}
               onChange={(val) => setPurity(val)}

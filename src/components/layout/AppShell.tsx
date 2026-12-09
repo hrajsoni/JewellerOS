@@ -57,6 +57,8 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
     planStatus,
     planName,
     trialDaysRemaining,
+    stockItems,
+    customers,
   } = useShowroom();
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -184,6 +186,12 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
             <span>Syncing transaction with cloud ledger...</span>
           </div>
         )}
+        {dbSyncStatus === "offline" && (
+          <div className="bg-amber-500/10 border-b border-amber-500/25 px-4 py-1.5 text-[11px] text-amber-700 dark:text-amber-300 flex items-center justify-center gap-2">
+            <AlertTriangle size={12} className="shrink-0" />
+            <span>Offline / Cloud Sync Unavailable — changes are queued locally and will sync when reconnected.</span>
+          </div>
+        )}
 
         {/* Subscription Status Strip */}
         {planStatus === "TRIALING" && pathname !== "/billing" && (
@@ -226,7 +234,7 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
         )}
 
         {/* Page Content (padded bottom for mobile nav bar on < lg) */}
-        <main className="flex-1 p-3.5 sm:p-5 lg:p-7 pb-24 lg:pb-8 max-w-7xl mx-auto w-full min-w-0">
+        <main className="flex-1 p-3.5 sm:p-5 lg:p-7 pb-28 lg:pb-8 max-w-7xl mx-auto w-full min-w-0">
           {isSuspendedLock || isFeatureLocked ? (
             <div className="max-w-lg mx-auto mt-10 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-primary)] p-7 text-center shadow-sm space-y-4">
               <div className="w-12 h-12 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
@@ -325,6 +333,21 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
       <CommandPalette
         isOpen={isCommandPaletteOpen}
         onOpenChange={(open: boolean) => setIsCommandPaletteOpen(open)}
+        stockItems={stockItems}
+        customers={customers}
+        activeTenantId={activeTenant.id}
+        onOpenRatesModal={() => {
+          setIsCommandPaletteOpen(false);
+          setIsRatesModalOpen(true);
+        }}
+        onAddToPOS={(item) => {
+          setIsCommandPaletteOpen(false);
+          router.push(`/pos?stockId=${encodeURIComponent(item.id)}`);
+        }}
+        onSelectCustomer={(customer) => {
+          setIsCommandPaletteOpen(false);
+          router.push(`/customers?customerId=${encodeURIComponent(customer.id)}`);
+        }}
         onNavigateTab={(path: string) => {
           setIsCommandPaletteOpen(false);
           router.push(path);

@@ -991,19 +991,19 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <GlassStatCard
               label="Pure Gold Issued to Artisans"
-              value={formatGrams(totalBullionIssuedGrams || 150.0)}
+              value={formatGrams(totalBullionIssuedGrams)}
               subtitle="Raw 24K bars for manufacturing"
               icon={<Hammer size={18} className="text-[#DFC38A]" />}
             />
             <GlassStatCard
               label="Finished Ornaments Received"
-              value={formatGrams(totalOrnamentReceivedGrams || 138.5)}
+              value={formatGrams(totalOrnamentReceivedGrams)}
               subtitle="Credited to showcase stock"
               icon={<Coins size={18} className="text-[var(--accent-emerald)]" />}
             />
             <GlassStatCard
               label="Labour Charges Disbursed"
-              value={formatINR(totalArtisanLabourPaid || 32500)}
+              value={formatINR(totalArtisanLabourPaid)}
               subtitle="Paid to goldsmiths"
               icon={<Receipt size={18} className="text-[var(--text-secondary)]" />}
             />

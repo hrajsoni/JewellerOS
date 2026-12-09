@@ -187,12 +187,17 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
   };
 
   const handleSelectUser = (userId: string) => {
-    switchUser(userId);
-    setSuccessToast("Staff profile switched!");
-    setTimeout(() => {
-      setSuccessToast(null);
+    const targetUser = allUsers.find((u) => u.id === userId);
+    if (!targetUser) return;
+    if (targetUser.id === user.id) {
       closeLoginModal();
-    }, 450);
+      return;
+    }
+    setEmailOrPhone(targetUser.email || targetUser.phone || "");
+    setPin("");
+    setErrorMsg(null);
+    setSuccessToast(`Enter PIN for ${targetUser.fullName} to switch profile.`);
+    setActiveTab("pin_login");
   };
 
   const dispatchLoginOtp = async () => {
@@ -486,7 +491,7 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
                   </div>
 
                   <div className="text-[10px] text-[var(--text-tertiary)] flex items-center justify-between pt-1 border-t border-white/[0.04]">
-                    <span>PIN: {u.pin}</span>
+                    <span>{isSelected ? "Current Session" : "Requires PIN to switch"}</span>
                     {isSelected && (
                       <span className="text-[#DFC488] font-medium flex items-center gap-1">
                         <CheckCircle2 size={11} /> Active Now

@@ -60,10 +60,13 @@ export const GlassSelect: React.FC<GlassSelectProps> = ({
     const spaceBelow = window.innerHeight - rect.bottom;
     const openUpward = spaceBelow < estimatedHeight && rect.top > estimatedHeight;
 
+    const clampedWidth = Math.min(Math.max(rect.width, 160), window.innerWidth - 16);
+    const clampedLeft = Math.max(8, Math.min(rect.left, window.innerWidth - clampedWidth - 8));
+
     setCoords({
       top: openUpward ? rect.top - 6 : rect.bottom + 6,
-      left: rect.left,
-      width: Math.max(rect.width, 160),
+      left: clampedLeft,
+      width: clampedWidth,
       openUpward,
     });
   }, [options.length]);
