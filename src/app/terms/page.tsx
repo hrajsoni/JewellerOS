@@ -9,30 +9,30 @@ export const metadata = {
 
 export default function TermsPage() {
   return (
-    <div className="min-h-screen bg-[#08090C] text-[#F3F4F6] py-12 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-[var(--canvas-bg)] text-[var(--text-primary)] py-10 sm:py-12 px-4 sm:px-6 lg:px-8">
       <div className="max-w-4xl mx-auto space-y-8">
         {/* Navigation */}
         <Link
           href="/"
-          className="inline-flex items-center gap-2 text-xs font-semibold text-[#DFC488] hover:underline"
+          className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--accent-gold-text)] hover:underline"
         >
           <ArrowLeft size={14} /> Back to Showroom Dashboard
         </Link>
 
         {/* Header */}
-        <div className="border-b border-white/[0.08] pb-6 space-y-2">
+        <div className="border-b border-[var(--border-subtle)] pb-6 space-y-2">
           <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#C5A059]" />
-            <span className="text-xs font-mono uppercase tracking-widest text-[#DFC488]">Legal & Regulatory</span>
+            <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent-gold)]" />
+            <span className="text-xs font-mono uppercase tracking-widest text-[var(--accent-gold-text)]">Legal & Regulatory</span>
           </div>
-          <h1 className="text-3xl font-bold tracking-tight">Terms and Conditions of Service</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Terms and Conditions of Service</h1>
           <p className="text-xs text-[var(--text-tertiary)]">
             Effective Date: November 30, 2026 · Governing Law: Information Technology Act, 2000 & Indian Contract Act, 1872
           </p>
         </div>
 
         {/* Content */}
-        <div className="prose prose-invert prose-sm max-w-none space-y-6 text-neutral-300 leading-relaxed">
+        <div className="max-w-none space-y-6 text-sm text-[var(--text-secondary)] leading-relaxed">
           <section className="space-y-3">
             <h2 className="text-lg font-semibold text-white flex items-center gap-2">
               <CheckCircle2 size={16} className="text-[#DFC488]" /> 1. Acceptance of Terms

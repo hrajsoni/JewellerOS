@@ -415,11 +415,12 @@ export const SubscriptionBillingManager: React.FC<SubscriptionBillingManagerProp
 
       {/* Plan Upgrade & Promo Code Modal */}
       {showUpgradeModal && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-[#12161f] border border-white/[0.1] rounded-2xl max-w-3xl w-full p-6 shadow-2xl relative my-8">
+        <div className="fixed inset-0 bg-black/50 dark:bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[var(--surface-primary)] border border-[var(--border-strong)] rounded-2xl max-w-3xl w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 shadow-2xl relative">
             <button
               onClick={() => setShowUpgradeModal(false)}
-              className="absolute top-4 right-4 text-slate-400 hover:text-white"
+              className="absolute top-4 right-4 p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-secondary)] transition-colors"
+              aria-label="Close upgrade modal"
             >
               <X className="w-5 h-5" />
             </button>

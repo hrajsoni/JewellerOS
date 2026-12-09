@@ -7,6 +7,7 @@ import { GlassButton } from "../glass/GlassButton";
 import { GlassInput } from "../glass/GlassInput";
 import { GlassBadge } from "../glass/GlassBadge";
 import { useAuth, SendOtpResponse } from "../../modules/auth/AuthContext";
+import { useShowroom } from "../../context/ShowroomContext";
 import { PermissionKey } from "../../modules/auth/types";
 import { getRoleBadgeColor, ROLE_PERMISSIONS } from "../../modules/auth/permissions";
 import {
@@ -26,6 +27,8 @@ import {
   EyeOff,
   RefreshCw,
   AlertTriangle,
+  Sun,
+  Moon,
 } from "lucide-react";
 
 type AuthTab = "quick_switch" | "pin_login" | "otp_login" | "signup";
@@ -48,11 +51,11 @@ const OtpDeliveryBanner: React.FC<{
     challenge.deliveredVia === "brevo_email" || challenge.deliveredVia === "brevo_sms";
 
   return (
-    <div className="p-3.5 rounded-xl bg-black/50 border border-white/[0.08] text-xs space-y-2">
-      <div className="flex items-center justify-between gap-2">
+    <div className="p-3.5 rounded-xl bg-[var(--surface-secondary)] border border-[var(--border-subtle)] text-xs space-y-2">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
         <span className="text-[var(--text-secondary)]">
           OTP sent via{" "}
-          <span className="font-semibold text-[#DFC488]">
+          <span className="font-semibold text-[var(--accent-gold-text)]">
             {challenge.channel === "EMAIL" ? "Email" : "SMS"}
           </span>{" "}
           to{" "}
@@ -61,8 +64,8 @@ const OtpDeliveryBanner: React.FC<{
         <span
           className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
             isLive
-              ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
-              : "bg-amber-500/15 text-amber-300 border border-amber-500/30"
+              ? "bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)] border border-[var(--accent-emerald-border)]"
+              : "bg-[var(--accent-gold-soft)] text-[var(--accent-gold-text)] border border-[var(--accent-gold-border)]"
           }`}
         >
           {challenge.deliveredVia === "brevo_email"
@@ -74,24 +77,24 @@ const OtpDeliveryBanner: React.FC<{
       </div>
 
       {challenge.deliveryError && (
-        <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-300 flex items-start gap-2">
+        <div className="p-2 rounded-lg bg-[var(--accent-gold-soft)] border border-[var(--accent-gold-border)] text-[11px] text-[var(--accent-gold-text)] flex items-start gap-2">
           <AlertTriangle size={14} className="shrink-0 mt-0.5" />
-          <span>{challenge.deliveryError}</span>
+          <span className="break-words">{challenge.deliveryError}</span>
         </div>
       )}
 
       {challenge.devOtpPreview && (
-        <div className="pt-1 flex items-center justify-between text-[11px] text-amber-300 border-t border-white/[0.06]">
+        <div className="pt-1.5 flex items-center justify-between text-[11px] text-[var(--accent-gold-text)] border-t border-[var(--border-subtle)]">
           <span>
             Sandbox OTP:{" "}
-            <strong className="font-mono text-sm tracking-widest text-white">
+            <strong className="font-mono text-sm tracking-widest text-[var(--text-primary)]">
               {challenge.devOtpPreview}
             </strong>
           </span>
           <button
             type="button"
             onClick={() => onAutofill(challenge.devOtpPreview || "")}
-            className="px-2.5 py-1 rounded-md bg-[#C5A059]/20 hover:bg-[#C5A059]/30 text-[#DFC488] font-medium transition-colors"
+            className="px-2.5 py-1 rounded-md bg-[var(--accent-gold-soft)] hover:brightness-95 border border-[var(--accent-gold-border)] text-[var(--accent-gold-text)] font-medium transition-colors"
           >
             Auto-fill
           </button>
@@ -357,8 +360,8 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
     <div className="space-y-5">
       {/* Segmented Tab Selector */}
       <div
-        className={`grid gap-1.5 p-1 rounded-xl bg-white/[0.03] border border-white/[0.06] ${
-          !isGateMode && isAuthenticated ? "grid-cols-4" : "grid-cols-3"
+        className={`grid gap-1.5 p-1 rounded-xl bg-[var(--surface-secondary)] border border-[var(--border-subtle)] ${
+          !isGateMode && isAuthenticated ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"
         }`}
       >
         {!isGateMode && isAuthenticated && (
@@ -368,10 +371,10 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
               setActiveTab("quick_switch");
               resetMessages();
             }}
-            className={`py-2 px-2.5 rounded-lg text-xs font-semibold transition-all ${
+            className={`py-2 px-2 rounded-lg text-xs font-semibold transition-all ${
               activeTab === "quick_switch"
-                ? "bg-[#C5A059] text-[#08090C] shadow-sm"
-                : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+                ? "bg-[var(--accent-gold)] text-[var(--text-inverse)] shadow-sm"
+                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
             Staff Switcher
@@ -383,10 +386,10 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
             setActiveTab("pin_login");
             resetMessages();
           }}
-          className={`py-2 px-2.5 rounded-lg text-xs font-semibold transition-all ${
+          className={`py-2 px-2 rounded-lg text-xs font-semibold transition-all ${
             activeTab === "pin_login"
-              ? "bg-[#C5A059] text-[#08090C] shadow-sm"
-              : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+              ? "bg-[var(--accent-gold)] text-[var(--text-inverse)] shadow-sm"
+              : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           }`}
         >
           PIN Sign In
@@ -397,10 +400,10 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
             setActiveTab("otp_login");
             resetMessages();
           }}
-          className={`py-2 px-2.5 rounded-lg text-xs font-semibold transition-all ${
+          className={`py-2 px-2 rounded-lg text-xs font-semibold transition-all ${
             activeTab === "otp_login"
-              ? "bg-[#C5A059] text-[#08090C] shadow-sm"
-              : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+              ? "bg-[var(--accent-gold)] text-[var(--text-inverse)] shadow-sm"
+              : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           }`}
         >
           OTP Sign In
@@ -411,10 +414,10 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
             setActiveTab("signup");
             resetMessages();
           }}
-          className={`py-2 px-2.5 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 ${
+          className={`py-2 px-2 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 ${
             activeTab === "signup"
-              ? "bg-[#C5A059] text-[#08090C] shadow-sm"
-              : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+              ? "bg-[var(--accent-gold)] text-[var(--text-inverse)] shadow-sm"
+              : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           }`}
         >
           <UserPlus size={13} />
@@ -905,35 +908,49 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
 };
 
 export const AuthGateScreen: React.FC = () => {
+  const { theme, toggleTheme } = useShowroom();
+
   return (
-    <div className="min-h-screen bg-[#08090C] text-[var(--text-primary)] flex flex-col items-center justify-center p-4">
-      <div className="w-full max-w-lg rounded-2xl bg-[var(--surface-primary)] border border-white/[0.08] shadow-2xl backdrop-blur-xl p-6 sm:p-8 space-y-6">
-        <div className="flex items-center gap-3.5 border-b border-white/[0.06] pb-4">
-          <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#C5A059] to-[#8E6D2F] flex items-center justify-center text-[#08090C] shadow-lg shadow-[#C5A059]/20 shrink-0">
-            <Crown size={22} />
+    <div className="min-h-screen bg-[var(--canvas-bg)] text-[var(--text-primary)] flex flex-col items-center justify-center p-3 sm:p-4">
+      <div className="w-full max-w-lg rounded-2xl glass-elevated p-5 sm:p-8 space-y-5 sm:space-y-6">
+        <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[var(--accent-gold)] flex items-center justify-center text-[var(--text-inverse)] shadow-sm shrink-0">
+              <Crown size={20} />
+            </div>
+            <div className="min-w-0">
+              <h1 className="text-base sm:text-lg font-semibold tracking-tight text-[var(--text-primary)]">
+                JewelBill <span className="text-[var(--accent-gold-text)]">· Showroom Access</span>
+              </h1>
+              <p className="text-xs text-[var(--text-tertiary)]">
+                Sign in with your PIN or OTP, or register a new jewellery showroom.
+              </p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight text-[var(--text-primary)]">
-              JewelBill <span className="text-[#C5A059]">· Showroom Access</span>
-            </h1>
-            <p className="text-xs text-[var(--text-tertiary)]">
-              Sign in with your PIN or OTP, or register a new jewellery showroom.
-            </p>
-          </div>
+
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="p-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-secondary)] text-[var(--accent-gold-text)] hover:bg-[var(--surface-tertiary)] transition-colors shrink-0"
+            title={theme === "dark" ? "Switch to Daylight Mode" : "Switch to Graphite Dark Mode"}
+            aria-label="Toggle theme"
+          >
+            {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
+          </button>
         </div>
 
         <AuthPanels isGateMode />
 
-        <div className="pt-3 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-tertiary)]">
+        <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-tertiary)]">
           <span>14-Day Free Trial · GST & BIS HUID Compliant</span>
           <div className="flex items-center gap-3">
-            <Link href="/terms" className="hover:text-[#DFC488] transition-colors">
+            <Link href="/terms" className="hover:text-[var(--accent-gold-text)] transition-colors">
               Terms
             </Link>
-            <Link href="/privacy" className="hover:text-[#DFC488] transition-colors">
+            <Link href="/privacy" className="hover:text-[var(--accent-gold-text)] transition-colors">
               Privacy (DPDP)
             </Link>
-            <Link href="/contact" className="hover:text-[#DFC488] transition-colors">
+            <Link href="/contact" className="hover:text-[var(--accent-gold-text)] transition-colors">
               Support
             </Link>
           </div>

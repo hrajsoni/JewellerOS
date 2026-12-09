@@ -42,17 +42,17 @@ export const GlassDialog: React.FC<GlassDialogProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/70 backdrop-blur-md transition-opacity duration-200"
+        className="fixed inset-0 bg-black/50 dark:bg-black/70 backdrop-blur-sm transition-opacity duration-200"
         onClick={onClose}
       />
 
       {/* Modal Card */}
       <div
         className={cn(
-          "relative z-10 w-full rounded-2xl glass-elevated p-6 text-[var(--text-primary)] shadow-2xl transition-all duration-200 sheen-top",
+          "relative z-10 w-full max-h-[90dvh] flex flex-col rounded-2xl glass-elevated p-4 sm:p-6 text-[var(--text-primary)] shadow-2xl transition-all duration-200",
           maxWidth === "sm" && "max-w-sm",
           maxWidth === "md" && "max-w-md",
           maxWidth === "lg" && "max-w-lg",
@@ -60,9 +60,9 @@ export const GlassDialog: React.FC<GlassDialogProps> = ({
           className
         )}
       >
-        <div className="flex items-start justify-between gap-4 mb-5 border-b border-white/[0.08] pb-4">
-          <div>
-            <h2 className="text-lg font-bold tracking-tight text-[var(--text-primary)]">
+        <div className="flex items-start justify-between gap-3 sm:gap-4 mb-4 border-b border-[var(--border-subtle)] pb-3.5 shrink-0">
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-lg font-bold tracking-tight text-[var(--text-primary)]">
               {title}
             </h2>
             {description && (
@@ -71,13 +71,14 @@ export const GlassDialog: React.FC<GlassDialogProps> = ({
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/[0.08] transition-colors"
+            className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-secondary)] transition-colors shrink-0"
+            aria-label="Close modal"
           >
             <X size={18} />
           </button>
         </div>
 
-        <div>{children}</div>
+        <div className="overflow-y-auto flex-1 pr-0.5">{children}</div>
       </div>
     </div>
   );

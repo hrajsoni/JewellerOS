@@ -1,6 +1,8 @@
 @import "tailwindcss";
 @import "../styles/glass-tokens.css";
 
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
+
 @layer base {
   * {
     box-sizing: border-box;
@@ -17,9 +19,28 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+    overflow-x: hidden;
   }
 
-  /* Custom Smooth Glass Scrollbar */
+  /* Native form controls respect active theme */
+  select,
+  input,
+  textarea {
+    color-scheme: light;
+  }
+
+  [data-theme="dark"] select,
+  [data-theme="dark"] input,
+  [data-theme="dark"] textarea {
+    color-scheme: dark;
+  }
+
+  select option {
+    background-color: var(--surface-primary);
+    color: var(--text-primary);
+  }
+
+  /* Clean Scrollbar */
   ::-webkit-scrollbar {
     width: 6px;
     height: 6px;
@@ -30,15 +51,123 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.12);
+    background: rgba(24, 22, 18, 0.16);
     border-radius: 9999px;
   }
 
-  [data-theme="light"] ::-webkit-scrollbar-thumb {
-    background: rgba(0, 0, 0, 0.15);
+  [data-theme="dark"] ::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.14);
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: rgba(198, 161, 91, 0.35);
+    background: rgba(154, 107, 22, 0.4);
+  }
+}
+
+/*
+ * Light Mode Compatibility Layer:
+ * Ensures all dark-first utility classes across ERP modules stay crisp, legible,
+ * and WCAG-compliant when Light Mode is active.
+ */
+[data-theme="light"] {
+  /* Lighten low-alpha white overlays into warm stone surfaces */
+  .bg-white\/\[0\.015\],
+  .bg-white\/\[0\.02\],
+  .bg-white\/\[0\.03\],
+  .bg-white\/\[0\.04\],
+  .bg-white\/\[0\.05\],
+  .bg-white\/5 {
+    background-color: rgba(24, 22, 18, 0.035) !important;
+  }
+
+  .bg-white\/\[0\.06\],
+  .bg-white\/\[0\.08\],
+  .bg-white\/10,
+  .hover\:bg-white\/\[0\.03\]:hover,
+  .hover\:bg-white\/\[0\.04\]:hover,
+  .hover\:bg-white\/\[0\.05\]:hover,
+  .hover\:bg-white\/\[0\.06\]:hover,
+  .hover\:bg-white\/\[0\.08\]:hover {
+    background-color: rgba(24, 22, 18, 0.065) !important;
+  }
+
+  /* Convert dark translucent panels & code boxes (excluding fixed modal backdrops) into warm parchment surfaces */
+  .bg-black\/20:not(.fixed),
+  .bg-black\/30:not(.fixed),
+  .bg-black\/40:not(.fixed),
+  .bg-black\/50:not(.fixed),
+  .bg-black\/60:not(.fixed),
+  .bg-\[\#08090C\]:not(.fixed),
+  .bg-\[\#0D0E12\],
+  .bg-\[\#12141A\],
+  .bg-\[\#1A1813\]\/70 {
+    background-color: #EDEAE2 !important;
+  }
+
+  /* Crisp hairline borders in light mode */
+  .border-white\/\[0\.04\],
+  .border-white\/\[0\.05\],
+  .border-white\/\[0\.06\],
+  .border-white\/\[0\.08\],
+  .border-white\/\[0\.1\],
+  .border-white\/\[0\.12\],
+  .border-white\/\[0\.15\],
+  .border-white\/5,
+  .border-white\/10,
+  .border-white\/20,
+  .divide-white\/\[0\.04\] > :not(:last-child),
+  .divide-white\/\[0\.06\] > :not(:last-child) {
+    border-color: #E2DDD2 !important;
+  }
+
+  /* High-contrast antique gold text on white/ivory surfaces */
+  .text-\[\#DFC488\]:not(.bg-\[\#1C1B18\]):not(.bg-\[\#1C1B18\] *),
+  .text-\[\#DFC38A\]:not(.bg-\[\#1C1B18\]):not(.bg-\[\#1C1B18\] *),
+  .text-\[\#C5A059\] {
+    color: #83560A !important;
+  }
+
+  /* High-contrast muted ink */
+  .text-zinc-200,
+  .text-zinc-300,
+  .text-zinc-400,
+  .text-neutral-200,
+  .text-neutral-300,
+  .text-neutral-400,
+  .text-slate-200,
+  .text-slate-300,
+  .text-slate-400 {
+    color: #524E47 !important;
+  }
+
+  /* Ensure light-tinted text-white inside non-button containers flips to dark ink */
+  .text-white:not(.bg-\[\#C5A059\]):not(.bg-emerald-600):not(.bg-emerald-500):not(.bg-indigo-600):not(.bg-amber-600):not(.bg-red-600):not(.bg-rose-600):not(.bg-blue-600):not(.bg-black):not(.bg-slate-900):not([class*="bg-emerald-500"]):not([class*="bg-red-600"]):not(.bg-emerald-600 *):not(.bg-indigo-600 *):not(.bg-amber-600 *):not(.bg-red-600 *):not(.bg-rose-600 *):not(.bg-blue-600 *):not(.bg-black *):not([class*="bg-emerald-500"] *),
+  .hover\:text-white:hover:not(.bg-\[\#C5A059\]):not(.bg-emerald-600):not(.bg-indigo-600):not(.bg-red-600) {
+    color: #181612 !important;
+  }
+
+  /* Readable semantic colors on light surfaces */
+  .text-emerald-300,
+  .text-emerald-400 {
+    color: #157347 !important;
+  }
+
+  .text-amber-300,
+  .text-amber-400 {
+    color: #9A5B06 !important;
+  }
+
+  .text-rose-300,
+  .text-rose-400,
+  .text-red-300,
+  .text-red-400 {
+    color: #B91C1C !important;
+  }
+
+  .text-sky-300,
+  .text-sky-400,
+  .text-indigo-300,
+  .text-indigo-400 {
+    color: #1D4ED8 !important;
   }
 }

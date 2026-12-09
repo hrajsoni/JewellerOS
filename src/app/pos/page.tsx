@@ -46,21 +46,21 @@ function PosContent() {
   return (
     <div className="space-y-6">
       {/* Header and Sub-Tab Switcher */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-2 border-b border-white/[0.06]">
-        <div>
-          <h1 className="text-xl font-bold text-[var(--text-primary)]">Point of Sale (POS) & Counter Billing</h1>
-          <p className="text-xs text-[var(--text-tertiary)] mt-1">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4 pb-3 border-b border-[var(--border-subtle)]">
+        <div className="min-w-0">
+          <h1 className="text-lg sm:text-xl font-bold text-[var(--text-primary)]">Point of Sale (POS) & Counter Billing</h1>
+          <p className="text-xs text-[var(--text-tertiary)] mt-0.5">
             Real-time Sarafa calculations, multi-tender split payments, old gold exchange tender, and statutory GST Rule 46 compliance.
           </p>
         </div>
 
-        <div className="flex items-center gap-1.5 p-1 rounded-xl bg-white/[0.03] border border-white/[0.06]">
+        <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[var(--surface-secondary)] border border-[var(--border-subtle)] shrink-0 self-start sm:self-auto">
           <button
             onClick={() => setActiveView("calculator")}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+            className={`flex items-center gap-2 px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
               activeView === "calculator"
-                ? "bg-[#C5A059] text-black shadow-lg shadow-[#C5A059]/20"
-                : "text-[var(--text-secondary)] hover:text-white"
+                ? "bg-[var(--accent-gold)] text-[var(--text-inverse)] shadow-sm"
+                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Calculator size={14} />
@@ -68,16 +68,16 @@ function PosContent() {
           </button>
           <button
             onClick={() => setActiveView("billing")}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all relative ${
+            className={`flex items-center gap-2 px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all relative ${
               activeView === "billing"
-                ? "bg-[#C5A059] text-black shadow-lg shadow-[#C5A059]/20"
-                : "text-[var(--text-secondary)] hover:text-white"
+                ? "bg-[var(--accent-gold)] text-[var(--text-inverse)] shadow-sm"
+                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Receipt size={14} />
             <span>Tax Invoice Cart</span>
             {draftItems.length > 0 && (
-              <span className="w-5 h-5 rounded-full bg-emerald-500 text-black text-[10px] font-bold flex items-center justify-center ml-1">
+              <span className="w-5 h-5 rounded-full bg-[var(--accent-emerald)] text-white text-[10px] font-bold flex items-center justify-center ml-1">
                 {draftItems.length}
               </span>
             )}

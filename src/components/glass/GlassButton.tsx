@@ -35,16 +35,16 @@ export const GlassButton = React.forwardRef<HTMLButtonElement, GlassButtonProps>
 
           // Luxury Understated Variants
           variant === "primary" &&
-            "bg-[#C5A059] text-[#08090C] font-semibold hover:bg-[#D4AF67] active:bg-[#B5914B] shadow-sm shadow-black/40",
+            "bg-[var(--accent-gold)] text-[var(--text-inverse)] font-semibold hover:brightness-110 active:brightness-95 shadow-sm",
 
           variant === "secondary" &&
-            "bg-white/[0.04] text-[var(--text-primary)] border border-white/[0.08] hover:bg-white/[0.08] hover:border-white/15 active:bg-white/[0.03]",
+            "bg-[var(--surface-secondary)] text-[var(--text-primary)] border border-[var(--border-subtle)] hover:bg-[var(--surface-tertiary)] hover:border-[var(--border-strong)]",
 
           variant === "gold-outline" &&
-            "border border-[#C5A059]/35 text-[#DFC488] bg-[#C5A059]/[0.04] hover:bg-[#C5A059]/[0.1] active:bg-[#C5A059]/[0.06]",
+            "border border-[var(--accent-gold-border)] text-[var(--accent-gold-text)] bg-[var(--accent-gold-soft)] hover:brightness-95",
 
           variant === "ghost" &&
-            "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/[0.04]",
+            "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-secondary)]",
 
           className
         )}

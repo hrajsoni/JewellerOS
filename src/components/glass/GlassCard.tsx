@@ -12,10 +12,10 @@ export const GlassCard = React.forwardRef<HTMLDivElement, GlassCardProps>(
       <div
         ref={ref}
         className={cn(
-          "relative rounded-xl p-5 transition-all duration-200 sheen-top",
+          "relative rounded-xl p-4 sm:p-5 transition-all duration-200",
           "glass-panel text-[var(--text-primary)]",
-          hoverEffect && "hover:border-[rgba(198,161,91,0.35)] hover:shadow-lg hover:shadow-black/40",
-          active && "border-[#C6A15B]/50 bg-[#C6A15B]/10 shadow-[0_0_20px_rgba(198,161,91,0.12)]",
+          hoverEffect && "hover:border-[var(--accent-gold-border)] hover:shadow-md",
+          active && "border-[var(--accent-gold)] bg-[var(--accent-gold-soft)]",
           className
         )}
         {...props}

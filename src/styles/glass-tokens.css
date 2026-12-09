@@ -1,132 +1,145 @@
 /**
- * JewelleryOS Luxury Obsidian Glass Tokens
- * Understated, timeless, minimalist luxury for Indian fine jewellery retail
+ * JewelBill Design System Tokens
+ * Natural Heritage Luxury Palette — Crisp Daylight Showroom (Light) & Warm Graphite (Dark)
  */
 
-:root {
-  /* Deep Matte Obsidian Canvas */
-  --canvas-bg: #08090C;
-  --surface-primary: #0F1118;
-  --surface-secondary: #141720;
-  --surface-tertiary: #1B1E2B;
+:root,
+[data-theme="light"] {
+  /* Daylight Showroom (Warm Linen & Crisp White) */
+  --canvas-bg: #F5F3EE;
+  --surface-primary: #FFFFFF;
+  --surface-secondary: #EDEAE2;
+  --surface-tertiary: #E3DFD4;
 
-  /* Editorial Typography */
-  --text-primary: #F3EFE6;       /* Warm silk ivory */
-  --text-secondary: #8E929E;     /* Cashmere silver */
-  --text-tertiary: #585C69;      /* Deep muted slate */
-  --text-inverse: #08090C;
+  /* Editorial Typography (High-Contrast WCAG AA+) */
+  --text-primary: #181612;
+  --text-secondary: #524E47;
+  --text-tertiary: #736D64;
+  --text-inverse: #FFFFFF;
+
+  /* Borders */
+  --border-subtle: #E4DFD4;
+  --border-strong: #CEC7B8;
+
+  /* Antique Burnished Gold */
+  --accent-gold: #9A6B16;
+  --accent-gold-light: #B38126;
+  --accent-gold-text: #7E540B;
+  --accent-gold-dark: #6D4808;
+  --accent-gold-soft: rgba(154, 107, 22, 0.09);
+  --accent-gold-border: rgba(154, 107, 22, 0.28);
+
+  /* Natural Jewel Semantic Tones */
+  --accent-emerald: #157347;
+  --accent-emerald-soft: rgba(21, 115, 71, 0.09);
+  --accent-emerald-border: rgba(21, 115, 71, 0.24);
+
+  --accent-coral: #B91C1C;
+  --accent-coral-soft: rgba(185, 28, 28, 0.08);
+  --accent-coral-border: rgba(185, 28, 28, 0.22);
+
+  /* Grounded Card & Surface Tokens */
+  --glass-subtle-bg: #F9F8F5;
+  --glass-subtle-border: #E4DFD4;
+
+  --glass-panel-bg: #FFFFFF;
+  --glass-panel-border: #E4DFD4;
+  --glass-panel-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  --glass-panel-shadow: 0 1px 3px rgba(24, 22, 18, 0.04), 0 8px 24px -12px rgba(24, 22, 18, 0.07);
+
+  --glass-elevated-bg: #FFFFFF;
+  --glass-elevated-border: #D8D2C5;
+  --glass-elevated-highlight: inset 0 1px 0 rgba(255, 255, 255, 1);
+  --glass-elevated-shadow: 0 16px 40px -12px rgba(24, 22, 18, 0.14), 0 4px 12px -4px rgba(24, 22, 18, 0.06);
+
+  --glass-active-bg: rgba(154, 107, 22, 0.09);
+  --glass-active-border: rgba(154, 107, 22, 0.30);
+
+  --glass-input-bg: #FFFFFF;
+  --glass-input-border: #D5CFC2;
+  --glass-input-focus-border: #9A6B16;
+  --glass-input-focus-ring: rgba(154, 107, 22, 0.14);
+
+  --glass-blur-sm: 4px;
+  --glass-blur-md: 8px;
+  --glass-blur-lg: 14px;
+}
+
+[data-theme="dark"] {
+  /* Warm Graphite Canvas (Natural Charcoal, No Pitch-Black Neon) */
+  --canvas-bg: #111317;
+  --surface-primary: #181B21;
+  --surface-secondary: #20242C;
+  --surface-tertiary: #292E38;
+
+  /* Warm Ivory Typography */
+  --text-primary: #F3EFE6;
+  --text-secondary: #A6AAB5;
+  --text-tertiary: #7D8391;
+  --text-inverse: #111317;
+
+  /* Borders */
+  --border-subtle: #2A2E38;
+  --border-strong: #3C4250;
 
   /* Burnished Fine Gold */
-  --accent-gold: #C5A059;
+  --accent-gold: #C69B46;
   --accent-gold-light: #DFC488;
-  --accent-gold-dark: #8F7035;
-  --accent-gold-soft: rgba(197, 160, 89, 0.08);
-  --accent-gold-border: rgba(197, 160, 89, 0.22);
+  --accent-gold-text: #E2C37B;
+  --accent-gold-dark: #9B762D;
+  --accent-gold-soft: rgba(198, 155, 70, 0.11);
+  --accent-gold-border: rgba(198, 155, 70, 0.28);
 
   /* Restrained Emerald & Coral */
-  --accent-emerald: #3DA97B;
-  --accent-emerald-soft: rgba(61, 169, 123, 0.08);
-  --accent-emerald-border: rgba(61, 169, 123, 0.18);
+  --accent-emerald: #39A87A;
+  --accent-emerald-soft: rgba(57, 168, 122, 0.10);
+  --accent-emerald-border: rgba(57, 168, 122, 0.24);
 
-  --accent-coral: #E06C6C;
-  --accent-coral-soft: rgba(224, 108, 108, 0.08);
-  --accent-coral-border: rgba(224, 108, 108, 0.18);
+  --accent-coral: #E46C6C;
+  --accent-coral-soft: rgba(228, 108, 108, 0.10);
+  --accent-coral-border: rgba(228, 108, 108, 0.24);
 
-  /* Quiet Glass Surfaces */
-  --glass-subtle-bg: rgba(255, 255, 255, 0.015);
-  --glass-subtle-border: rgba(255, 255, 255, 0.04);
+  /* Grounded Slate Surfaces */
+  --glass-subtle-bg: rgba(255, 255, 255, 0.025);
+  --glass-subtle-border: #2A2E38;
 
-  --glass-panel-bg: rgba(15, 17, 24, 0.72);
-  --glass-panel-border: rgba(255, 255, 255, 0.06);
-  --glass-panel-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.07);
-  --glass-panel-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.6);
+  --glass-panel-bg: #181B21;
+  --glass-panel-border: #2A2E38;
+  --glass-panel-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --glass-panel-shadow: 0 10px 28px -10px rgba(0, 0, 0, 0.45);
 
-  --glass-elevated-bg: rgba(19, 22, 31, 0.88);
-  --glass-elevated-border: rgba(255, 255, 255, 0.09);
-  --glass-elevated-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.1);
-  --glass-elevated-shadow: 0 24px 60px -15px rgba(0, 0, 0, 0.8);
+  --glass-elevated-bg: #1D2028;
+  --glass-elevated-border: #363B48;
+  --glass-elevated-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --glass-elevated-shadow: 0 22px 50px -14px rgba(0, 0, 0, 0.65);
 
-  --glass-active-bg: rgba(197, 160, 89, 0.08);
-  --glass-active-border: rgba(197, 160, 89, 0.25);
+  --glass-active-bg: rgba(198, 155, 70, 0.12);
+  --glass-active-border: rgba(198, 155, 70, 0.30);
 
-  --glass-input-bg: rgba(9, 10, 14, 0.6);
-  --glass-input-border: rgba(255, 255, 255, 0.08);
-  --glass-input-focus-border: rgba(197, 160, 89, 0.6);
-  --glass-input-focus-ring: rgba(197, 160, 89, 0.12);
+  --glass-input-bg: #13161B;
+  --glass-input-border: #303542;
+  --glass-input-focus-border: rgba(198, 155, 70, 0.65);
+  --glass-input-focus-ring: rgba(198, 155, 70, 0.14);
 
-  --glass-blur-sm: 8px;
-  --glass-blur-md: 16px;
-  --glass-blur-lg: 28px;
+  --glass-blur-sm: 6px;
+  --glass-blur-md: 12px;
+  --glass-blur-lg: 20px;
 }
 
-[data-theme="light"] {
-  /* Warm Frosted Alabaster Theme */
-  --canvas-bg: #F7F5F0;
-  --surface-primary: #FFFFFF;
-  --surface-secondary: #EFECE4;
-  --surface-tertiary: #E2DDD2;
-
-  --text-primary: #181715;
-  --text-secondary: #6B685F;
-  --text-tertiary: #9E998D;
-  --text-inverse: #F7F5F0;
-
-  --accent-gold: #9B762B;
-  --accent-gold-light: #B89246;
-  --accent-gold-dark: #78581B;
-  --accent-gold-soft: rgba(155, 118, 43, 0.07);
-  --accent-gold-border: rgba(155, 118, 43, 0.2);
-
-  --accent-emerald: #1B7853;
-  --accent-emerald-soft: rgba(27, 120, 83, 0.07);
-  --accent-emerald-border: rgba(27, 120, 83, 0.18);
-
-  --accent-coral: #C74242;
-  --accent-coral-soft: rgba(199, 66, 66, 0.07);
-  --accent-coral-border: rgba(199, 66, 66, 0.18);
-
-  --glass-subtle-bg: rgba(255, 255, 255, 0.6);
-  --glass-subtle-border: rgba(0, 0, 0, 0.04);
-
-  --glass-panel-bg: rgba(255, 255, 255, 0.82);
-  --glass-panel-border: rgba(0, 0, 0, 0.06);
-  --glass-panel-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --glass-panel-shadow: 0 12px 30px -8px rgba(35, 30, 20, 0.05);
-
-  --glass-elevated-bg: rgba(255, 255, 255, 0.95);
-  --glass-elevated-border: rgba(0, 0, 0, 0.08);
-  --glass-elevated-highlight: inset 0 1px 0 rgba(255, 255, 255, 1);
-  --glass-elevated-shadow: 0 20px 45px -10px rgba(35, 30, 20, 0.08);
-
-  --glass-active-bg: rgba(155, 118, 43, 0.08);
-  --glass-active-border: rgba(155, 118, 43, 0.25);
-
-  --glass-input-bg: rgba(255, 255, 255, 0.9);
-  --glass-input-border: rgba(0, 0, 0, 0.08);
-  --glass-input-focus-border: #9B762B;
-  --glass-input-focus-ring: rgba(155, 118, 43, 0.12);
-}
-
-/* Glass Utility Classes */
+/* Clean Surface Utility Classes */
 .glass-panel {
   background: var(--glass-panel-bg);
-  backdrop-filter: blur(var(--glass-blur-md));
-  -webkit-backdrop-filter: blur(var(--glass-blur-md));
   border: 1px solid var(--glass-panel-border);
   box-shadow: var(--glass-panel-highlight), var(--glass-panel-shadow);
 }
 
 .glass-subtle {
   background: var(--glass-subtle-bg);
-  backdrop-filter: blur(var(--glass-blur-sm));
-  -webkit-backdrop-filter: blur(var(--glass-blur-sm));
   border: 1px solid var(--glass-subtle-border);
 }
 
 .glass-elevated {
   background: var(--glass-elevated-bg);
-  backdrop-filter: blur(var(--glass-blur-lg));
-  -webkit-backdrop-filter: blur(var(--glass-blur-lg));
   border: 1px solid var(--glass-elevated-border);
   box-shadow: var(--glass-elevated-highlight), var(--glass-elevated-shadow);
 }
@@ -136,13 +149,13 @@
   background: var(--glass-input-bg);
   border: 1px solid var(--glass-input-border);
   color: var(--text-primary);
-  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
 }
 
 .glass-input:focus {
   outline: none;
   border-color: var(--glass-input-focus-border);
-  box-shadow: 0 0 0 2px var(--glass-input-focus-ring);
+  box-shadow: 0 0 0 3px var(--glass-input-focus-ring);
 }
 
 /* Tabular figures for financial numbers */
@@ -153,9 +166,9 @@
 
 /* Quiet hairline dividers */
 .hairline-b {
-  border-bottom: 1px solid var(--glass-subtle-border);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .hairline-t {
-  border-top: 1px solid var(--glass-subtle-border);
+  border-top: 1px solid var(--border-subtle);
 }

@@ -1,5 +1,5 @@
 import React from "react";
-import { ArrowUpRight, Store, ChevronDown, TrendingUp, Search } from "lucide-react";
+import { ArrowUpRight, Store, ChevronDown, TrendingUp, Search, Menu, Sun, Moon } from "lucide-react";
 import { GlassButton } from "../glass/GlassButton";
 import { FastRoleSwitcher } from "../auth/FastRoleSwitcher";
 
@@ -14,6 +14,9 @@ export interface TopRateBarProps {
   activeTenantName?: string;
   activeTenantCity?: string;
   onOpenShowroomSwitcher?: () => void;
+  onOpenMobileMenu?: () => void;
+  theme?: "dark" | "light";
+  onToggleTheme?: () => void;
 }
 
 export const TopRateBar: React.FC<TopRateBarProps> = ({
@@ -27,116 +30,183 @@ export const TopRateBar: React.FC<TopRateBarProps> = ({
   activeTenantName,
   activeTenantCity,
   onOpenShowroomSwitcher,
+  onOpenMobileMenu,
+  theme = "light",
+  onToggleTheme,
 }) => {
   const gold22kRate = Math.round((gold24kRate / 24) * 22);
 
+  const openSearch = () => {
+    if (onOpenCommandPalette) {
+      onOpenCommandPalette();
+    } else {
+      window.dispatchEvent(new CustomEvent("open-command-palette"));
+    }
+  };
+
   return (
-    <header className="sticky top-0 z-20 w-full border-b border-white/[0.05] bg-[var(--surface-primary)]/90 backdrop-blur-md px-4 lg:px-8 py-2.5">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 max-w-7xl mx-auto">
-        {/* Left: Showroom Identity Switcher */}
-        <div className="flex items-center gap-3">
+    <header className="sticky top-0 z-20 w-full border-b border-[var(--border-subtle)] bg-[var(--surface-primary)]/95 backdrop-blur-md">
+      {/* Row 1: Primary Navigation, Showroom & Actions */}
+      <div className="px-3 sm:px-4 lg:px-8 py-2.5 flex items-center justify-between gap-2 max-w-7xl mx-auto">
+        {/* Left: Mobile Menu Trigger + Showroom Identity Switcher */}
+        <div className="flex items-center gap-2 min-w-0">
+          {onOpenMobileMenu && (
+            <button
+              onClick={onOpenMobileMenu}
+              className="lg:hidden p-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-secondary)] text-[var(--text-primary)] hover:bg-[var(--surface-tertiary)] transition-colors shrink-0"
+              aria-label="Open menu"
+            >
+              <Menu size={17} />
+            </button>
+          )}
+
           <button
             onClick={onOpenShowroomSwitcher}
-            className="flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#C5A059]/10 hover:bg-[#C5A059]/20 border border-[#C5A059]/25 transition-all text-xs group text-left"
+            className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--accent-gold-soft)] hover:brightness-95 border border-[var(--accent-gold-border)] transition-all text-xs group text-left min-w-0 max-w-[180px] sm:max-w-[240px]"
             title="Switch Showroom or Register New Store"
           >
-            <div className="p-1 rounded bg-[#C5A059]/20 text-[#DFC488]">
+            <div className="p-1 rounded bg-[var(--accent-gold)]/15 text-[var(--accent-gold-text)] shrink-0">
               <Store size={13} />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="font-semibold text-[var(--text-primary)] leading-tight text-[11px] flex items-center gap-1">
-                {activeTenantName || "Sandhya Jewellers"}
-                <ChevronDown size={11} className="text-[#DFC488] group-hover:translate-y-0.5 transition-transform" />
+                <span className="truncate">{activeTenantName || "JewelBill Showroom"}</span>
+                <ChevronDown size={11} className="text-[var(--accent-gold-text)] shrink-0" />
               </div>
-              <div className="text-[9px] text-[var(--text-tertiary)] font-mono">
-                {activeTenantCity || "Jaipur"} · Private Vault
+              <div className="text-[9px] text-[var(--text-tertiary)] font-mono truncate">
+                {activeTenantCity || "Showroom"} · Vault
               </div>
             </div>
           </button>
         </div>
-        {/* Metal Rates Strip - Clean Editorial Ticker */}
-        <div className="flex flex-wrap items-center gap-3 sm:gap-6 text-xs">
-          <div className="flex items-center gap-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#C5A059]" />
-            <button
-              onClick={onOpenRatesModal || onOpenGoldCalc}
-              className="hover:text-[var(--text-primary)] transition-colors text-left group"
-              title="Click to View or Update Market Rates"
-            >
-              <span className="text-[var(--text-tertiary)]">24K Gold: </span>
-              <span className="font-mono font-semibold text-[var(--text-primary)] group-hover:text-[#DFC488]">
-                ₹{gold24kRate.toLocaleString("en-IN")}
-              </span>
-              <span className="text-[10px] text-[var(--text-tertiary)]"> / 10g</span>
-            </button>
-          </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              onClick={onOpenRatesModal || onOpenGoldCalc}
-              className="hover:text-[var(--text-primary)] transition-colors text-left group"
-              title="Click to View or Update Market Rates"
-            >
-              <span className="text-[var(--text-tertiary)]">22K (916): </span>
-              <span className="font-mono font-medium text-[var(--text-primary)] group-hover:text-[#DFC488]">
-                ₹{gold22kRate.toLocaleString("en-IN")}
-              </span>
-              <span className="text-[10px] text-[var(--text-tertiary)]"> / 10g</span>
-            </button>
-          </div>
+        {/* Center (Desktop XL+): Compact Metal Rates Ticker */}
+        <div className="hidden xl:flex items-center gap-5 text-xs">
+          <button
+            onClick={onOpenRatesModal || onOpenGoldCalc}
+            className="flex items-center gap-1.5 hover:opacity-80 transition-opacity"
+            title="Click to View or Update Market Rates"
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-gold)]" />
+            <span className="text-[var(--text-tertiary)]">24K:</span>
+            <span className="font-mono font-semibold text-[var(--text-primary)] num-tabular">
+              ₹{gold24kRate.toLocaleString("en-IN")}
+            </span>
+          </button>
 
-          <div className="flex items-center gap-2">
-            <button
-              onClick={onOpenRatesModal || onOpenSilverCalc}
-              className="hover:text-[var(--text-primary)] transition-colors text-left group"
-              title="Click to View or Update Market Rates"
-            >
-              <span className="text-[var(--text-tertiary)]">Silver: </span>
-              <span className="font-mono font-medium text-[var(--text-primary)] group-hover:text-[#DFC488]">
-                ₹{silverRate.toLocaleString("en-IN")}
-              </span>
-              <span className="text-[10px] text-[var(--text-tertiary)]"> / kg</span>
-            </button>
-          </div>
+          <button
+            onClick={onOpenRatesModal || onOpenGoldCalc}
+            className="flex items-center gap-1.5 hover:opacity-80 transition-opacity"
+            title="Click to View or Update Market Rates"
+          >
+            <span className="text-[var(--text-tertiary)]">22K:</span>
+            <span className="font-mono font-semibold text-[var(--text-primary)] num-tabular">
+              ₹{gold22kRate.toLocaleString("en-IN")}
+            </span>
+          </button>
+
+          <button
+            onClick={onOpenRatesModal || onOpenSilverCalc}
+            className="flex items-center gap-1.5 hover:opacity-80 transition-opacity"
+            title="Click to View or Update Market Rates"
+          >
+            <span className="text-[var(--text-tertiary)]">Silver:</span>
+            <span className="font-mono font-semibold text-[var(--text-primary)] num-tabular">
+              ₹{silverRate.toLocaleString("en-IN")}
+            </span>
+          </button>
 
           <button
             onClick={onOpenRatesModal}
-            className="hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#C5A059]/10 hover:bg-[#C5A059]/20 border border-[#C5A059]/20 text-[#DFC488] text-[11px] font-medium transition-all"
-            title="Open Sarafa Market Rate Board & Audit Ledger"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[var(--accent-gold-soft)] border border-[var(--accent-gold-border)] text-[var(--accent-gold-text)] text-[11px] font-medium hover:brightness-95 transition-all"
           >
             <TrendingUp size={12} />
-            <span>Daily Board</span>
+            <span>Rates</span>
           </button>
         </div>
 
-        {/* Right Actions: RBAC Fast Role Switcher & New Invoice */}
-        <div className="flex items-center gap-2.5 ml-auto sm:ml-0">
+        {/* Right Actions: Search, Theme Quick Toggle (Mobile/Tablet), Role Switcher & New Invoice */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
-            onClick={() => {
-              if (onOpenCommandPalette) {
-                onOpenCommandPalette();
-              } else {
-                window.dispatchEvent(new CustomEvent("open-command-palette"));
-              }
-            }}
-            className="hidden sm:inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs text-zinc-300 transition-colors"
-            title="Open Command Palette (Ctrl+K / Cmd+K)"
+            onClick={openSearch}
+            className="inline-flex items-center gap-2 p-2 sm:px-2.5 sm:py-1.5 rounded-lg bg-[var(--surface-secondary)] hover:bg-[var(--surface-tertiary)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)] transition-colors"
+            title="Search (Ctrl+K)"
+            aria-label="Search"
           >
-            <Search size={13} className="text-[#DFC488]" />
-            <span className="text-[11px] text-zinc-400">Search...</span>
-            <kbd className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-white/[0.06] text-zinc-400 border border-white/[0.06]">
+            <Search size={14} className="text-[var(--accent-gold-text)]" />
+            <span className="hidden md:inline text-[11px]">Search...</span>
+            <kbd className="hidden lg:inline text-[10px] font-mono px-1.5 rounded bg-[var(--surface-primary)] text-[var(--text-tertiary)] border border-[var(--border-subtle)]">
               Ctrl K
             </kbd>
           </button>
-          <FastRoleSwitcher />
+
+          {onToggleTheme && (
+            <button
+              onClick={onToggleTheme}
+              className="lg:hidden p-2 rounded-lg bg-[var(--surface-secondary)] hover:bg-[var(--surface-tertiary)] border border-[var(--border-subtle)] text-[var(--accent-gold-text)] transition-colors"
+              aria-label="Toggle Light/Dark Mode"
+              title="Toggle Light/Dark Mode"
+            >
+              {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
+            </button>
+          )}
+
+          <div className="hidden sm:block">
+            <FastRoleSwitcher />
+          </div>
+
           <GlassButton
             variant="primary"
             size="sm"
             onClick={onOpenQuickInvoice}
             icon={<ArrowUpRight size={14} />}
           >
-            New Invoice
+            <span className="hidden sm:inline">New Invoice</span>
+            <span className="sm:hidden">Bill</span>
           </GlassButton>
+        </div>
+      </div>
+
+      {/* Row 2 (Phone, Tablet & Compact Laptop < xl): Horizontally scrollable Gold/Silver Rate Ticker */}
+      <div className="xl:hidden border-t border-[var(--border-subtle)] bg-[var(--surface-secondary)]/60 px-3 sm:px-4 lg:px-8 py-1.5 overflow-x-auto">
+        <div className="flex items-center justify-between gap-4 text-[11px] whitespace-nowrap max-w-7xl mx-auto">
+          <div className="flex items-center gap-4">
+            <button
+              onClick={onOpenRatesModal || onOpenGoldCalc}
+              className="flex items-center gap-1.5"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-gold)]" />
+              <span className="text-[var(--text-tertiary)]">24K:</span>
+              <span className="font-mono font-semibold text-[var(--text-primary)] num-tabular">
+                ₹{gold24kRate.toLocaleString("en-IN")}/10g
+              </span>
+            </button>
+            <button
+              onClick={onOpenRatesModal || onOpenGoldCalc}
+              className="flex items-center gap-1.5"
+            >
+              <span className="text-[var(--text-tertiary)]">22K:</span>
+              <span className="font-mono font-semibold text-[var(--text-primary)] num-tabular">
+                ₹{gold22kRate.toLocaleString("en-IN")}/10g
+              </span>
+            </button>
+            <button
+              onClick={onOpenRatesModal || onOpenSilverCalc}
+              className="flex items-center gap-1.5"
+            >
+              <span className="text-[var(--text-tertiary)]">Silver:</span>
+              <span className="font-mono font-semibold text-[var(--text-primary)] num-tabular">
+                ₹{silverRate.toLocaleString("en-IN")}/kg
+              </span>
+            </button>
+          </div>
+          <button
+            onClick={onOpenRatesModal}
+            className="inline-flex items-center gap-1 text-[var(--accent-gold-text)] font-medium shrink-0"
+          >
+            <TrendingUp size={11} />
+            <span>Update Rates</span>
+          </button>
         </div>
       </div>
     </header>

@@ -671,7 +671,7 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
                 required
               >
                 {suppliers.map((s) => (
-                  <option key={s.id} value={s.id} className="bg-[#121418]">
+                  <option key={s.id} value={s.id} className="bg-[var(--surface-primary)] text-[var(--text-primary)]">
                     {s.name} ({s.city})
                   </option>
                 ))}

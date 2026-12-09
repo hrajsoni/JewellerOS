@@ -27,25 +27,25 @@ export const GlassStatCard: React.FC<GlassStatCardProps> = ({
   return (
     <GlassCard
       className={cn(
-        "flex flex-col justify-between p-5 min-w-[200px]",
-        variant === "gold" && "border-[#C6A15B]/30 bg-gradient-to-b from-[#1C1811]/60 to-[#12141A]/70",
-        variant === "emerald" && "border-[var(--accent-emerald-border)] bg-gradient-to-b from-[#101D17]/60 to-[#12141A]/70",
+        "flex flex-col justify-between p-4 sm:p-5 min-w-0 w-full",
+        variant === "gold" && "border-[var(--accent-gold-border)] bg-[var(--accent-gold-soft)]",
+        variant === "emerald" && "border-[var(--accent-emerald-border)] bg-[var(--accent-emerald-soft)]",
         className
       )}
     >
-      <div className="flex items-center justify-between gap-3 mb-3">
-        <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+      <div className="flex items-center justify-between gap-2 sm:gap-3 mb-2.5 sm:mb-3">
+        <span className="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)] truncate">
           {label}
         </span>
         {icon && (
-          <div className="p-2 rounded-lg bg-white/[0.05] text-[var(--text-secondary)] border border-white/[0.08]">
+          <div className="p-1.5 sm:p-2 rounded-lg bg-[var(--surface-secondary)] text-[var(--text-secondary)] border border-[var(--border-subtle)] shrink-0">
             {icon}
           </div>
         )}
       </div>
 
       <div>
-        <div className="text-2xl lg:text-3xl font-bold tracking-tight text-[var(--text-primary)] num-tabular">
+        <div className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-[var(--text-primary)] num-tabular break-words">
           {value}
         </div>
         {(subtitle || change) && (

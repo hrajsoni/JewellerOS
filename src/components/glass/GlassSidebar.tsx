@@ -77,92 +77,92 @@ export const GlassSidebar: React.FC<GlassSidebarProps> = ({
   const roleBadgeColor = getRoleBadgeColor(role);
 
   return (
-    <aside className="w-60 shrink-0 flex flex-col justify-between h-screen sticky top-0 border-r border-white/[0.05] bg-[var(--surface-primary)] p-4 select-none z-30">
+    <aside className="w-60 shrink-0 flex flex-col h-full lg:h-screen lg:sticky lg:top-0 border-r border-[var(--border-subtle)] bg-[var(--surface-primary)] p-4 select-none z-30">
       {/* Brand Header */}
-      <div>
-        <div
-          onClick={onOpenShowroomSwitcher}
-          className="px-2 py-3 mb-6 border-b border-white/[0.05] rounded-xl hover:bg-white/[0.02] cursor-pointer transition-colors group"
-          title="Click to Switch Showroom"
-        >
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-[#C5A059]" />
-              <span className="font-semibold tracking-wider text-xs uppercase text-[var(--text-primary)]">
-                Jewellery<span className="text-[#C5A059]">OS</span>
-              </span>
-            </div>
-            <Store size={13} className="text-[var(--text-tertiary)] group-hover:text-[#DFC488] transition-colors" />
+      <div
+        onClick={onOpenShowroomSwitcher}
+        className="px-2.5 py-2.5 mb-3 border-b border-[var(--border-subtle)] rounded-xl hover:bg-[var(--surface-secondary)] cursor-pointer transition-colors group shrink-0"
+        title="Click to Switch Showroom"
+      >
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-[var(--accent-gold)]" />
+            <span className="font-semibold tracking-wider text-xs uppercase text-[var(--text-primary)]">
+              Jewel<span className="text-[var(--accent-gold-text)]">Bill</span>
+            </span>
           </div>
-          <div className="text-[11px] text-[#DFC488] mt-1.5 truncate pl-4 font-semibold flex items-center justify-between">
-            <span className="truncate">{shopName}</span>
-            <span className="text-[9px] text-[var(--text-tertiary)] group-hover:text-[#DFC488] font-normal shrink-0">Switch</span>
-          </div>
+          <Store size={13} className="text-[var(--text-tertiary)] group-hover:text-[var(--accent-gold-text)] transition-colors" />
         </div>
-
-        {/* Navigation Items */}
-        <nav className="flex flex-col gap-1">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeTab === item.href;
-            const isRestricted = item.requiredPermission
-              ? !hasPermission(item.requiredPermission)
-              : false;
-
-            return (
-              <button
-                key={item.href}
-                onClick={() => {
-                  if (isRestricted) {
-                    openLoginModal();
-                    return;
-                  }
-                  onSelectTab?.(item.href);
-                }}
-                className={cn(
-                  "w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-colors duration-100 text-left relative group",
-                  isActive
-                    ? "bg-[#C5A059]/10 text-[#DFC488] font-semibold border-l-2 border-[#C5A059]"
-                    : isRestricted
-                    ? "text-[var(--text-tertiary)] opacity-60 hover:opacity-100 hover:bg-white/[0.02]"
-                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/[0.03]"
-                )}
-                title={
-                  isRestricted
-                    ? `Restricted to authorized roles. Click to switch staff profile.`
-                    : item.name
-                }
-              >
-                <Icon
-                  size={15}
-                  className={cn(
-                    "shrink-0",
-                    isActive ? "text-[#DFC488]" : "text-[var(--text-tertiary)]"
-                  )}
-                />
-                <span className="truncate">{item.name}</span>
-                {isRestricted && (
-                  <Lock
-                    size={11}
-                    className="text-amber-400/80 shrink-0 ml-auto group-hover:scale-110 transition-transform"
-                  />
-                )}
-              </button>
-            );
-          })}
-        </nav>
+        <div className="text-[11px] text-[var(--accent-gold-text)] mt-1.5 truncate pl-4 font-semibold flex items-center justify-between">
+          <span className="truncate">{shopName}</span>
+          <span className="text-[9px] text-[var(--text-tertiary)] group-hover:text-[var(--accent-gold-text)] font-normal shrink-0">Switch</span>
+        </div>
       </div>
 
-      {/* Footer Info, Active Staff Card, Theme & Creator Credit */}
-      <div className="pt-3 border-t border-white/[0.05] flex flex-col gap-2.5 text-xs">
+      {/* Scrollable Navigation Items */}
+      <nav className="flex-1 overflow-y-auto min-h-0 flex flex-col gap-1 pr-0.5">
+        {NAV_ITEMS.map((item) => {
+          const Icon = item.icon;
+          const isActive =
+            activeTab === item.href ||
+            (item.href === "/calculator" && (activeTab === "/pos" || activeTab === "/billing"));
+          const isRestricted = item.requiredPermission
+            ? !hasPermission(item.requiredPermission)
+            : false;
+
+          return (
+            <button
+              key={item.href}
+              onClick={() => {
+                if (isRestricted) {
+                  openLoginModal();
+                  return;
+                }
+                onSelectTab?.(item.href);
+              }}
+              className={cn(
+                "w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-colors duration-100 text-left relative group shrink-0",
+                isActive
+                  ? "bg-[var(--accent-gold-soft)] text-[var(--accent-gold-text)] font-semibold border-l-2 border-[var(--accent-gold)]"
+                  : isRestricted
+                  ? "text-[var(--text-tertiary)] opacity-70 hover:opacity-100 hover:bg-[var(--surface-secondary)]"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-secondary)]"
+              )}
+              title={
+                isRestricted
+                  ? `Restricted to authorized roles. Click to switch staff profile.`
+                  : item.name
+              }
+            >
+              <Icon
+                size={15}
+                className={cn(
+                  "shrink-0",
+                  isActive ? "text-[var(--accent-gold-text)]" : "text-[var(--text-tertiary)]"
+                )}
+              />
+              <span className="truncate">{item.name}</span>
+              {isRestricted && (
+                <Lock
+                  size={11}
+                  className="text-[var(--accent-gold-text)] shrink-0 ml-auto group-hover:scale-110 transition-transform"
+                />
+              )}
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Footer Info, Active Staff Card, Theme & Sign Out */}
+      <div className="pt-3 mt-2 border-t border-[var(--border-subtle)] flex flex-col gap-2 text-xs shrink-0">
         {/* Active Staff Mini Card */}
         <button
           onClick={openLoginModal}
-          className="p-2 rounded-lg bg-white/[0.02] hover:bg-white/[0.05] border border-white/[0.05] text-left transition-colors flex items-center justify-between"
+          className="p-2 rounded-lg bg-[var(--surface-secondary)]/70 hover:bg-[var(--surface-secondary)] border border-[var(--border-subtle)] text-left transition-colors flex items-center justify-between"
           title="Click to Switch Active Staff Profile"
         >
           <div className="flex items-center gap-2 overflow-hidden">
-            <div className="w-5 h-5 rounded-full bg-[#C5A059]/20 text-[#DFC488] font-bold text-[10px] flex items-center justify-center shrink-0">
+            <div className="w-6 h-6 rounded-full bg-[var(--accent-gold-soft)] text-[var(--accent-gold-text)] font-bold text-[10px] flex items-center justify-center shrink-0 border border-[var(--accent-gold-border)]">
               {user.fullName.charAt(0)}
             </div>
             <div className="overflow-hidden">
@@ -179,40 +179,28 @@ export const GlassSidebar: React.FC<GlassSidebarProps> = ({
           </GlassBadge>
         </button>
 
-        <button
-          onClick={onToggleTheme}
-          className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] px-2 py-1.5 rounded hover:bg-white/[0.03] transition-colors"
-        >
-          <span>Theme</span>
-          <span className="flex items-center gap-1.5 text-[10px] text-[var(--text-tertiary)]">
+        <div className="flex items-center gap-1.5">
+          <button
+            onClick={onToggleTheme}
+            className="flex-1 flex items-center justify-between text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] hover:bg-[var(--surface-secondary)] transition-colors"
+            title={currentTheme === "dark" ? "Switch to Daylight Mode" : "Switch to Graphite Dark Mode"}
+          >
+            <span>{currentTheme === "dark" ? "Dark" : "Light"}</span>
             {currentTheme === "dark" ? (
-              <>
-                <Sun size={12} className="text-[#DFC488]" /> Light
-              </>
+              <Sun size={13} className="text-[var(--accent-gold-text)]" />
             ) : (
-              <>
-                <Moon size={12} className="text-[#DFC488]" /> Dark
-              </>
+              <Moon size={13} className="text-[var(--accent-gold-text)]" />
             )}
-          </span>
-        </button>
+          </button>
 
-        <button
-          onClick={logout}
-          className="flex items-center justify-between text-[11px] text-rose-400/90 hover:text-rose-300 px-2 py-1.5 rounded hover:bg-rose-500/10 transition-colors"
-        >
-          <span>Sign Out</span>
-          <LogOut size={12} />
-        </button>
-
-        {/* Harshit Raj Attribution */}
-        <div className="px-2 pt-1 border-t border-white/[0.04]">
-          <p className="text-[11px] text-[var(--text-tertiary)]">
-            Crafted by{" "}
-            <span className="font-semibold text-[var(--text-secondary)]">
-              Harshit Raj
-            </span>
-          </p>
+          <button
+            onClick={logout}
+            className="flex items-center gap-1.5 text-[11px] text-[var(--accent-coral)] px-2.5 py-1.5 rounded-lg border border-[var(--accent-coral-border)] bg-[var(--accent-coral-soft)] hover:brightness-95 transition-colors"
+            title="Sign Out"
+          >
+            <LogOut size={12} />
+            <span>Sign Out</span>
+          </button>
         </div>
       </div>
     </aside>

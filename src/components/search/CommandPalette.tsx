@@ -187,12 +187,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Global Command Menu"
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[10vh] px-4 sm:px-6 bg-black/70 backdrop-blur-md animate-in fade-in-0 duration-150"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-[8vh] sm:pt-[10vh] px-3 sm:px-6 bg-black/50 dark:bg-black/70 backdrop-blur-sm animate-in fade-in-0 duration-150"
       onClick={(e) => {
         if (e.target === e.currentTarget) setIsOpen(false);
       }}
     >
-      <div className="w-full max-w-2xl rounded-2xl bg-[#0C0D12] border border-white/10 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.9)] overflow-hidden flex flex-col backdrop-blur-2xl text-[var(--text-primary)]">
+      <div className="w-full max-w-2xl rounded-2xl bg-[var(--surface-primary)] border border-[var(--border-strong)] shadow-2xl overflow-hidden flex flex-col text-[var(--text-primary)]">
         <Command
           label="JewelleryOS Command Palette"
           shouldFilter={false}

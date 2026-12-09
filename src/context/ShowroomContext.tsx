@@ -62,7 +62,23 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const { user, isAuthenticated } = useAuth();
   const [activeTenant, setActiveTenant] = useState<JewellerTenant>(() => getActiveTenant());
   const [allTenants, setAllTenants] = useState<JewellerTenant[]>(() => getAllTenants());
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [theme, setTheme] = useState<"dark" | "light">(() => {
+    if (typeof window !== "undefined") {
+      const saved = window.localStorage.getItem("jewelbill_theme_v1");
+      if (saved === "dark" || saved === "light") return saved;
+    }
+    return "light";
+  });
+
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      const root = document.documentElement;
+      root.setAttribute("data-theme", theme);
+      root.classList.remove("light", "dark");
+      root.classList.add(theme);
+      window.localStorage.setItem("jewelbill_theme_v1", theme);
+    }
+  }, [theme]);
   const [dbSyncStatus, setDbSyncStatus] = useState<"connecting" | "connected" | "syncing" | "offline">("connecting");
 
   const [goldRate, setGoldRate] = useState<number>(() => {

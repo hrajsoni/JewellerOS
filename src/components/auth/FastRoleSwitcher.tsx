@@ -37,18 +37,18 @@ export const FastRoleSwitcher: React.FC = () => {
     <div className="relative inline-block text-left" ref={dropdownRef}>
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] transition-all text-xs group"
+        className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--surface-secondary)] hover:bg-[var(--surface-tertiary)] border border-[var(--border-subtle)] transition-all text-xs group"
         title="Active Staff & Security Privileges"
       >
-        <div className="w-5 h-5 rounded-full bg-[#C5A059]/20 text-[#DFC488] font-bold text-[10px] flex items-center justify-center">
+        <div className="w-5 h-5 rounded-full bg-[var(--accent-gold-soft)] text-[var(--accent-gold-text)] font-bold text-[10px] flex items-center justify-center shrink-0">
           {user.fullName.charAt(0)}
         </div>
         <div className="text-left">
           <div className="flex items-center gap-1.5 leading-tight">
-            <span className="font-semibold text-[var(--text-primary)] text-[11px] truncate max-w-[100px] sm:max-w-[130px]">
+            <span className="font-semibold text-[var(--text-primary)] text-[11px] truncate max-w-[90px] sm:max-w-[130px]">
               {user.fullName}
             </span>
-            <GlassBadge variant={badgeColor}>
+            <GlassBadge variant={badgeColor} size="sm">
               {role.replace("_", " ")}
             </GlassBadge>
             <ChevronDown
@@ -59,7 +59,7 @@ export const FastRoleSwitcher: React.FC = () => {
             />
           </div>
           {isCostHidden && (
-            <div className="text-[9px] text-amber-400/90 font-mono flex items-center gap-1">
+            <div className="text-[9px] text-[var(--accent-gold-text)] font-mono flex items-center gap-1">
               <EyeOff size={9} /> Purchase Costs Masked
             </div>
           )}
@@ -68,8 +68,8 @@ export const FastRoleSwitcher: React.FC = () => {
 
       {/* Dropdown Menu */}
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-64 rounded-xl bg-[var(--surface-primary)] border border-white/[0.1] shadow-2xl backdrop-blur-xl p-2 z-50 animate-in fade-in zoom-in-95 duration-100">
-          <div className="px-2 py-1.5 border-b border-white/[0.06] mb-1">
+        <div className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-xl bg-[var(--surface-primary)] border border-[var(--border-strong)] shadow-2xl p-2 z-50 animate-in fade-in zoom-in-95 duration-100">
+          <div className="px-2 py-1.5 border-b border-[var(--border-subtle)] mb-1">
             <div className="text-[10px] text-[var(--text-tertiary)] uppercase tracking-wider font-semibold">
               Current Session
             </div>
