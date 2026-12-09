@@ -886,56 +886,79 @@ export const WholesaleManager: React.FC<WholesaleManagerProps> = ({
       {/* Tab 2: B2B Jeweller Partners */}
       {activeTab === "partners" && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {partners.map((p) => (
-            <div
-              key={p.id}
-              className="p-5 rounded-xl bg-[var(--surface-primary)] border border-white/[0.06] hover:border-[#C5A059]/30 transition-all space-y-3 text-xs"
-            >
-              <div className="flex justify-between items-start">
-                <div>
-                  <h3 className="font-semibold text-sm text-[var(--text-primary)]">
-                    {p.businessName}
-                  </h3>
-                  <div className="text-[11px] text-[#DFC488] font-medium mt-0.5">
-                    Contact: {p.contactPerson}
+          {partners.map((p) => {
+            const partnerActiveMemos = activeMemos.filter(
+              (m) => m.jewellerPartnerName.trim().toLowerCase() === p.businessName.trim().toLowerCase()
+            );
+            const liveMemoValue = partnerActiveMemos.reduce(
+              (sum, m) =>
+                sum +
+                m.items
+                  .filter((i) => i.status === "on_memo")
+                  .reduce((is, i) => is + i.totalValue, 0),
+              0
+            );
+            const liveMemoGrams = partnerActiveMemos.reduce(
+              (sum, m) =>
+                sum +
+                m.items
+                  .filter((i) => i.status === "on_memo")
+                  .reduce((is, i) => is + i.netWeight, 0),
+              0
+            );
+            const displayMemoValue = liveMemoValue > 0 ? liveMemoValue : p.activeMemoValue;
+
+            return (
+              <div
+                key={p.id}
+                className="p-5 rounded-xl bg-[var(--surface-primary)] border border-[var(--border-subtle)] hover:border-[var(--accent-brand)]/40 transition-all space-y-3 text-xs"
+              >
+                <div className="flex justify-between items-start">
+                  <div>
+                    <h3 className="font-semibold text-sm text-[var(--text-primary)]">
+                      {p.businessName}
+                    </h3>
+                    <div className="text-[11px] text-[var(--accent-brand)] font-medium mt-0.5">
+                      Contact: {p.contactPerson}
+                    </div>
+                    <div className="text-[10px] text-[var(--text-tertiary)] flex items-center gap-1 mt-1">
+                      <MapPin size={10} /> {p.city} · <Phone size={10} /> {p.phone}
+                    </div>
                   </div>
-                  <div className="text-[10px] text-[var(--text-tertiary)] flex items-center gap-1 mt-1">
-                    <MapPin size={10} /> {p.city} · <Phone size={10} /> {p.phone}
+                  {p.gstin && (
+                    <GlassBadge variant="emerald" size="sm">
+                      GSTIN Verified
+                    </GlassBadge>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 p-2.5 rounded-lg bg-[var(--surface-secondary)] border border-[var(--border-subtle)]">
+                  <div>
+                    <span className="text-[10px] text-[var(--text-tertiary)] block">
+                      Active on Memo {liveMemoGrams > 0 ? `(${liveMemoGrams.toFixed(2)}g)` : ""}
+                    </span>
+                    <div className="text-sm font-bold font-mono text-[var(--accent-brand)]">
+                      {formatINR(displayMemoValue)}
+                    </div>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-[var(--text-tertiary)] block">
+                      Lifetime Purchases
+                    </span>
+                    <div className="text-sm font-bold font-mono text-[var(--text-primary)]">
+                      {formatINR(p.totalPurchasedValue)}
+                    </div>
                   </div>
                 </div>
-                {p.gstin && (
-                  <GlassBadge variant="emerald" size="sm">
-                    GSTIN Verified
-                  </GlassBadge>
+
+                {p.notes && (
+                  <div className="text-[10px] text-[var(--text-tertiary)] italic">
+                    {p.notes}
+                  </div>
                 )}
               </div>
-
-              <div className="grid grid-cols-2 gap-2 p-2.5 rounded-lg bg-black/40 border border-white/[0.04]">
-                <div>
-                  <span className="text-[10px] text-[var(--text-tertiary)] block">
-                    Active on Memo
-                  </span>
-                  <div className="text-sm font-bold font-mono text-[#DFC488]">
-                    {formatINR(p.activeMemoValue)}
-                  </div>
-                </div>
-                <div>
-                  <span className="text-[10px] text-[var(--text-tertiary)] block">
-                    Lifetime Purchases
-                  </span>
-                  <div className="text-sm font-bold font-mono text-[var(--text-primary)]">
-                    {formatINR(p.totalPurchasedValue)}
-                  </div>
-                </div>
-              </div>
-
-              {p.notes && (
-                <div className="text-[10px] text-[var(--text-tertiary)] italic">
-                  {p.notes}
-                </div>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

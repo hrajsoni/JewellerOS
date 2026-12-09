@@ -7,6 +7,7 @@ import { useShowroom } from "../../context/ShowroomContext";
 import { useAuth } from "../../modules/auth/AuthContext";
 import { RecordExpenseInput, RecordCashClosingInput } from "../../modules/accounts/types";
 import { recordExpense, recordDailyCashClosing } from "../../modules/accounts/store";
+import { neonApi } from "../../lib/neonApi";
 
 function AccountsContent() {
   const { user } = useAuth();
@@ -23,14 +24,20 @@ function AccountsContent() {
     refreshData,
   } = useShowroom();
 
-  const handleRecordExpense = (input: RecordExpenseInput) => {
-    recordExpense(input, activeTenant.id);
-    void refreshData();
+  const handleRecordExpense = async (input: RecordExpenseInput) => {
+    const res = await neonApi.recordExpense(activeTenant.id, input);
+    if (!res) {
+      recordExpense(input, activeTenant.id);
+    }
+    await refreshData();
   };
 
-  const handleRecordClosing = (input: RecordCashClosingInput) => {
-    recordDailyCashClosing(input, activeTenant.id);
-    void refreshData();
+  const handleRecordClosing = async (input: RecordCashClosingInput) => {
+    const res = await neonApi.recordClosing(activeTenant.id, input);
+    if (!res) {
+      recordDailyCashClosing(input, activeTenant.id);
+    }
+    await refreshData();
   };
 
   return (

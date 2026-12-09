@@ -3,7 +3,7 @@ import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { mapDbMemo, mapDbB2BPartner, mapDbStockItem } from "@/lib/prismaMappers";
 import { encodeMemoNotesWithLenDen, decodeMemoNotesWithLenDen, LenDenSoldLine, LenDenSettlementRecord } from "@/modules/wholesale/types";
-import { ensureBusinessRecord } from "@/lib/prismaBusinessHelper";
+import { ensureBusinessRecord, postBalancedJournalEntry } from "@/lib/prismaBusinessHelper";
 import { resolveRequestBusinessId, requireMerchantBusinessId } from "@/lib/authSessionHelper";
 import { checkFeatureAccess } from "@/lib/entitlements/service";
 
@@ -535,6 +535,80 @@ export async function PATCH(request: Request) {
               data: { totalPurchased: { increment: new Prisma.Decimal(totalBillAmount) } },
             })
             .catch(() => {});
+        }
+
+        // Persist B2B Len-Den sale into Invoices & Accounts Ledger so Reports/Accounts reflect it
+        if (totalBillAmount > 0 && parsedSoldLines.length > 0 && genInvoiceNum) {
+          const gstPct = existingMemo.partnerGstin ? 0.03 : 0;
+          const totalGst = Math.round(totalBillAmount * gstPct);
+          const cgst = Math.round((totalGst / 2) * 100) / 100;
+          const sgst = Math.round((totalGst / 2) * 100) / 100;
+          const grandTotal = totalBillAmount + totalGst;
+
+          const createdInv = await tx.invoice.create({
+            data: {
+              businessId,
+              invoiceNumber: genInvoiceNum,
+              type: existingMemo.partnerGstin ? "RETAIL_GST" : "CASH_MEMO",
+              status: "FINALIZED",
+              customerName: existingMemo.partnerName,
+              customerPhone: existingMemo.partnerPhone || "",
+              customerCity: existingMemo.partnerCity || "Jaipur",
+              customerGstin: existingMemo.partnerGstin || "URP (Wholesale Len-Den)",
+              subtotal: new Prisma.Decimal(totalBillAmount),
+              makingTotal: new Prisma.Decimal(0),
+              discountTotal: new Prisma.Decimal(0),
+              taxableAmount: new Prisma.Decimal(totalBillAmount),
+              cgstAmount: new Prisma.Decimal(cgst),
+              sgstAmount: new Prisma.Decimal(sgst),
+              igstAmount: new Prisma.Decimal(0),
+              roundOff: new Prisma.Decimal(0),
+              grandTotal: new Prisma.Decimal(grandTotal),
+              oldGoldDeduction: new Prisma.Decimal(0),
+              netPayable: new Prisma.Decimal(grandTotal),
+              totalPaid: new Prisma.Decimal(grandTotal),
+              balanceDue: new Prisma.Decimal(0),
+              items: {
+                create: parsedSoldLines.map((sl) => ({
+                  description: `${sl.itemName} (Tunch ${sl.tunchPercent}% + Wastage ${sl.wastagePercent}%)`,
+                  metal: "GOLD",
+                  purityKey: `${sl.tunchPercent}%`,
+                  grossWeight: new Prisma.Decimal(sl.weight),
+                  netWeight: new Prisma.Decimal(sl.weight),
+                  metalRate: new Prisma.Decimal(sl.ratePerGram),
+                  metalValue: new Prisma.Decimal(sl.lineAmount),
+                  makingCharges: new Prisma.Decimal(0),
+                  stoneValue: new Prisma.Decimal(0),
+                  discount: new Prisma.Decimal(0),
+                  itemSubtotal: new Prisma.Decimal(sl.lineAmount),
+                })),
+              },
+              payments: {
+                create: [
+                  {
+                    method: "BANK_TRANSFER",
+                    amount: new Prisma.Decimal(grandTotal),
+                    referenceNo: `Len-Den ${existingMemo.memoNumber}`,
+                  },
+                ],
+              },
+            },
+          });
+
+          try {
+            await postBalancedJournalEntry(tx, businessId, {
+              voucherNumber: `VCH-${genInvoiceNum}`,
+              description: `Wholesale Len-Den Settlement ${existingMemo.memoNumber} (${existingMemo.partnerName})`,
+              date: createdInv.invoiceDate,
+              lines: [
+                { accountCode: "1020", debit: grandTotal, credit: 0 },
+                ...(totalGst > 0 ? [{ accountCode: "2040", debit: 0, credit: totalGst }] : []),
+                { accountCode: "3010", debit: 0, credit: totalBillAmount },
+              ],
+            });
+          } catch (e) {
+            console.warn("[Wholesale Len-Den] Journal posting warning:", e);
+          }
         }
 
         return tx.consignmentMemo.update({

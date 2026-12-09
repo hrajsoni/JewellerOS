@@ -58,6 +58,9 @@ export interface PreloadedCalcData {
   sku?: string;
   barcode?: string;
   status?: string;
+  stockMode?: "single" | "bulk_weight";
+  availableLotGrams?: number;
+  availableLotPieces?: number;
 }
 
 export interface CounterCalculatorProps {
@@ -437,6 +440,20 @@ Fine Gold Eq (24ct): ${formatGrams(calculationResult.fineWeight)} = ${formatINR(
           <span className="px-2.5 py-1 rounded bg-red-500/20 text-red-300 font-mono text-[10px] font-bold shrink-0">
             STATUS: SOLD
           </span>
+        </div>
+      )}
+
+      {preloadedItem?.stockMode === "bulk_weight" && !isSoldItem && (
+        <div className="p-3.5 rounded-xl bg-[var(--accent-brand)]/10 border border-[var(--accent-brand)]/30 text-xs flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span className="font-bold text-[var(--accent-brand)]">
+              Bulk Weight Lot Loaded ({preloadedItem.availableLotGrams?.toFixed(3)}g
+              {preloadedItem.availableLotPieces ? ` · ${preloadedItem.availableLotPieces} pcs` : ""} available)
+            </span>
+            <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+              Enter only the weight being sold to this customer below — billing will deduct that exact weight from the lot.
+            </p>
+          </div>
         </div>
       )}
 

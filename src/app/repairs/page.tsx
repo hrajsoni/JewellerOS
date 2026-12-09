@@ -16,28 +16,41 @@ import {
   createBookingOrder,
   updateBookingStatus,
 } from "../../modules/repairs/store";
+import { neonApi } from "../../lib/neonApi";
 
 function RepairsContent() {
   const { repairs, bookings, activeTenant, refreshData } = useShowroom();
 
-  const handleCreateRepair = (input: CreateRepairInput) => {
-    createRepairJob(input, activeTenant.id);
-    void refreshData();
+  const handleCreateRepair = async (input: CreateRepairInput) => {
+    const res = await neonApi.createRepair(activeTenant.id, input);
+    if (!res) {
+      createRepairJob(input, activeTenant.id);
+    }
+    await refreshData();
   };
 
-  const handleUpdateRepairStatus = (input: UpdateRepairStatusInput) => {
-    updateRepairStatus(input, activeTenant.id);
-    void refreshData();
+  const handleUpdateRepairStatus = async (input: UpdateRepairStatusInput) => {
+    const res = await neonApi.updateRepairStatus(input);
+    if (!res) {
+      updateRepairStatus(input, activeTenant.id);
+    }
+    await refreshData();
   };
 
-  const handleCreateBooking = (input: CreateBookingInput) => {
-    createBookingOrder(input, activeTenant.id);
-    void refreshData();
+  const handleCreateBooking = async (input: CreateBookingInput) => {
+    const res = await neonApi.createBooking(activeTenant.id, input);
+    if (!res) {
+      createBookingOrder(input, activeTenant.id);
+    }
+    await refreshData();
   };
 
-  const handleUpdateBookingStatus = (bookingId: string, status: BookingStatus) => {
-    updateBookingStatus(bookingId, status, activeTenant.id);
-    void refreshData();
+  const handleUpdateBookingStatus = async (bookingId: string, status: BookingStatus) => {
+    const res = await neonApi.updateBookingStatus(bookingId, status);
+    if (!res) {
+      updateBookingStatus(bookingId, status, activeTenant.id);
+    }
+    await refreshData();
   };
 
   return (

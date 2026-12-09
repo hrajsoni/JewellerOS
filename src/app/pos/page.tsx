@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import { AppShell } from "../../components/layout/AppShell";
 import { CounterCalculator, PreloadedCalcData } from "../../components/calculator/CounterCalculator";
 import { BillingWorkspace } from "../../components/billing/BillingWorkspace";
@@ -8,16 +9,19 @@ import { TaxInvoiceModal } from "../../components/invoicing/TaxInvoiceModal";
 import { useShowroom } from "../../context/ShowroomContext";
 import { useAuth } from "../../modules/auth/AuthContext";
 import { InvoiceLineItem, FinalizedInvoice, CustomerProfile } from "../../modules/invoicing/types";
+import { GoldPurityKey, SilverPurityKey } from "../../modules/pricing/types";
 import { Calculator, Receipt } from "lucide-react";
 
 function PosContent() {
   const { user } = useAuth();
+  const searchParams = useSearchParams();
   const {
     goldRate,
     silverRate,
     activeTenant,
     stockItems,
     customers,
+    showroomSettings,
     recordNewInvoice,
   } = useShowroom();
 
@@ -27,6 +31,32 @@ function PosContent() {
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerProfile | null>(null);
   const [finalizedInvoice, setFinalizedInvoice] = useState<FinalizedInvoice | null>(null);
   const [isInvoiceModalOpen, setIsInvoiceModalOpen] = useState(false);
+
+  // Preload ornament from ?stockId=... when arriving from Inventory "Bill" button
+  const stockIdParam = searchParams.get("stockId");
+  useEffect(() => {
+    if (!stockIdParam || stockItems.length === 0) return;
+    const matched = stockItems.find((s) => s.id === stockIdParam || s.barcode === stockIdParam);
+    if (matched) {
+      setPreloadedItem({
+        stockItemId: matched.id,
+        sku: matched.sku,
+        barcode: matched.barcode,
+        productName: matched.name,
+        metal: matched.metal,
+        grossWeight: matched.stockMode === "bulk_weight" ? "" : matched.grossWeight,
+        stoneDeduction: matched.stockMode === "bulk_weight" ? 0 : matched.stoneWeight || 0,
+        goldPurity: (matched.metal === "gold" ? matched.purity : undefined) as GoldPurityKey | undefined,
+        silverPurity: (matched.metal === "silver" ? matched.purity : undefined) as SilverPurityKey | undefined,
+        makingValue: matched.defaultMakingValue,
+        makingType: matched.defaultMakingType,
+        status: matched.status,
+        stockMode: matched.stockMode,
+        availableLotGrams: matched.grossWeight,
+        availableLotPieces: matched.pieceCount,
+      });
+    }
+  }, [stockIdParam, stockItems]);
 
   const handleAddToCart = (item: InvoiceLineItem) => {
     setDraftItems((prev) => [...prev, item]);
@@ -191,7 +221,9 @@ function PosContent() {
 export default function PosPage() {
   return (
     <AppShell>
-      <PosContent />
+      <Suspense fallback={<div className="p-6 text-xs text-[var(--text-tertiary)]">Loading counter POS...</div>}>
+        <PosContent />
+      </Suspense>
     </AppShell>
   );
 }

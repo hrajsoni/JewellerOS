@@ -6,13 +6,19 @@ import { SettingsManager } from "../../components/settings/SettingsManager";
 import { useShowroom } from "../../context/ShowroomContext";
 import { ShowroomMasterSettings } from "../../modules/settings/types";
 import { saveShowroomSettings } from "../../modules/settings/store";
+import { neonApi } from "../../lib/neonApi";
 
 function SettingsContent() {
-  const { showroomSettings, activeTenant, refreshData } = useShowroom();
+  const { showroomSettings, activeTenant, refreshData, setGoldRate, setSilverRate } = useShowroom();
 
-  const handleSettingsUpdated = (updated: ShowroomMasterSettings) => {
-    saveShowroomSettings(updated, activeTenant.id);
-    void refreshData();
+  const handleSettingsUpdated = async (updated: ShowroomMasterSettings) => {
+    const res = await neonApi.updateSettings(updated);
+    if (!res) {
+      saveShowroomSettings(updated, activeTenant.id);
+    }
+    if (updated.defaultGoldRate24k > 0) setGoldRate(updated.defaultGoldRate24k);
+    if (updated.defaultSilverRateKg > 0) setSilverRate(updated.defaultSilverRateKg);
+    await refreshData();
   };
 
   return (

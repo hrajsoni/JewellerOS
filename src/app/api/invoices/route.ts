@@ -148,28 +148,38 @@ export async function POST(request: Request) {
         finalInvoiceNumber = `${prefix}${String(seq).padStart(4, "0")}`;
       }
 
-      // Resolve valid stockItemIds with Anti-Double-Selling Lock
-      const resolvedStockIds = new Map<number, string>();
+      // Resolve valid stockItemIds with Anti-Double-Selling Lock (supporting Bulk Weight Lots)
+      const resolvedStockMap = new Map<
+        number,
+        { stockItem: any; soldGross: number; soldNet: number; soldPieces: number }
+      >();
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
         let stockItem: any = null;
         if (it.stockItemId) {
           stockItem = await tx.stockItem.findFirst({
             where: { id: it.stockItemId, businessId },
+            include: { variant: true },
           });
         } else if (it.barcode) {
           stockItem = await tx.stockItem.findUnique({
             where: { businessId_barcode: { businessId, barcode: it.barcode } },
+            include: { variant: true },
           });
         }
 
         if (stockItem) {
           if (stockItem.status === "SOLD") {
             throw new Error(
-              `Double-Selling Conflict: Stock item '${stockItem.barcode || stockItem.id}' (${stockItem.productName || it.description}) has already been sold.`
+              `Double-Selling Conflict: Stock item '${stockItem.barcode || stockItem.id}' (${stockItem.title || it.description}) has already been sold.`
             );
           }
-          resolvedStockIds.set(i, stockItem.id);
+          resolvedStockMap.set(i, {
+            stockItem,
+            soldGross: Number(it.grossWeight || 0),
+            soldNet: Number(it.netWeight || 0),
+            soldPieces: Math.max(1, Number(it.soldPieces || 1)),
+          });
         }
       }
 
@@ -201,7 +211,7 @@ export async function POST(request: Request) {
           createdById: createdById || undefined,
           items: {
             create: items.map((item: any, idx: number) => ({
-              stockItemId: resolvedStockIds.get(idx) || undefined,
+              stockItemId: resolvedStockMap.get(idx)?.stockItem.id || undefined,
               description: item.description || item.name || "Jewellery Ornament",
               metal: String(item.metal || "GOLD").toUpperCase() === "SILVER" ? "SILVER" : "GOLD",
               purityKey: item.purityKey || item.purity || "22K",
@@ -231,25 +241,83 @@ export async function POST(request: Request) {
         },
       });
 
-      // 2. Atomically transition matched physical stock to SOLD and record stock movements
-      for (const [, stockId] of resolvedStockIds.entries()) {
-        await tx.stockItem.update({
-          where: { id: stockId },
-          data: { status: "SOLD" },
-        });
+      // 2. Atomically transition single stock to SOLD or deduct sold weight/pieces from Bulk Weight Lots
+      for (const [, entry] of resolvedStockMap.entries()) {
+        const { stockItem, soldGross, soldNet, soldPieces } = entry;
+        const variantAttrs =
+          stockItem.variant?.attributes && typeof stockItem.variant.attributes === "object"
+            ? (stockItem.variant.attributes as Record<string, any>)
+            : {};
+        const isBulkLot =
+          stockItem.variant?.isSerialized === false ||
+          variantAttrs.stockMode === "bulk_weight";
 
-        await tx.stockMovement.create({
-          data: {
-            stockItemId: stockId,
-            fromStatus: "IN_SHOWCASE",
-            toStatus: "SOLD",
-            fromLocation: "SHOWCASE",
-            toLocation: "CUSTOMER",
-            reason: `Retail Invoice ${invoiceNumber}`,
-            referenceType: "RETAIL_INVOICE",
-            referenceId: invoice.id,
-          },
-        });
+        if (isBulkLot) {
+          const prevNet = Number(stockItem.netWeight || 0);
+          const prevGross = Number(stockItem.grossWeight || 0);
+          const prevFine = Number(stockItem.fineGoldEq || prevNet);
+          const remainingNet = Math.max(0, Number((prevNet - soldNet).toFixed(3)));
+          const remainingGross = Math.max(0, Number((prevGross - soldGross).toFixed(3)));
+          const remainingFine =
+            prevNet > 0 ? Number(((prevFine * remainingNet) / prevNet).toFixed(3)) : 0;
+          const isDepleted = remainingNet <= 0.005;
+
+          if (stockItem.variant && variantAttrs.pieceCount != null) {
+            const nextPieces = Math.max(0, Number(variantAttrs.pieceCount) - soldPieces);
+            await tx.productVariant.update({
+              where: { id: stockItem.variant.id },
+              data: {
+                attributes: {
+                  ...variantAttrs,
+                  pieceCount: nextPieces,
+                },
+              },
+            });
+          }
+
+          await tx.stockItem.update({
+            where: { id: stockItem.id },
+            data: {
+              grossWeight: new Prisma.Decimal(remainingGross),
+              netWeight: new Prisma.Decimal(remainingNet),
+              fineGoldEq: new Prisma.Decimal(remainingFine),
+              status: isDepleted ? "SOLD" : "IN_SHOWCASE",
+            },
+          });
+
+          await tx.stockMovement.create({
+            data: {
+              stockItemId: stockItem.id,
+              fromStatus: stockItem.status,
+              toStatus: isDepleted ? "SOLD" : "IN_SHOWCASE",
+              fromLocation: stockItem.trayLocation || "SHOWCASE",
+              toLocation: isDepleted ? "CUSTOMER" : stockItem.trayLocation || "SHOWCASE",
+              reason: isDepleted
+                ? `Bulk Lot depleted (${soldNet.toFixed(3)}g) on Invoice ${finalInvoiceNumber}`
+                : `Bulk Lot partial sale (-${soldNet.toFixed(3)}g, ${remainingNet.toFixed(3)}g left) on Invoice ${finalInvoiceNumber}`,
+              referenceType: "RETAIL_INVOICE",
+              referenceId: invoice.id,
+            },
+          });
+        } else {
+          await tx.stockItem.update({
+            where: { id: stockItem.id },
+            data: { status: "SOLD" },
+          });
+
+          await tx.stockMovement.create({
+            data: {
+              stockItemId: stockItem.id,
+              fromStatus: "IN_SHOWCASE",
+              toStatus: "SOLD",
+              fromLocation: "SHOWCASE",
+              toLocation: "CUSTOMER",
+              reason: `Retail Invoice ${finalInvoiceNumber}`,
+              referenceType: "RETAIL_INVOICE",
+              referenceId: invoice.id,
+            },
+          });
+        }
       }
 
       // 3. Double-entry Accounts posting (GAAP / Ind-AS)

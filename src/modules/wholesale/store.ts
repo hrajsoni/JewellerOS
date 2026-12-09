@@ -11,6 +11,7 @@ import {
 } from "./types";
 import { getSavedStock, saveStockItems, recordStockMovement, generateSkuForCategory, generateBarcodeForIndex } from "../inventory/store";
 import { StockItem, JewelleryCategory } from "../inventory/types";
+import { getSavedSuppliers, addSupplier, saveSuppliers, getSavedPurchases, savePurchases } from "../suppliers/store";
 import { InvoiceLineItem, FinalizedInvoice } from "../invoicing/types";
 import { saveNewInvoice } from "../invoicing/store";
 import { postInvoiceToAccounts } from "../accounts/store";
@@ -800,6 +801,85 @@ export function recordLocalWholesalePurchase(
   };
 
   saveStockItems([newItem, ...stockItems], tenantId);
+
+  // Also record Local Jeweller as Supplier & Purchase Invoice so /purchases stays synced offline
+  const existingSuppliers = getSavedSuppliers(tenantId);
+  let matchedSup = existingSuppliers.find(
+    (s) => s.name.trim().toLowerCase() === input.localJewellerName.trim().toLowerCase()
+  );
+  if (!matchedSup) {
+    matchedSup = addSupplier(
+      {
+        name: input.localJewellerName.trim(),
+        contactPerson: input.localJewellerName.trim(),
+        phone: input.localJewellerPhone || "",
+        city: input.localJewellerCity || "Local Sarafa",
+        metalSupplied: input.metal,
+      },
+      tenantId
+    );
+  }
+  const latestSuppliers = getSavedSuppliers(tenantId).map((s) =>
+    s.id === matchedSup!.id
+      ? {
+          ...s,
+          outstandingBalanceINR: s.outstandingBalanceINR + Math.round(input.totalCost),
+          totalPurchasedINR: s.totalPurchasedINR + Math.round(input.totalCost),
+          totalPurchasedGrams: s.totalPurchasedGrams + input.netWeight,
+        }
+      : s
+  );
+  saveSuppliers(latestSuppliers, tenantId);
+
+  const existingPurchases = getSavedPurchases(tenantId);
+  const purchaseInvNumber = `PUR-LOC-${Date.now().toString().slice(-5)}`;
+  savePurchases(
+    [
+      {
+        id: `pur-loc-${Date.now()}`,
+        invoiceNumber: purchaseInvNumber,
+        supplierId: matchedSup.id,
+        supplierName: matchedSup.name,
+        invoiceDate: new Date().toISOString().split("T")[0],
+        createdAt: new Date().toISOString(),
+        items: [
+          {
+            description: newItem.name,
+            category,
+            metal: input.metal,
+            purity: input.purity as any,
+            purityDisplay: input.purity,
+            grossWeight: input.grossWeight,
+            stoneWeight: Math.max(0, input.grossWeight - input.netWeight),
+            netWeight: input.netWeight,
+            fineWeight,
+            metalRate: input.ratePerGram,
+            metalValue: Math.round(input.totalCost),
+            makingType: "percentage",
+            makingRate: input.wastagePercent,
+            makingCharges: 0,
+            stoneValue: 0,
+            subtotal: Math.round(input.totalCost),
+            trayLocation: newItem.trayLocation,
+          },
+        ],
+        itemsSubtotal: Math.round(input.totalCost),
+        totalMaking: 0,
+        totalGst: 0,
+        grandTotal: Math.round(input.totalCost),
+        amountPaid: 0,
+        balanceDue: Math.round(input.totalCost),
+        paymentMethod: "Credit",
+        status: "pending",
+        notes: input.alreadySoldToCustomer
+          ? "Local wholesale purchase (Sold directly — inwarded for stock tally)"
+          : "Local wholesale purchase",
+      },
+      ...existingPurchases,
+    ],
+    tenantId
+  );
+
   recordStockMovement(
     {
       stockItemId: newItem.id,

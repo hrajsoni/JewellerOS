@@ -253,11 +253,15 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "stockItemId or barcode required" }, { status: 400 });
     }
 
-    const existing = stockItemId
+    let existing = stockItemId
       ? await prisma.stockItem.findFirst({ where: { id: stockItemId, businessId } })
-      : await prisma.stockItem.findUnique({
-          where: { businessId_barcode: { businessId, barcode } },
-        });
+      : null;
+
+    if (!existing && barcode) {
+      existing = await prisma.stockItem.findUnique({
+        where: { businessId_barcode: { businessId, barcode } },
+      });
+    }
 
     if (!existing) {
       return NextResponse.json({ error: "Stock item not found" }, { status: 404 });

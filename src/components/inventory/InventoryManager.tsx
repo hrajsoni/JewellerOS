@@ -53,6 +53,8 @@ export type EditableStockFields = Partial<
     | "acquisitionCost"
     | "trayLocation"
     | "huid"
+    | "pieceCount"
+    | "diamondCarats"
   >
 >;
 
@@ -116,6 +118,8 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
   const [editCost, setEditCost] = useState("");
   const [editTray, setEditTray] = useState("");
   const [editHuid, setEditHuid] = useState("");
+  const [editPieceCount, setEditPieceCount] = useState("");
+  const [editDiamondCarats, setEditDiamondCarats] = useState("");
 
   const handleOpenEdit = (item: StockItem) => {
     setEditTarget(item);
@@ -129,11 +133,15 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
     setEditCost(String(item.acquisitionCost || 0));
     setEditTray(item.trayLocation || "");
     setEditHuid(item.huid || "");
+    setEditPieceCount(item.pieceCount !== undefined ? String(item.pieceCount) : "");
+    setEditDiamondCarats(item.diamondCarats !== undefined ? String(item.diamondCarats) : "");
   };
 
   const handleEditSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editTarget || !onEditStockItem) return;
+    const parsedPieces = parseInt(editPieceCount, 10);
+    const parsedDia = parseFloat(editDiamondCarats);
     onEditStockItem(editTarget.id, {
       name: editName.trim() || editTarget.name,
       purity: (editPurity.trim() || editTarget.purity) as StockItem["purity"],
@@ -145,6 +153,8 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
       acquisitionCost: canViewCosts ? parseFloat(editCost) || 0 : editTarget.acquisitionCost,
       trayLocation: editTray.trim() || editTarget.trayLocation,
       huid: editHuid.trim() || undefined,
+      pieceCount: !Number.isNaN(parsedPieces) && parsedPieces > 0 ? parsedPieces : editTarget.pieceCount,
+      diamondCarats: !Number.isNaN(parsedDia) && parsedDia > 0 ? parsedDia : editTarget.diamondCarats,
     });
     setEditTarget(null);
   };
@@ -1265,6 +1275,25 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
                   onChange={(e) => setEditCost(e.target.value)}
                 />
               )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <GlassInput
+                label="Piece Count (Bulk Lots)"
+                type="number"
+                min="1"
+                placeholder="e.g. 5"
+                value={editPieceCount}
+                onChange={(e) => setEditPieceCount(e.target.value)}
+              />
+              <GlassInput
+                label="Diamond Carats (ct)"
+                type="number"
+                step="0.01"
+                placeholder="Optional"
+                value={editDiamondCarats}
+                onChange={(e) => setEditDiamondCarats(e.target.value)}
+              />
             </div>
 
             <div className="flex justify-end gap-2 pt-3 border-t border-white/[0.06]">

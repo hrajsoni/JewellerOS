@@ -7,24 +7,34 @@ import { useShowroom } from "../../context/ShowroomContext";
 import { useAuth } from "../../modules/auth/AuthContext";
 import { NewSupplierInput, PurchaseInvoice, SupplierPaymentRecord } from "../../modules/suppliers/types";
 import { recordPurchaseInvoice, recordSupplierPayment, addSupplier } from "../../modules/suppliers/store";
+import { neonApi } from "../../lib/neonApi";
 
 function PurchasesContent() {
   const { user } = useAuth();
   const { suppliers, purchases, supplierPayments, goldRate, activeTenant, refreshData } = useShowroom();
 
-  const handleRecordPurchase = (invoice: Omit<PurchaseInvoice, "id" | "createdAt">) => {
-    recordPurchaseInvoice(invoice, user, activeTenant.id);
-    void refreshData();
+  const handleRecordPurchase = async (invoice: Omit<PurchaseInvoice, "id" | "createdAt">) => {
+    const res = await neonApi.recordPurchase(activeTenant.id, invoice);
+    if (!res) {
+      recordPurchaseInvoice(invoice, user, activeTenant.id);
+    }
+    await refreshData();
   };
 
-  const handleAddSupplier = (input: NewSupplierInput) => {
-    addSupplier(input, activeTenant.id);
-    void refreshData();
+  const handleAddSupplier = async (input: NewSupplierInput) => {
+    const res = await neonApi.addSupplier(activeTenant.id, input);
+    if (!res) {
+      addSupplier(input, activeTenant.id);
+    }
+    await refreshData();
   };
 
-  const handlePaySupplier = (payment: Omit<SupplierPaymentRecord, "id" | "date">) => {
-    recordSupplierPayment(payment, activeTenant.id);
-    void refreshData();
+  const handlePaySupplier = async (payment: Omit<SupplierPaymentRecord, "id" | "date">) => {
+    const res = await neonApi.recordSupplierPayment(activeTenant.id, payment);
+    if (!res) {
+      recordSupplierPayment(payment, activeTenant.id);
+    }
+    await refreshData();
   };
 
   return (

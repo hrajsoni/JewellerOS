@@ -90,8 +90,8 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
     return invoices;
   }, [invoices, timeRange]);
 
-  // Fallback to all invoices if time range filtered result is empty for demonstration
-  const displayInvoices = activeInvoices.length > 0 ? activeInvoices : invoices;
+  // Use exact filtered invoices so "Today" shows actual today activity (zero if no sales yet)
+  const displayInvoices = activeInvoices;
 
   // 1. Sales & Revenue Aggregates
   const totalSales = displayInvoices.reduce((sum, inv) => sum + inv.grandTotal, 0);
@@ -178,7 +178,12 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
         retailEstimate: 0,
       };
     }
-    categorySummary[i.category].pieces += 1;
+    categorySummary[i.category].pieces +=
+      i.stockMode === "bulk_weight" && i.isUncountedBulk && !i.pieceCount
+        ? 0
+        : i.pieceCount && i.pieceCount > 0
+        ? i.pieceCount
+        : 1;
     categorySummary[i.category].grossWeight += i.grossWeight;
     categorySummary[i.category].acquisitionCost += i.acquisitionCost || 0;
 

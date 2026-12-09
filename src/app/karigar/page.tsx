@@ -19,44 +19,63 @@ import {
   createJobCard,
   updateJobCardStatus,
 } from "../../modules/karigar/store";
+import { neonApi } from "../../lib/neonApi";
 
 function KarigarContent() {
   const { karigars, karigarTxns, jobCards, activeTenant, refreshData } = useShowroom();
 
-  const handleAddKarigar = (input: {
+  const handleAddKarigar = async (input: {
     name: string;
     phone: string;
     workshopCity: string;
     specialty: string;
     notes?: string;
   }) => {
-    addKarigar(input, activeTenant.id);
-    void refreshData();
+    const res = await neonApi.karigarAction(activeTenant.id, "add_karigar", input);
+    if (!res) {
+      addKarigar(input, activeTenant.id);
+    }
+    await refreshData();
   };
 
-  const handleIssueMetal = (input: IssueMetalInput) => {
-    issueMetalToKarigar(input, activeTenant.id);
-    void refreshData();
+  const handleIssueMetal = async (input: IssueMetalInput) => {
+    const res = await neonApi.karigarAction(activeTenant.id, "issue_metal", input);
+    if (!res) {
+      issueMetalToKarigar(input, activeTenant.id);
+    }
+    await refreshData();
   };
 
-  const handleReceiveOrnament = (input: ReceiveOrnamentInput) => {
-    receiveOrnamentFromKarigar(input, activeTenant.id);
-    void refreshData();
+  const handleReceiveOrnament = async (input: ReceiveOrnamentInput) => {
+    const res = await neonApi.karigarAction(activeTenant.id, "receive_ornament", input);
+    if (!res) {
+      receiveOrnamentFromKarigar(input, activeTenant.id);
+    }
+    await refreshData();
   };
 
-  const handlePayLabour = (input: PayLabourInput) => {
-    payLabourToKarigar(input, activeTenant.id);
-    void refreshData();
+  const handlePayLabour = async (input: PayLabourInput) => {
+    const res = await neonApi.karigarAction(activeTenant.id, "pay_labour", input);
+    if (!res) {
+      payLabourToKarigar(input, activeTenant.id);
+    }
+    await refreshData();
   };
 
-  const handleCreateJobCard = (input: CreateJobCardInput) => {
-    createJobCard(input, activeTenant.id);
-    void refreshData();
+  const handleCreateJobCard = async (input: CreateJobCardInput) => {
+    const res = await neonApi.karigarAction(activeTenant.id, "create_job_card", input);
+    if (!res) {
+      createJobCard(input, activeTenant.id);
+    }
+    await refreshData();
   };
 
-  const handleUpdateJobCardStatus = (jobCardId: string, status: JobCardStatus, huid?: string) => {
-    updateJobCardStatus(jobCardId, status, huid, activeTenant.id);
-    void refreshData();
+  const handleUpdateJobCardStatus = async (jobCardId: string, status: JobCardStatus, huid?: string) => {
+    const res = await neonApi.updateJobCardStatus(jobCardId, status, huid);
+    if (!res) {
+      updateJobCardStatus(jobCardId, status, huid, activeTenant.id);
+    }
+    await refreshData();
   };
 
   return (

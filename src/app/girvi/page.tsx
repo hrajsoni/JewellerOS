@@ -6,18 +6,26 @@ import { GirviManager } from "../../components/girvi/GirviManager";
 import { useShowroom } from "../../context/ShowroomContext";
 import { NewGirviInput } from "../../modules/girvi/types";
 import { createGirviLoan, releaseGirviLoan } from "../../modules/girvi/store";
+import { neonApi } from "../../lib/neonApi";
 
 function GirviContent() {
   const { girviLoans, activeTenant, refreshData } = useShowroom();
 
-  const handleAddLoan = (input: NewGirviInput) => {
-    createGirviLoan(input, activeTenant.id);
-    void refreshData();
+  const handleAddLoan = async (input: NewGirviInput) => {
+    const res = await neonApi.createGirviLoan(activeTenant.id, input);
+    if (!res) {
+      createGirviLoan(input, activeTenant.id);
+    }
+    await refreshData();
   };
 
-  const handleReleaseLoan = (loanId: string) => {
-    releaseGirviLoan(loanId, activeTenant.id);
-    void refreshData();
+  const handleReleaseLoan = async (loanId: string) => {
+    const target = girviLoans.find((l) => l.id === loanId);
+    const res = await neonApi.releaseGirviLoan(activeTenant.id, loanId, target?.loanNumber);
+    if (!res) {
+      releaseGirviLoan(loanId, activeTenant.id);
+    }
+    await refreshData();
   };
 
   return (
