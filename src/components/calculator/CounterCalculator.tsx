@@ -385,10 +385,10 @@ Fine Gold Eq (24ct): ${formatGrams(calculationResult.fineWeight)} = ${formatINR(
                   setMakingValue("25");
                 }
               }}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors ${
+              className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors ${
                 productName === preset.name
-                  ? "bg-[var(--accent-cta)] text-white border-transparent"
-                  : "bg-[var(--surface-secondary)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--accent-brand)]/40 hover:text-[var(--text-primary)]"
+                  ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] border-transparent shadow-sm"
+                  : "bg-[var(--surface-secondary)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--accent-gold-border)] hover:text-[var(--text-primary)]"
               }`}
             >
               {preset.label}
@@ -899,7 +899,7 @@ Fine Gold Eq (24ct): ${formatGrams(calculationResult.fineWeight)} = ${formatINR(
                       <button
                         type="button"
                         onClick={applyBargainTarget}
-                        className="px-2.5 py-1.5 rounded-lg bg-[var(--accent-cta)] text-white text-[11px] font-semibold hover:opacity-90 shrink-0"
+                        className="px-2.5 py-1.5 rounded-lg bg-[var(--accent-cta)] text-[var(--accent-cta-text)] text-xs font-semibold hover:bg-[var(--accent-cta-hover)] shrink-0 transition-colors"
                       >
                         Set Final ₹
                       </button>

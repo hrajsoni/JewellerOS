@@ -38,13 +38,6 @@ function InventoryContent() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-bold text-[var(--text-primary)]">Inventory & Barcode Management</h1>
-        <p className="text-xs text-[var(--text-tertiary)] mt-1">
-          Physical stock tracking, Code-128 tag printing, HUID hallmark verification, and real-time vault valuation.
-        </p>
-      </div>
-
       <InventoryManager
         stockItems={stockItems}
         onAddStockItem={handleAddStockItem}

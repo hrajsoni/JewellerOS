@@ -281,18 +281,18 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
   return (
     <div className="w-full space-y-6">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-3 pb-2 border-b border-white/[0.05]">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-[var(--border-subtle)]">
         <div>
           <div className="flex items-center gap-2">
-            <span className="p-1.5 rounded-lg bg-[#C5A059]/15 text-[#DFC488]">
+            <span className="p-1.5 rounded-lg bg-[var(--accent-gold-soft)] text-[var(--accent-gold-text)] border border-[var(--accent-gold-border)]">
               <BookOpen size={18} />
             </span>
-            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
-              Accounts & Cash Closing (रोकड़ बही व दैनिक मिलान)
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+              Accounts &amp; Galla Cash Closing (रोकड़ मिलान)
             </h1>
           </div>
-          <p className="text-xs text-[var(--text-tertiary)] mt-1">
-            Indian Sarafa daily cash drawer reconciliation (रोकड़ मिलान), double-entry ledgers & petty shop expenses for {shopName}
+          <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] mt-1">
+            Daily cash drawer reconciliation (रोकड़ मिलान), shop expenses &amp; ledger balance for {shopName}
           </p>
         </div>
 
@@ -432,9 +432,9 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
         <div className="inline-flex flex-wrap p-1 rounded-lg bg-[var(--surface-secondary)] border border-[var(--border-subtle)] text-xs">
           <button
             onClick={() => setActiveTab("closing")}
-            className={`px-3 py-1 rounded text-xs transition-colors ${
+            className={`px-3 py-1.5 rounded-md text-xs transition-colors ${
               activeTab === "closing"
-                ? "bg-[var(--accent-cta)] text-white font-semibold"
+                ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold shadow-sm"
                 : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
@@ -442,9 +442,9 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
           </button>
           <button
             onClick={() => setActiveTab("daybook")}
-            className={`px-3 py-1 rounded text-xs transition-colors ${
+            className={`px-3 py-1.5 rounded-md text-xs transition-colors ${
               activeTab === "daybook"
-                ? "bg-[var(--accent-cta)] text-white font-semibold"
+                ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold shadow-sm"
                 : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
@@ -452,9 +452,9 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
           </button>
           <button
             onClick={() => setActiveTab("expenses")}
-            className={`px-3 py-1 rounded text-xs transition-colors ${
+            className={`px-3 py-1.5 rounded-md text-xs transition-colors ${
               activeTab === "expenses"
-                ? "bg-[var(--accent-cta)] text-white font-semibold"
+                ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold shadow-sm"
                 : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
@@ -462,9 +462,9 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
           </button>
           <button
             onClick={() => setActiveTab("chart")}
-            className={`px-3 py-1 rounded text-xs transition-colors ${
+            className={`px-3 py-1.5 rounded-md text-xs transition-colors ${
               activeTab === "chart"
-                ? "bg-[var(--accent-cta)] text-white font-semibold"
+                ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold shadow-sm"
                 : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >

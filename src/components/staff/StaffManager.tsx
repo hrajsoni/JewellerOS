@@ -136,18 +136,18 @@ export const StaffManager: React.FC<StaffManagerProps> = ({
   return (
     <div className="w-full space-y-6">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-3 pb-2 border-b border-white/[0.05]">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-[var(--border-subtle)]">
         <div>
           <div className="flex items-center gap-2">
-            <span className="p-1.5 rounded-lg bg-[#C5A059]/15 text-[#DFC488]">
+            <span className="p-1.5 rounded-lg bg-[var(--accent-gold-soft)] text-[var(--accent-gold-text)] border border-[var(--accent-gold-border)]">
               <Users size={18} />
             </span>
-            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
-              Staff & Payroll (स्टाफ व वेतन खाता)
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+              Staff &amp; Payroll (स्टाफ व वेतन खाता)
             </h1>
           </div>
-          <p className="text-xs text-[var(--text-tertiary)] mt-1">
-            Showroom sales associates, vault custodians, cash advance (रोखड़ पेशगी) & monthly salary register for {shopName}
+          <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] mt-1">
+            Showroom sales associates, vault custodians, cash advance (रोखड़ पेशगी) &amp; monthly salary register for {shopName}
           </p>
         </div>
 

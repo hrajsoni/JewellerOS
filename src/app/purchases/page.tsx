@@ -39,13 +39,6 @@ function PurchasesContent() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-bold text-[var(--text-primary)]">Suppliers & Purchase Inwarding</h1>
-        <p className="text-xs text-[var(--text-tertiary)] mt-1">
-          Wholesale bullion bills, purchase orders, vendor ledger balances, and payment vouchers.
-        </p>
-      </div>
-
       <PurchaseManager
         gold24kRate={goldRate}
         suppliers={suppliers}

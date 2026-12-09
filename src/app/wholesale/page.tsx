@@ -82,13 +82,6 @@ function WholesaleContent() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-bold text-[var(--text-primary)]">Wholesale Len-Den & Approval Memos (थोक लेन-देन व जांगड़)</h1>
-        <p className="text-xs text-[var(--text-tertiary)] mt-1">
-          Track live dispatched gold out with jewellers, settle partial returns with piece-wise wastage/tunch billing, and inward local purchases cleanly.
-        </p>
-      </div>
-
       <WholesaleManager
         memos={memos}
         partners={b2bPartners}

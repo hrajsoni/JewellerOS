@@ -69,11 +69,11 @@ export const TopRateBar: React.FC<TopRateBarProps> = ({
               <Store size={13} />
             </div>
             <div className="min-w-0">
-              <div className="font-semibold text-[var(--text-primary)] leading-tight text-[11px] flex items-center gap-1">
+              <div className="font-semibold text-[var(--text-primary)] leading-tight text-xs flex items-center gap-1">
                 <span className="truncate">{activeTenantName || "JewelBill Showroom"}</span>
                 <ChevronDown size={11} className="text-[var(--accent-gold-text)] shrink-0" />
               </div>
-              <div className="text-[9px] text-[var(--text-tertiary)] font-mono truncate">
+              <div className="text-[11px] text-[var(--text-secondary)] font-mono truncate">
                 {activeTenantCity || "Showroom"} · Vault
               </div>
             </div>

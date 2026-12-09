@@ -227,18 +227,18 @@ export const RepairsManager: React.FC<RepairsManagerProps> = ({
   return (
     <div className="w-full space-y-6">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-3 pb-2 border-b border-white/[0.05]">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-[var(--border-subtle)]">
         <div>
           <div className="flex items-center gap-2">
-            <span className="p-1.5 rounded-lg bg-[#C5A059]/15 text-[#DFC488]">
+            <span className="p-1.5 rounded-lg bg-[var(--accent-gold-soft)] text-[var(--accent-gold-text)] border border-[var(--accent-gold-border)]">
               <Wrench size={18} />
             </span>
-            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
-              Repairs & Custom Bookings (मरम्मत व ग्राहक बुकिंग)
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+              Repairs &amp; Custom Orders (मरम्मत व बुकिंग)
             </h1>
           </div>
-          <p className="text-xs text-[var(--text-tertiary)] mt-1">
-            Customer jewellery repair slips, intake weights, bridal custom bookings & WhatsApp notifications for {shopName}
+          <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] mt-1">
+            Quick repair slips, intake weights, bridal custom bookings &amp; WhatsApp ready alerts for {shopName}
           </p>
         </div>
 

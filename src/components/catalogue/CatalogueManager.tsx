@@ -140,26 +140,27 @@ export const CatalogueManager: React.FC<CatalogueManagerProps> = ({
   return (
     <div className="space-y-6">
       {/* Header & KPI Bar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-3 border-b border-[var(--border-subtle)]">
         <div>
           <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#C5A059]" />
-            <h1 className="text-xl font-bold text-[var(--text-primary)] tracking-wide">
-              5-Tier Product Catalogue & Media Vault
+            <span className="w-2.5 h-2.5 rounded-full bg-[var(--accent-gold)]" />
+            <h1 className="text-xl sm:text-2xl font-bold text-[var(--text-primary)] tracking-tight">
+              Product Catalogue &amp; Media Vault
             </h1>
           </div>
-          <p className="text-xs text-[var(--text-secondary)] mt-1">
-            Strict separation between Design Models, Variant SKUs, and Physical Barcoded Stock Pieces.
+          <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] mt-1">
+            Strict separation between Design Models, Variant SKUs, and Physical Barcoded Stock Pieces
           </p>
         </div>
 
         <div className="flex items-center gap-3">
           <GlassButton
+            variant="primary"
+            size="sm"
             onClick={() => setIsNewDesignOpen(true)}
-            className="flex items-center gap-2 bg-[#C5A059]/20 hover:bg-[#C5A059]/30 text-[#DFC488] border border-[#C5A059]/40"
+            icon={<Plus size={15} />}
           >
-            <Plus size={15} />
-            <span>New Design Model</span>
+            New Design Model
           </GlassButton>
         </div>
       </div>

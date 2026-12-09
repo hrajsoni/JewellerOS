@@ -14,40 +14,40 @@
   --surface-tertiary: #E7E9ED;
 
   /* Editorial Ink Typography */
-  --text-primary: #141517;
-  --text-secondary: #686E78;
-  --text-tertiary: #8E939B;
+  --text-primary: #111317;
+  --text-secondary: #464D58;
+  --text-tertiary: #616975;
   --text-inverse: #FFFFFF;
 
   /* Hairline Borders */
-  --border-subtle: #EAECEF;
-  --border-strong: #D8DCE3;
+  --border-subtle: #E5E8EE;
+  --border-strong: #CFD5DF;
 
   /* Primary CTA (Charcoal Ink Pill) & Brand Mint-Emerald */
-  --accent-cta: #191A1C;
-  --accent-cta-hover: #2C2E33;
+  --accent-cta: #181A1F;
+  --accent-cta-hover: #2A2D35;
   --accent-cta-text: #FFFFFF;
 
-  --accent-brand: #48B774;
-  --accent-brand-soft: #E5F7EC;
-  --accent-brand-border: rgba(72, 183, 116, 0.28);
+  --accent-brand: #1E824C;
+  --accent-brand-soft: #E8F6EE;
+  --accent-brand-border: rgba(30, 130, 76, 0.28);
 
   /* Bullion & Sarafa Gold Indicators (Restrained, High-Contrast) */
-  --accent-gold: #D99B26;
-  --accent-gold-light: #F2B84B;
-  --accent-gold-text: #141517;
-  --accent-gold-dark: #94640D;
-  --accent-gold-soft: #F1F2F4;
-  --accent-gold-border: #DCE0E6;
+  --accent-gold: #B67B14;
+  --accent-gold-light: #DF9F2D;
+  --accent-gold-text: #855606;
+  --accent-gold-dark: #7A4E05;
+  --accent-gold-soft: #FAF6ED;
+  --accent-gold-border: #E8DAC0;
 
   /* Semantic Status Tones */
-  --accent-emerald: #2E9E5B;
-  --accent-emerald-soft: #E5F7EC;
-  --accent-emerald-border: rgba(46, 158, 91, 0.24);
+  --accent-emerald: #1B7F46;
+  --accent-emerald-soft: #E8F6EE;
+  --accent-emerald-border: rgba(27, 127, 70, 0.26);
 
-  --accent-coral: #E05252;
-  --accent-coral-soft: #FCEAEA;
-  --accent-coral-border: rgba(224, 82, 82, 0.24);
+  --accent-coral: #C93B3B;
+  --accent-coral-soft: #FDF0F0;
+  --accent-coral-border: rgba(201, 59, 59, 0.26);
 
   /* Card Shadows & Surfaces */
   --glass-subtle-bg: #F8F9FA;
@@ -81,9 +81,9 @@
   --surface-tertiary: #303338;
 
   /* Crisp Off-White Typography */
-  --text-primary: #F5F6F7;
-  --text-secondary: #9EA3AC;
-  --text-tertiary: #71767F;
+  --text-primary: #F3F4F6;
+  --text-secondary: #B4BAC5;
+  --text-tertiary: #868D9B;
   --text-inverse: #141517;
 
   /* Hairline Borders */
@@ -91,21 +91,21 @@
   --border-strong: #3A3D43;
 
   /* Primary CTA (Crisp White Pill) & Brand Mint-Emerald */
-  --accent-cta: #F5F6F7;
-  --accent-cta-hover: #E2E4E8;
-  --accent-cta-text: #141517;
+  --accent-cta: #F3F4F6;
+  --accent-cta-hover: #E0E3E8;
+  --accent-cta-text: #121316;
 
-  --accent-brand: #52C47E;
+  --accent-brand: #4EC982;
   --accent-brand-soft: #1B3124;
-  --accent-brand-border: rgba(82, 196, 126, 0.30);
+  --accent-brand-border: rgba(78, 201, 130, 0.30);
 
   /* Bullion & Gold Indicators */
-  --accent-gold: #F2B84B;
-  --accent-gold-light: #F6CA73;
-  --accent-gold-text: #F5F6F7;
+  --accent-gold: #E8B44E;
+  --accent-gold-light: #F4CB73;
+  --accent-gold-text: #F2C96B;
   --accent-gold-dark: #B78529;
-  --accent-gold-soft: #26282C;
-  --accent-gold-border: #36393F;
+  --accent-gold-soft: #26231C;
+  --accent-gold-border: #403828;
 
   /* Semantic Status Tones */
   --accent-emerald: #52C47E;

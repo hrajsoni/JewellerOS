@@ -23,6 +23,17 @@
     transition: background-color 0.25s cubic-bezier(0.22, 1, 0.36, 1), color 0.25s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
+  /* Editorial Typographic Hierarchy */
+  h1 {
+    letter-spacing: -0.025em;
+    line-height: 1.25;
+  }
+
+  h2, h3 {
+    letter-spacing: -0.015em;
+    line-height: 1.3;
+  }
+
   /* Native form controls respect active theme */
   select,
   input,
@@ -125,7 +136,7 @@
   .text-\[\#DFC488\]:not(.bg-\[\#1C1B18\]):not(.bg-\[\#1C1B18\] *),
   .text-\[\#DFC38A\]:not(.bg-\[\#1C1B18\]):not(.bg-\[\#1C1B18\] *),
   .text-\[\#C5A059\] {
-    color: #94640D !important;
+    color: #855606 !important;
   }
 
   /* High-contrast muted ink */
@@ -138,13 +149,13 @@
   .text-slate-200,
   .text-slate-300,
   .text-slate-400 {
-    color: #524E47 !important;
+    color: #464D58 !important;
   }
 
   /* Ensure light-tinted text-white inside non-button containers flips to dark ink */
-  .text-white:not(.bg-\[\#C5A059\]):not(.bg-emerald-600):not(.bg-emerald-500):not(.bg-indigo-600):not(.bg-amber-600):not(.bg-red-600):not(.bg-rose-600):not(.bg-blue-600):not(.bg-black):not(.bg-slate-900):not([class*="bg-emerald-500"]):not([class*="bg-red-600"]):not(.bg-emerald-600 *):not(.bg-indigo-600 *):not(.bg-amber-600 *):not(.bg-red-600 *):not(.bg-rose-600 *):not(.bg-blue-600 *):not(.bg-black *):not([class*="bg-emerald-500"] *),
-  .hover\:text-white:hover:not(.bg-\[\#C5A059\]):not(.bg-emerald-600):not(.bg-indigo-600):not(.bg-red-600) {
-    color: #181612 !important;
+  .text-white:not(.bg-\[\#C5A059\]):not(.bg-emerald-600):not(.bg-emerald-500):not(.bg-indigo-600):not(.bg-amber-600):not(.bg-red-600):not(.bg-rose-600):not(.bg-blue-600):not(.bg-sky-600):not(.bg-black):not(.bg-slate-900):not([class*="bg-emerald-500"]):not([class*="bg-red-600"]):not([class*="bg-[var(--accent-cta)]"]):not(.bg-emerald-600 *):not(.bg-indigo-600 *):not(.bg-amber-600 *):not(.bg-red-600 *):not(.bg-rose-600 *):not(.bg-blue-600 *):not(.bg-sky-600 *):not(.bg-black *):not([class*="bg-emerald-500"] *):not([class*="bg-[var(--accent-cta)]"] *),
+  .hover\:text-white:hover:not(.bg-\[\#C5A059\]):not(.bg-emerald-600):not(.bg-indigo-600):not(.bg-red-600):not([class*="bg-[var(--accent-cta)]"]) {
+    color: #111317 !important;
   }
 
   /* Readable semantic colors on light surfaces */
@@ -155,7 +166,7 @@
 
   .text-amber-300,
   .text-amber-400 {
-    color: #9A5B06 !important;
+    color: #8A4F04 !important;
   }
 
   .text-rose-300,
@@ -167,8 +178,25 @@
 
   .text-sky-300,
   .text-sky-400,
+  .text-cyan-300,
+  .text-cyan-400,
   .text-indigo-300,
   .text-indigo-400 {
     color: #1D4ED8 !important;
   }
+}
+
+/* Guarantee CTA pill contrast in both Light and Dark themes */
+.bg-\[var\(--accent-cta\)\] {
+  color: var(--accent-cta-text) !important;
+}
+
+/* Upgrade micro text legibility across dense tables & cards */
+.text-\[9px\] {
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+.text-\[10px\] {
+  font-size: 11px;
+  line-height: 1.4;
 }

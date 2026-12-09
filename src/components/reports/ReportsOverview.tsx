@@ -210,13 +210,13 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
   return (
     <div className="space-y-6">
       {/* Header & Sub-Tabs */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-2 border-b border-white/[0.05]">
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-3 border-b border-[var(--border-subtle)]">
         <div>
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
-            Audit Reports & Statutory Intelligence
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+            Audit Reports &amp; Statutory Intelligence
           </h1>
-          <p className="text-xs text-[var(--text-tertiary)] mt-0.5">
-            {shopName} · GSTIN: <span className="font-mono text-[#DFC488]">{gstin}</span> · GSTR-1, P&L & Metal Audit
+          <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] mt-1">
+            {shopName} · GSTIN: <span className="font-mono font-semibold text-[var(--accent-gold-text)]">{gstin}</span> · GSTR-1, P&amp;L &amp; Metal Audit
           </p>
         </div>
 

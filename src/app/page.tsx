@@ -58,11 +58,11 @@ function DashboardContent() {
         <div>
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-[var(--accent-brand)] animate-pulse" />
-            <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-[var(--text-primary)]">
+            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
               {activeTenant.businessName} · Executive Control Board
             </h1>
           </div>
-          <p className="text-xs text-[var(--text-tertiary)] mt-1">
+          <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] mt-1">
             Real-time Sarafa operations, multi-counter terminal state, verified GST tax ledger, and bullion vault overview.
           </p>
         </div>

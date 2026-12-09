@@ -466,18 +466,18 @@ export const WholesaleManager: React.FC<WholesaleManagerProps> = ({
   return (
     <div className="w-full space-y-6">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-3 pb-2 border-b border-[var(--border-subtle)]">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-[var(--border-subtle)]">
         <div>
           <div className="flex items-center gap-2">
-            <span className="p-1.5 rounded-lg bg-[var(--accent-brand)]/15 text-[var(--accent-brand)]">
+            <span className="p-1.5 rounded-lg bg-[var(--accent-gold-soft)] text-[var(--accent-gold-text)] border border-[var(--accent-gold-border)]">
               <FileSpreadsheet size={18} />
             </span>
-            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
-              Wholesale Len-Den & Dispatch (थोक लेन-देन व जांगड़)
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+              Wholesale Len-Den &amp; Dispatch (थोक लेन-देन व जांगड़)
             </h1>
           </div>
-          <p className="text-xs text-[var(--text-tertiary)] mt-1">
-            Live dispatched gold tracker, partial return + differential wastage billing, & local jeweller inwarding for {shopName}
+          <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] mt-1">
+            Live dispatched gold tracker, partial return + differential wastage billing, &amp; local jeweller inwarding for {shopName}
           </p>
         </div>
 
@@ -603,15 +603,15 @@ export const WholesaleManager: React.FC<WholesaleManagerProps> = ({
                   }
                   className={`px-3 py-1.5 rounded-lg border text-xs transition-all flex items-center gap-2 ${
                     active
-                      ? "bg-[var(--accent-cta)] text-white border-transparent font-semibold"
-                      : "bg-[var(--surface-secondary)] text-[var(--text-primary)] border-[var(--border-subtle)] hover:border-[var(--accent-brand)]/40"
+                      ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] border-transparent font-semibold shadow-sm"
+                      : "bg-[var(--surface-secondary)] text-[var(--text-primary)] border-[var(--border-subtle)] hover:border-[var(--accent-gold-border)]"
                   }`}
                 >
                   <span>{entry.partnerName}</span>
-                  <span className={`font-mono font-bold ${active ? "text-white" : "text-[var(--accent-brand)]"}`}>
+                  <span className={`font-mono font-bold ${active ? "text-[var(--accent-cta-text)]" : "text-[var(--accent-gold-text)]"}`}>
                     {entry.pendingGrams.toFixed(3)}g
                   </span>
-                  <span className={`text-[10px] ${active ? "text-white/80" : "text-[var(--text-tertiary)]"}`}>
+                  <span className={`text-[11px] ${active ? "opacity-80" : "text-[var(--text-secondary)]"}`}>
                     · Due {new Date(entry.nearestDue).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
                   </span>
                 </button>
@@ -626,9 +626,9 @@ export const WholesaleManager: React.FC<WholesaleManagerProps> = ({
         <div className="inline-flex p-1 rounded-lg bg-[var(--surface-secondary)] border border-[var(--border-subtle)] text-xs">
           <button
             onClick={() => setActiveTab("memos")}
-            className={`px-3 py-1 rounded text-xs transition-colors ${
+            className={`px-3 py-1.5 rounded-md text-xs transition-colors ${
               activeTab === "memos"
-                ? "bg-[var(--accent-cta)] text-white font-semibold"
+                ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold shadow-sm"
                 : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
@@ -636,9 +636,9 @@ export const WholesaleManager: React.FC<WholesaleManagerProps> = ({
           </button>
           <button
             onClick={() => setActiveTab("partners")}
-            className={`px-3 py-1 rounded text-xs transition-colors ${
+            className={`px-3 py-1.5 rounded-md text-xs transition-colors ${
               activeTab === "partners"
-                ? "bg-[var(--accent-cta)] text-white font-semibold"
+                ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold shadow-sm"
                 : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
@@ -1477,28 +1477,28 @@ export const WholesaleManager: React.FC<WholesaleManagerProps> = ({
                 <button
                   type="button"
                   onClick={() => setLocAlreadySold(true)}
-                  className={`p-2.5 rounded-lg border text-left transition-all ${
+                  className={`p-3 rounded-lg border text-left transition-all ${
                     locAlreadySold
-                      ? "bg-[var(--accent-cta)] text-white border-transparent font-semibold"
+                      ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] border-transparent font-semibold shadow-sm"
                       : "bg-[var(--surface-primary)] border-[var(--border-subtle)] text-[var(--text-primary)]"
                   }`}
                 >
-                  <div className="text-xs">Already Sold to Customer</div>
-                  <div className={`text-[10px] ${locAlreadySold ? "text-white/85" : "text-[var(--text-tertiary)]"}`}>
-                    Inwards & marks Sold immediately so physical stock tally never mismatches
+                  <div className="text-xs font-semibold">Already Sold to Customer</div>
+                  <div className={`text-[11px] mt-0.5 ${locAlreadySold ? "opacity-85" : "text-[var(--text-secondary)]"}`}>
+                    Inwards &amp; marks Sold immediately so physical stock tally never mismatches
                   </div>
                 </button>
                 <button
                   type="button"
                   onClick={() => setLocAlreadySold(false)}
-                  className={`p-2.5 rounded-lg border text-left transition-all ${
+                  className={`p-3 rounded-lg border text-left transition-all ${
                     !locAlreadySold
-                      ? "bg-[var(--accent-cta)] text-white border-transparent font-semibold"
+                      ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] border-transparent font-semibold shadow-sm"
                       : "bg-[var(--surface-primary)] border-[var(--border-subtle)] text-[var(--text-primary)]"
                   }`}
                 >
-                  <div className="text-xs">Keep in My Showcase Stock</div>
-                  <div className={`text-[10px] ${!locAlreadySold ? "text-white/85" : "text-[var(--text-tertiary)]"}`}>
+                  <div className="text-xs font-semibold">Keep in My Showcase Stock</div>
+                  <div className={`text-[11px] mt-0.5 ${!locAlreadySold ? "opacity-85" : "text-[var(--text-secondary)]"}`}>
                     Adds to Showcase inventory + creates supplier payable entry
                   </div>
                 </button>

@@ -919,10 +919,10 @@ export const AuthGateScreen: React.FC = () => {
               <Crown size={20} />
             </div>
             <div className="min-w-0">
-              <h1 className="text-base sm:text-lg font-semibold tracking-tight text-[var(--text-primary)]">
+              <h1 className="text-lg sm:text-xl font-bold tracking-tight text-[var(--text-primary)]">
                 JewelBill <span className="text-[var(--accent-emerald)]">· Showroom Access</span>
               </h1>
-              <p className="text-xs text-[var(--text-tertiary)]">
+              <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] mt-0.5">
                 Sign in with your PIN or OTP, or register a new jewellery showroom.
               </p>
             </div>

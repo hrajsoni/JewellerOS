@@ -125,9 +125,9 @@ function PosContent() {
       {/* Header and Sub-Tab Switcher */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4 pb-3 border-b border-[var(--border-subtle)]">
         <div className="min-w-0">
-          <h1 className="text-lg sm:text-xl font-bold text-[var(--text-primary)]">Point of Sale (POS) & Counter Billing</h1>
-          <p className="text-xs text-[var(--text-tertiary)] mt-0.5">
-            Real-time Sarafa calculations, multi-tender split payments, old gold exchange tender, and statutory GST Rule 46 compliance.
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">Point of Sale (POS) &amp; Counter Billing</h1>
+          <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] mt-1">
+            Real-time Sarafa calculations, multi-tender split payments, old gold exchange tender, and statutory GST compliance
           </p>
         </div>
 

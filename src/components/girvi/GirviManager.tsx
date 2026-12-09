@@ -188,18 +188,18 @@ export const GirviManager: React.FC<GirviManagerProps> = ({
   return (
     <div className="w-full space-y-6">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-3 pb-2 border-b border-white/[0.05]">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-[var(--border-subtle)]">
         <div>
           <div className="flex items-center gap-2">
-            <span className="p-1.5 rounded-lg bg-[#C5A059]/15 text-[#DFC488]">
+            <span className="p-1.5 rounded-lg bg-[var(--accent-gold-soft)] text-[var(--accent-gold-text)] border border-[var(--accent-gold-border)]">
               <Coins size={18} />
             </span>
-            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
-              Girvi & Gold Loan Book (गिरवी / रेहन खाता)
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+              Girvi &amp; Gold Loan Book (गिरवी / रेहन खाता)
             </h1>
           </div>
-          <p className="text-xs text-[var(--text-tertiary)] mt-1">
-            Pawn brokering registry, monthly saikda interest calculation & Form 7 pledge vouchers for {shopName}
+          <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] mt-1">
+            Pawn brokering registry, monthly saikda interest calculation &amp; Form 7 pledge vouchers for {shopName}
           </p>
         </div>
 
@@ -751,10 +751,10 @@ export const GirviManager: React.FC<GirviManagerProps> = ({
                       key={r}
                       type="button"
                       onClick={() => setInterestRate(r)}
-                      className={`px-2 py-0.5 rounded text-[10px] font-mono border ${
+                      className={`px-2.5 py-0.5 rounded text-[11px] font-mono border transition-colors ${
                         interestRate === r
-                          ? "bg-[var(--accent-cta)] text-white border-transparent font-semibold"
-                          : "bg-[var(--surface-primary)] border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                          ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] border-transparent font-semibold"
+                          : "bg-[var(--surface-primary)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                       }`}
                     >
                       {r}%

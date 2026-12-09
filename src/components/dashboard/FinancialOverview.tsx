@@ -193,7 +193,7 @@ export const FinancialOverview: React.FC<FinancialOverviewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
             <SkymetricsCard index={0} className="p-4 sm:p-5 flex flex-col justify-between gap-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                <span className="text-xs font-semibold text-[var(--text-secondary)]">
                   Today&apos;s Sales Turnover
                 </span>
                 <DeltaPill
@@ -202,7 +202,7 @@ export const FinancialOverview: React.FC<FinancialOverviewProps> = ({
                 />
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
+                <span className="text-2xl font-bold tracking-tight text-[var(--text-primary)] num-tabular">
                   <AnimatedNumber
                     value={totalSalesVolume}
                     formatter={(v) => formatINR(Math.round(v))}
@@ -210,9 +210,9 @@ export const FinancialOverview: React.FC<FinancialOverviewProps> = ({
                 </span>
                 <DirectionDot positive />
               </div>
-              <div className="flex items-center justify-between text-[11px] text-[var(--text-tertiary)]">
+              <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
                 <span>{invoiceCount} counter invoices settled</span>
-                <TrendingUp size={13} className="text-[var(--accent-emerald)]" />
+                <TrendingUp size={14} className="text-[var(--accent-emerald)]" />
               </div>
             </SkymetricsCard>
 
@@ -222,7 +222,7 @@ export const FinancialOverview: React.FC<FinancialOverviewProps> = ({
               className="p-4 sm:p-5 flex flex-col justify-between gap-2.5"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                <span className="text-xs font-semibold text-[var(--text-secondary)]">
                   Stock Retail Valuation
                 </span>
                 <DeltaPill
@@ -231,7 +231,7 @@ export const FinancialOverview: React.FC<FinancialOverviewProps> = ({
                 />
               </div>
               <div className="flex items-center gap-2">
-                <span className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
+                <span className="text-2xl font-bold tracking-tight text-[var(--text-primary)] num-tabular">
                   <AnimatedNumber
                     value={totalEstimatedStockValuation}
                     formatter={(v) => formatINR(Math.round(v))}
@@ -239,9 +239,9 @@ export const FinancialOverview: React.FC<FinancialOverviewProps> = ({
                 </span>
                 <DirectionDot positive />
               </div>
-              <div className="flex items-center justify-between text-[11px] text-[var(--text-tertiary)]">
+              <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
                 <span className="truncate">Acquisition cost: {formatINR(totalAcquisitionCost)}</span>
-                <Receipt size={13} className="text-[var(--accent-emerald)] shrink-0" />
+                <Receipt size={14} className="text-[var(--accent-emerald)] shrink-0" />
               </div>
             </SkymetricsCard>
 

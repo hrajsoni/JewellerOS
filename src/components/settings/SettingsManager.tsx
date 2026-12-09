@@ -164,13 +164,13 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
   return (
     <div className="space-y-6">
       {/* Settings Header */}
-      <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-3 pb-2 border-b border-white/[0.05]">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-[var(--border-subtle)]">
         <div>
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
-            Showroom Settings & Business Configuration
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+            Showroom Settings &amp; Business Configuration
           </h1>
-          <p className="text-xs text-[var(--text-tertiary)] mt-0.5">
-            Tenant ID: <span className="font-mono text-[#DFC488]">{tenantId}</span> · Isolated database partition for {settings.businessName}
+          <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] mt-1">
+            Tenant ID: <span className="font-mono font-semibold text-[var(--accent-gold-text)]">{tenantId}</span> · Isolated database partition for {settings.businessName}
           </p>
         </div>
         <div className="flex items-center gap-3">

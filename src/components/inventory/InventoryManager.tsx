@@ -411,13 +411,13 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
   return (
     <div className="space-y-6">
       {/* Top Header & Quick Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-3 pb-2 border-b border-white/[0.05]">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-[var(--border-subtle)]">
         <div>
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
-            Jewellery Stock & Vault Inventory
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+            Jewellery Stock &amp; Vault Inventory
           </h1>
-          <p className="text-xs text-[var(--text-tertiary)] mt-0.5">
-            Physical serialized ornaments, thermal tag barcodes, and real-time vault movements
+          <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] mt-1">
+            Physical ornaments, bulk weight lots, thermal barcodes, and real-time vault valuation
           </p>
         </div>
 
@@ -575,7 +575,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
               onClick={() => setMetalFilter("all")}
               className={`px-3 py-1 rounded text-xs transition-colors ${
                 metalFilter === "all"
-                  ? "bg-[var(--accent-cta)] text-white font-semibold"
+                  ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
@@ -585,7 +585,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
               onClick={() => setMetalFilter("gold")}
               className={`px-3 py-1 rounded text-xs transition-colors ${
                 metalFilter === "gold"
-                  ? "bg-[var(--accent-cta)] text-white font-semibold"
+                  ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
@@ -595,7 +595,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
               onClick={() => setMetalFilter("silver")}
               className={`px-3 py-1 rounded text-xs transition-colors ${
                 metalFilter === "silver"
-                  ? "bg-[var(--accent-cta)] text-white font-semibold"
+                  ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
@@ -609,7 +609,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
               onClick={() => setStatusFilter("all")}
               className={`px-2.5 py-1 rounded text-xs transition-colors ${
                 statusFilter === "all"
-                  ? "bg-[var(--accent-cta)] text-white font-semibold"
+                  ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
@@ -619,7 +619,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
               onClick={() => setStatusFilter("in_showcase")}
               className={`px-2.5 py-1 rounded text-xs transition-colors ${
                 statusFilter === "in_showcase"
-                  ? "bg-[var(--accent-cta)] text-white font-semibold"
+                  ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
@@ -629,7 +629,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
               onClick={() => setStatusFilter("in_vault")}
               className={`px-2.5 py-1 rounded text-xs transition-colors ${
                 statusFilter === "in_vault"
-                  ? "bg-[var(--accent-cta)] text-white font-semibold"
+                  ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
@@ -809,9 +809,9 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedPreset("Custom")}
-                className={`text-[11px] font-medium px-2 py-0.5 rounded-md transition-colors ${
+                className={`text-xs font-medium px-2.5 py-1 rounded-md transition-colors ${
                   selectedPreset === "Custom"
-                    ? "bg-[var(--accent-cta)] text-white"
+                    ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold"
                     : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
@@ -828,8 +828,8 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
                     onClick={() => applyPreset(p.key)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
                       isSelected
-                        ? "bg-[var(--accent-cta)] text-white border-transparent shadow-sm"
-                        : "bg-[var(--surface-secondary)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--accent-brand)]/40 hover:text-[var(--text-primary)]"
+                        ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] border-transparent shadow-sm font-semibold"
+                        : "bg-[var(--surface-secondary)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--accent-gold-border)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     {p.label}
@@ -846,7 +846,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
                 <span className="text-xs font-semibold text-[var(--text-primary)] block">
                   Entry Mode (एक पीस या थोक वजन)
                 </span>
-                <span className="text-[11px] text-[var(--text-tertiary)]">
+                <span className="text-[11px] text-[var(--text-secondary)]">
                   Use Bulk Lot for e.g. 5 rings = 20g total, or 1000g nosepins by weight
                 </span>
               </div>
@@ -859,7 +859,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
                   }}
                   className={`px-3 py-1 rounded-md font-medium transition-colors ${
                     stockMode === "single"
-                      ? "bg-[var(--accent-cta)] text-white"
+                      ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold"
                       : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
@@ -870,7 +870,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
                   onClick={() => setStockMode("bulk_weight")}
                   className={`px-3 py-1 rounded-md font-medium transition-colors ${
                     stockMode === "bulk_weight"
-                      ? "bg-[var(--accent-cta)] text-white"
+                      ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold"
                       : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >

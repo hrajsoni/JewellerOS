@@ -303,18 +303,18 @@ export const KarigarManager: React.FC<KarigarManagerProps> = ({
   return (
     <div className="w-full space-y-6">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-3 pb-2 border-b border-white/[0.05]">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-[var(--border-subtle)]">
         <div>
           <div className="flex items-center gap-2">
-            <span className="p-1.5 rounded-lg bg-[#C5A059]/15 text-[#DFC488]">
+            <span className="p-1.5 rounded-lg bg-[var(--accent-gold-soft)] text-[var(--accent-gold-text)] border border-[var(--accent-gold-border)]">
               <Hammer size={18} />
             </span>
-            <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
-              Karigar & Manufacturing (कारीगर व निर्माण खाता)
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+              Karigar &amp; Chitthi Ledger (कारीगर चिट्ठी बही)
             </h1>
           </div>
-          <p className="text-xs text-[var(--text-tertiary)] mt-1">
-            Pure bullion accounting, job cards, ghat/wastage (घाटा), HUID tracking & artisan labour for {shopName}
+          <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] mt-1">
+            24K pure bullion balances, Sona Diya / Maal Aaya passbook, ghat/wastage &amp; artisan labour for {shopName}
           </p>
         </div>
 

@@ -55,13 +55,6 @@ function RepairsContent() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-bold text-[var(--text-primary)]">Customer Repairs & Custom Orders</h1>
-        <p className="text-xs text-[var(--text-tertiary)] mt-1">
-          Intake weight, polish & stone resetting jobs, custom advance bookings, and automated WhatsApp delivery alerts.
-        </p>
-      </div>
-
       <RepairsManager
         repairs={repairs}
         bookings={bookings}

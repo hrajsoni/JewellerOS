@@ -42,13 +42,6 @@ function AccountsContent() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-bold text-[var(--text-primary)]">Accounts & Daily Cash Closing (रोकड़ मिलान)</h1>
-        <p className="text-xs text-[var(--text-tertiary)] mt-1">
-          Indian Chart of Accounts, voucher postings, currency denomination breakdown, and daily cash drawer reconciliation.
-        </p>
-      </div>
-
       <AccountsManager
         accounts={accounts}
         expenses={expenses}

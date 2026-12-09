@@ -27,13 +27,6 @@ function StaffContent() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-bold text-[var(--text-primary)]">Staff Directory & Payroll</h1>
-        <p className="text-xs text-[var(--text-tertiary)] mt-1">
-          Employee onboarding, individual PIN assignments, salary advances, monthly payouts, and role-based permissions.
-        </p>
-      </div>
-
       <StaffManager
         staffList={staff}
         paymentRecords={staffPayments}

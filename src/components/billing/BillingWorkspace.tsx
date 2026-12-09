@@ -397,13 +397,13 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-2 pb-2 border-b border-white/[0.05]">
+      {/* Sub-Section Action Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-2 border-b border-[var(--border-subtle)]">
         <div>
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
-            Counter Invoice & Billing Workspace
-          </h1>
-          <p className="text-xs text-[var(--text-tertiary)] mt-0.5">
+          <h2 className="text-base sm:text-lg font-semibold tracking-tight text-[var(--text-primary)]">
+            Tax Invoice Cart &amp; Settlement
+          </h2>
+          <p className="text-xs text-[var(--text-secondary)] mt-0.5">
             Multi-item billing, old-gold exchange credits, and print-ready GST invoices
           </p>
         </div>
@@ -831,7 +831,7 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
                       const neededDisc = Math.max(0, Math.round(itemsSubtotal - preTaxTarget));
                       setDiscountTotal(String(neededDisc));
                     }}
-                    className="px-2.5 py-1.5 rounded-lg bg-[var(--accent-cta)] text-white text-[11px] font-semibold hover:opacity-90 shrink-0"
+                    className="px-2.5 py-1.5 rounded-lg bg-[var(--accent-cta)] text-[var(--accent-cta-text)] text-[11px] font-semibold hover:bg-[var(--accent-cta-hover)] shrink-0 transition-colors"
                   >
                     Set Final ₹
                   </button>

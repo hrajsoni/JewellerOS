@@ -223,13 +223,13 @@ export const CustomerLedger: React.FC<CustomerLedgerProps> = ({
   return (
     <div className="space-y-6">
       {/* Header with Title and Add Button */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-2 border-b border-white/[0.05]">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-3 border-b border-[var(--border-subtle)]">
         <div>
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
-            Customer Directory & Purchase Ledger
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+            Customer Directory &amp; Udhar Khata
           </h1>
-          <p className="text-xs text-[var(--text-tertiary)] mt-0.5">
-            Counter walk-in profiles, tax invoices, purchase history, and store credits
+          <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] mt-1">
+            Counter walk-in profiles, tax invoices, outstanding ledger balances, and WhatsApp statements
           </p>
         </div>
 
@@ -245,19 +245,19 @@ export const CustomerLedger: React.FC<CustomerLedgerProps> = ({
 
       {/* Aggregate Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-5 rounded-xl bg-[var(--surface-primary)] border border-white/[0.06] space-y-1">
-          <span className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
+        <div className="p-5 rounded-xl bg-[var(--surface-primary)] border border-[var(--border-subtle)] space-y-1">
+          <span className="text-xs font-semibold text-[var(--text-secondary)]">
             Total Registered Clients
           </span>
-          <div className="text-2xl font-semibold text-[var(--text-primary)] num-tabular">
+          <div className="text-2xl font-bold text-[var(--text-primary)] num-tabular">
             {customers.length}
           </div>
-          <span className="text-[11px] text-[var(--text-secondary)] block">
+          <span className="text-xs text-[var(--text-tertiary)] block">
             Across {new Set(customers.map((c) => c.city)).size} Cities
           </span>
         </div>
 
-        <div className="p-5 rounded-xl bg-[var(--surface-primary)] border border-white/[0.06] space-y-1">
+        <div className="p-5 rounded-xl bg-[var(--surface-primary)] border border-[var(--border-subtle)] space-y-1">
           <span className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
             Lifetime Sales Value
           </span>

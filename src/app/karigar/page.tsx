@@ -80,13 +80,6 @@ function KarigarContent() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-bold text-[var(--text-primary)]">Karigar & Bullion Manufacturing Ledger</h1>
-        <p className="text-xs text-[var(--text-tertiary)] mt-1">
-          24K pure bullion issuance, Ghat/wastage reconciliation, artisan job cards, and hallmarking progress.
-        </p>
-      </div>
-
       <KarigarManager
         karigars={karigars}
         transactions={karigarTxns}

@@ -41,7 +41,7 @@ export const GlassButton = React.forwardRef<HTMLButtonElement, GlassButtonProps>
             "bg-[var(--surface-secondary)] text-[var(--text-primary)] border border-[var(--border-subtle)] hover:bg-[var(--surface-tertiary)] hover:border-[var(--border-strong)]",
 
           variant === "gold-outline" &&
-            "border border-[var(--accent-brand-border)] text-[var(--accent-emerald)] bg-[var(--accent-brand-soft)] hover:brightness-95",
+            "border border-[var(--accent-gold-border)] text-[var(--accent-gold-text)] bg-[var(--accent-gold-soft)] hover:brightness-95",
 
           variant === "ghost" &&
             "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-secondary)]",

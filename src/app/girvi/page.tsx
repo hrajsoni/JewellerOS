@@ -30,13 +30,6 @@ function GirviContent() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-bold text-[var(--text-primary)]">Girvi & Gold Loans (Pawn Brokering)</h1>
-        <p className="text-xs text-[var(--text-tertiary)] mt-1">
-          Indian Sarafa monthly interest calculation, sealed vault packet numbering, and statutory Form 7 pledge tickets.
-        </p>
-      </div>
-
       <GirviManager
         loans={girviLoans}
         onAddLoan={handleAddLoan}

@@ -23,13 +23,6 @@ function SettingsContent() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-bold text-[var(--text-primary)]">Showroom Settings & Subscription Billing</h1>
-        <p className="text-xs text-[var(--text-tertiary)] mt-1">
-          Store master identity, thermal printer templates, cloud backups, multi-branch setup, and Razorpay SaaS plan management.
-        </p>
-      </div>
-
       <SettingsManager
         initialSettings={showroomSettings}
         tenantId={activeTenant.id}

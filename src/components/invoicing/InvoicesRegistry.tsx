@@ -41,13 +41,13 @@ export const InvoicesRegistry: React.FC<InvoicesRegistryProps> = ({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-3 pb-2 border-b border-white/[0.05]">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-[var(--border-subtle)]">
         <div>
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
-            Invoice Registry & Counter Bills
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+            Invoice Registry &amp; Counter Bills
           </h1>
-          <p className="text-xs text-[var(--text-tertiary)] mt-0.5">
-            Immutable transaction records with locked gold & silver rate snapshots
+          <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] mt-1">
+            Immutable transaction records with locked gold &amp; silver rate snapshots
           </p>
         </div>
         <GlassButton
@@ -71,24 +71,24 @@ export const InvoicesRegistry: React.FC<InvoicesRegistryProps> = ({
       </div>
 
       {/* Invoices Table */}
-      <div className="rounded-xl border border-white/[0.06] bg-[var(--surface-primary)] overflow-hidden">
+      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-primary)] overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-white/[0.06] text-[var(--text-tertiary)] uppercase tracking-wider text-[11px] bg-black/20">
+              <tr className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)] uppercase tracking-wider text-[11px] bg-[var(--surface-secondary)]">
                 <th className="py-3 px-4 font-semibold">Bill No.</th>
                 <th className="py-3 px-4 font-semibold">Date</th>
                 <th className="py-3 px-4 font-semibold">Customer</th>
-                <th className="py-3 px-4 font-semibold">Items & Net Wt</th>
+                <th className="py-3 px-4 font-semibold">Items &amp; Net Wt</th>
                 <th className="py-3 px-4 font-semibold text-right">Amount (₹)</th>
                 <th className="py-3 px-4 font-semibold text-center">Status</th>
                 <th className="py-3 px-4 font-semibold text-right">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/[0.04]">
+            <tbody className="divide-y divide-[var(--border-subtle)]">
               {filteredInvoices.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-[var(--text-tertiary)]">
+                  <td colSpan={7} className="py-10 text-center text-xs text-[var(--text-secondary)]">
                     No matching invoices found.
                   </td>
                 </tr>
@@ -101,7 +101,7 @@ export const InvoicesRegistry: React.FC<InvoicesRegistryProps> = ({
                   return (
                     <tr
                       key={inv.id}
-                      className="hover:bg-white/[0.02] transition-colors group cursor-pointer"
+                      className="hover:bg-[var(--surface-secondary)]/60 transition-colors group cursor-pointer"
                       onClick={() => onSelectInvoice(inv)}
                     >
                       <td className="py-3.5 px-4 font-mono font-semibold text-[var(--text-primary)]">
@@ -111,18 +111,20 @@ export const InvoicesRegistry: React.FC<InvoicesRegistryProps> = ({
                         {inv.invoiceDate}
                       </td>
                       <td className="py-3.5 px-4">
-                        <div className="font-medium text-[var(--text-primary)]">
+                        <div className="font-semibold text-[var(--text-primary)]">
                           {inv.customer.name}
                         </div>
-                        <div className="text-[11px] text-[var(--text-tertiary)]">
-                          {inv.customer.phone}
-                        </div>
+                        {inv.customer.phone && (
+                          <div className="text-[11px] text-[var(--text-secondary)]">
+                            {inv.customer.phone}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3.5 px-4">
-                        <div className="text-[var(--text-secondary)]">
+                        <div className="font-medium text-[var(--text-primary)]">
                           {inv.items.map((i) => i.name).join(", ")}
                         </div>
-                        <div className="text-[11px] text-[#DFC488] font-mono">
+                        <div className="text-[11px] text-[var(--accent-gold-text)] font-mono font-medium">
                           {formatGrams(totalGrams)}
                         </div>
                       </td>
@@ -130,7 +132,7 @@ export const InvoicesRegistry: React.FC<InvoicesRegistryProps> = ({
                         {formatINR(inv.grandTotal)}
                       </td>
                       <td className="py-3.5 px-4 text-center">
-                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium bg-emerald-950/40 text-[var(--accent-emerald)] border border-emerald-500/20 uppercase">
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)] border border-[var(--accent-emerald-border)] capitalize">
                           {inv.status}
                         </span>
                       </td>
@@ -140,10 +142,10 @@ export const InvoicesRegistry: React.FC<InvoicesRegistryProps> = ({
                             e.stopPropagation();
                             onSelectInvoice(inv);
                           }}
-                          className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[#DFC488] hover:bg-white/[0.05] transition-colors"
+                          className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-secondary)] transition-colors"
                           title="Print / View Invoice"
                         >
-                          <Printer size={14} />
+                          <Printer size={15} />
                         </button>
                       </td>
                     </tr>

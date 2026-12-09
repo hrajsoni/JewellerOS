@@ -352,13 +352,13 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
   return (
     <div className="space-y-6">
       {/* Top Banner & KPI Stat Cards */}
-      <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-4 pb-2 border-b border-white/[0.05]">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-3 border-b border-[var(--border-subtle)]">
         <div>
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
-            Purchases & Supplier Management (खरीद एवं सप्लायर खाता)
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+            Purchases &amp; Suppliers (खरीद एवं सप्लायर खाता)
           </h1>
-          <p className="text-xs text-[var(--text-tertiary)] mt-0.5">
-            Purchase bills, bullion ledger liabilities, and automated inventory stock inwarding
+          <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] mt-1">
+            Simple parcha bills, bullion ledger liabilities, and automated inventory stock inwarding
           </p>
         </div>
 
@@ -752,10 +752,10 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
               <button
                 type="button"
                 onClick={() => setIsSimpleParchaMode(true)}
-                className={`px-2.5 py-1 rounded text-[11px] font-medium ${
+                className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
                   isSimpleParchaMode
-                    ? "bg-[var(--accent-cta)] text-white"
-                    : "text-[var(--text-secondary)]"
+                    ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 Simple Parcha
@@ -763,10 +763,10 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
               <button
                 type="button"
                 onClick={() => setIsSimpleParchaMode(false)}
-                className={`px-2.5 py-1 rounded text-[11px] font-medium ${
+                className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
                   !isSimpleParchaMode
-                    ? "bg-[var(--accent-cta)] text-white"
-                    : "text-[var(--text-secondary)]"
+                    ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 Detailed Items ({purchaseItems.length})
