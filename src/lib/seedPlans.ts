@@ -22,13 +22,13 @@ export interface DefaultPlanDef {
 
 export const DEFAULT_PLANS: DefaultPlanDef[] = [
   {
-    name: "Free Trial (14 Days)",
+    name: "Free Trial (30 Days)",
     slug: "trial",
-    description: "Full-feature 14-day evaluation for jewellers exploring JewelleryOS capabilities.",
-    badge: "14-Day Free Trial",
+    description: "Full-feature 30-day evaluation for jewellers exploring JewelBill capabilities.",
+    badge: "30-Day Free Trial",
     monthlyPrice: 0,
     yearlyPrice: 0,
-    trialDays: 14,
+    trialDays: 30,
     sortOrder: 0,
     isPublished: true,
     entitlements: [

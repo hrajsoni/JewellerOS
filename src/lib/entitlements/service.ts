@@ -23,14 +23,15 @@ export async function getBusinessSubscription(
   });
 
   if (!sub) {
-    // If no subscription exists, auto-provision a standard 14-day evaluation trial
+    // If no subscription exists, auto-provision a standard 30-day evaluation trial
     const trialPlan = await dbClient.plan.findUnique({
       where: { slug: "trial" },
       include: { entitlements: true },
     });
     if (trialPlan) {
       const now = new Date();
-      const trialEndsAt = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000);
+      const trialDays = Math.max(30, trialPlan.trialDays || 30);
+      const trialEndsAt = new Date(now.getTime() + trialDays * 24 * 60 * 60 * 1000);
       try {
         const newSub = await dbClient.businessSubscription.create({
           data: {
@@ -41,7 +42,7 @@ export async function getBusinessSubscription(
             currentPeriodStart: now,
             currentPeriodEnd: trialEndsAt,
             agreedPrice: trialPlan.monthlyPrice,
-            notes: "Automatic 14-day evaluation trial initialized",
+            notes: "Automatic 30-day evaluation trial initialized",
           },
           include: {
             plan: { include: { entitlements: true } },

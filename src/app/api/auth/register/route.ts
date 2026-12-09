@@ -147,7 +147,7 @@ export async function POST(request: Request) {
 
         if (trialPlan) {
           const now = new Date();
-          const trialDays = trialPlan.trialDays || 14;
+          const trialDays = Math.max(30, trialPlan.trialDays || 30);
           const trialEnds = new Date(now.getTime() + trialDays * 24 * 60 * 60 * 1000);
 
           const subscription = await tx.businessSubscription.create({

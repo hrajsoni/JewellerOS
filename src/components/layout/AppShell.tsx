@@ -21,7 +21,17 @@ import {
   Package,
   Users,
   Menu,
+  Lock,
+  Sparkles,
+  AlertTriangle,
 } from "lucide-react";
+
+const ROUTE_FEATURE_MAP: Record<string, { key: string; label: string }> = {
+  "/girvi": { key: "module.girvi", label: "Girvi & Gold Loans" },
+  "/karigar": { key: "module.karigar", label: "Karigar & Job Work" },
+  "/wholesale": { key: "module.consignment", label: "Wholesale & Len-Den" },
+  "/reports": { key: "module.advanced_reports", label: "Advanced Reports & Analytics" },
+};
 
 interface AppShellContentProps {
   children: React.ReactNode;
@@ -43,6 +53,10 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
     dbSyncStatus,
     setGoldRate,
     setSilverRate,
+    planFeatures,
+    planStatus,
+    planName,
+    trialDaysRemaining,
   } = useShowroom();
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -82,6 +96,13 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
     { label: "Inventory", href: "/inventory", icon: Package },
     { label: "Customers", href: "/customers", icon: Users },
   ];
+
+  const isSuspendedLock =
+    planStatus === "SUSPENDED" && pathname !== "/settings" && pathname !== "/billing";
+  const matchedFeature = ROUTE_FEATURE_MAP[pathname];
+  const isFeatureLocked = matchedFeature
+    ? planFeatures[matchedFeature.key] === false
+    : false;
 
   return (
     <div className="min-h-screen flex bg-[var(--canvas-bg)] text-[var(--text-primary)] overflow-x-hidden">
@@ -164,9 +185,83 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
           </div>
         )}
 
+        {/* Subscription Status Strip */}
+        {planStatus === "TRIALING" && pathname !== "/billing" && (
+          <div className="bg-[var(--accent-gold-soft)] border-b border-[var(--accent-gold-border)] px-4 py-1.5 text-[11px] text-[var(--accent-gold-text)] flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <Sparkles size={13} className="shrink-0" />
+              <span>
+                <strong>30-Day Free Trial</strong>
+                {typeof trialDaysRemaining === "number"
+                  ? ` · ${trialDaysRemaining} ${trialDaysRemaining === 1 ? "day" : "days"} remaining`
+                  : ""}
+              </span>
+            </div>
+            <button
+              onClick={() => router.push("/billing")}
+              className="px-2.5 py-0.5 rounded-md bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold text-[11px] hover:opacity-90 transition-opacity"
+            >
+              Upgrade Plan
+            </button>
+          </div>
+        )}
+
+        {(planStatus === "EXPIRED" || planStatus === "SUSPENDED") && pathname !== "/billing" && (
+          <div className="bg-red-500/10 border-b border-red-500/25 px-4 py-1.5 text-[11px] text-red-600 dark:text-red-400 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <AlertTriangle size={13} className="shrink-0" />
+              <span>
+                {planStatus === "SUSPENDED"
+                  ? "Showroom subscription is suspended by platform administration. Contact support or review billing."
+                  : "Your 30-day free trial has expired. Upgrade a plan to unlock all showroom modules."}
+              </span>
+            </div>
+            <button
+              onClick={() => router.push("/billing")}
+              className="px-2.5 py-0.5 rounded-md bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold text-[11px] hover:opacity-90 transition-opacity"
+            >
+              View Plans
+            </button>
+          </div>
+        )}
+
         {/* Page Content (padded bottom for mobile nav bar on < lg) */}
         <main className="flex-1 p-3.5 sm:p-5 lg:p-7 pb-24 lg:pb-8 max-w-7xl mx-auto w-full min-w-0">
-          <PageTransition routeKey={pathname}>{children}</PageTransition>
+          {isSuspendedLock || isFeatureLocked ? (
+            <div className="max-w-lg mx-auto mt-10 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-primary)] p-7 text-center shadow-sm space-y-4">
+              <div className="w-12 h-12 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
+                <Lock size={22} />
+              </div>
+              <div className="space-y-1.5">
+                <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+                  {isSuspendedLock
+                    ? "Showroom Access Paused"
+                    : `${matchedFeature?.label || "Module"} is Locked`}
+                </h2>
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                  {isSuspendedLock
+                    ? "This showroom account is currently suspended. Please settle any pending balance or contact JewelBill support to restore access."
+                    : `Your current plan (${planName || "Free Trial"}) does not include ${matchedFeature?.label || "this module"}. Upgrade to Growth or Enterprise to unlock it immediately.`}
+                </p>
+              </div>
+              <div className="flex items-center justify-center gap-2.5 pt-1">
+                <button
+                  onClick={() => router.push("/billing")}
+                  className="px-4 py-2 rounded-lg bg-[var(--accent-cta)] text-[var(--accent-cta-text)] text-xs font-semibold hover:opacity-90 transition-opacity"
+                >
+                  Upgrade Plan
+                </button>
+                <button
+                  onClick={() => router.push("/settings")}
+                  className="px-4 py-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-secondary)] text-[var(--text-primary)] text-xs font-medium hover:bg-[var(--surface-tertiary)] transition-colors"
+                >
+                  Open Settings
+                </button>
+              </div>
+            </div>
+          ) : (
+            <PageTransition routeKey={pathname}>{children}</PageTransition>
+          )}
         </main>
       </div>
 

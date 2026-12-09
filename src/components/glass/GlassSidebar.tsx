@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { useAuth } from "../../modules/auth/AuthContext";
+import { useShowroom } from "../../context/ShowroomContext";
 import { PermissionKey } from "../../modules/auth/types";
 import { getRoleBadgeColor } from "../../modules/auth/permissions";
 import { GlassBadge } from "./GlassBadge";
@@ -36,6 +37,7 @@ export interface NavItem {
   href: string;
   icon: React.ComponentType<{ size?: number; className?: string }>;
   requiredPermission?: PermissionKey;
+  requiredFeature?: string;
 }
 
 export const NAV_ITEMS: NavItem[] = [
@@ -45,14 +47,14 @@ export const NAV_ITEMS: NavItem[] = [
   { name: "Inventory", href: "/inventory", icon: Package },
   { name: "Catalogue", href: "/catalogue", icon: Tag },
   { name: "Customers", href: "/customers", icon: Users },
-  { name: "Girvi Loans", href: "/girvi", icon: Landmark, requiredPermission: "MANAGE_GIRVI" },
-  { name: "Karigar", href: "/karigar", icon: Hammer, requiredPermission: "MANAGE_KARIGAR" },
+  { name: "Girvi Loans", href: "/girvi", icon: Landmark, requiredPermission: "MANAGE_GIRVI", requiredFeature: "module.girvi" },
+  { name: "Karigar", href: "/karigar", icon: Hammer, requiredPermission: "MANAGE_KARIGAR", requiredFeature: "module.karigar" },
   { name: "Purchases", href: "/purchases", icon: Truck, requiredPermission: "VIEW_PURCHASE_COSTS" },
-  { name: "Wholesale", href: "/wholesale", icon: FileSpreadsheet, requiredPermission: "VIEW_PURCHASE_COSTS" },
+  { name: "Wholesale", href: "/wholesale", icon: FileSpreadsheet, requiredPermission: "VIEW_PURCHASE_COSTS", requiredFeature: "module.consignment" },
   { name: "Repairs", href: "/repairs", icon: Wrench },
   { name: "Accounts", href: "/accounts", icon: BookOpen, requiredPermission: "VIEW_OWNER_REPORTS" },
   { name: "Staff & Payroll", href: "/staff", icon: Briefcase, requiredPermission: "MANAGE_EMPLOYEES" },
-  { name: "Reports", href: "/reports", icon: BarChart3, requiredPermission: "VIEW_OWNER_REPORTS" },
+  { name: "Reports", href: "/reports", icon: BarChart3, requiredPermission: "VIEW_OWNER_REPORTS", requiredFeature: "module.advanced_reports" },
   { name: "Settings", href: "/settings", icon: Settings },
 ];
 
@@ -77,6 +79,7 @@ export const GlassSidebar: React.FC<GlassSidebarProps> = ({
   isDrawer = false,
 }) => {
   const { user, role, hasPermission, openLoginModal, logout } = useAuth();
+  const { planFeatures, planStatus } = useShowroom();
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     if (typeof window !== "undefined") {
       return window.localStorage.getItem("jewelbill_sidebar_collapsed") === "true";
@@ -153,6 +156,9 @@ export const GlassSidebar: React.FC<GlassSidebarProps> = ({
           const isRestricted = item.requiredPermission
             ? !hasPermission(item.requiredPermission)
             : false;
+          const isPlanLocked =
+            (planStatus === "SUSPENDED" && item.href !== "/settings") ||
+            (item.requiredFeature ? planFeatures[item.requiredFeature] === false : false);
 
           return (
             <button
@@ -169,13 +175,15 @@ export const GlassSidebar: React.FC<GlassSidebarProps> = ({
                 isCompact && "justify-center px-0",
                 isActive
                   ? "bg-[var(--surface-secondary)] text-[var(--text-primary)] font-semibold"
-                  : isRestricted
-                  ? "text-[var(--text-tertiary)] opacity-65 hover:opacity-100 hover:bg-[var(--surface-secondary)]/60"
+                  : isRestricted || isPlanLocked
+                  ? "text-[var(--text-tertiary)] opacity-75 hover:opacity-100 hover:bg-[var(--surface-secondary)]/60"
                   : "text-[var(--text-secondary)] font-medium hover:text-[var(--text-primary)] hover:bg-[var(--surface-secondary)]/70"
               )}
               title={
                 isRestricted
                   ? `${item.name} · Switch staff profile to access`
+                  : isPlanLocked
+                  ? `${item.name} · Upgrade plan to unlock`
                   : item.name
               }
             >
@@ -194,6 +202,12 @@ export const GlassSidebar: React.FC<GlassSidebarProps> = ({
                   size={11}
                   className="text-[var(--text-tertiary)] shrink-0 ml-auto"
                 />
+              )}
+              {!isCompact && !isRestricted && isPlanLocked && (
+                <span className="ml-auto inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 shrink-0">
+                  <Lock size={9} />
+                  Plan
+                </span>
               )}
             </button>
           );

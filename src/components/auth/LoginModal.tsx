@@ -942,7 +942,7 @@ export const AuthGateScreen: React.FC = () => {
         <AuthPanels isGateMode />
 
         <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-tertiary)]">
-          <span>14-Day Free Trial · GST & BIS HUID Compliant</span>
+          <span>30-Day Free Trial · GST &amp; BIS HUID Compliant</span>
           <div className="flex items-center gap-3">
             <Link href="/terms" className="hover:text-[var(--accent-gold-text)] transition-colors">
               Terms

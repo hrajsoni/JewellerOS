@@ -54,6 +54,10 @@ export interface ShowroomContextType {
   addStockItem: (item: StockItem) => Promise<void>;
   updateStockItem: (id: string, updates: Partial<StockItem>) => Promise<void>;
   recordNewInvoice: (invoice: FinalizedInvoice, userId?: string) => Promise<void>;
+  planFeatures: Record<string, boolean>;
+  planStatus: string | null;
+  planName: string | null;
+  trialDaysRemaining: number | null;
 }
 
 const ShowroomContext = createContext<ShowroomContextType | null>(null);
@@ -80,6 +84,10 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   }, [theme]);
   const [dbSyncStatus, setDbSyncStatus] = useState<"connecting" | "connected" | "syncing" | "offline">("connecting");
+  const [planFeatures, setPlanFeatures] = useState<Record<string, boolean>>({});
+  const [planStatus, setPlanStatus] = useState<string | null>(null);
+  const [planName, setPlanName] = useState<string | null>(null);
+  const [trialDaysRemaining, setTrialDaysRemaining] = useState<number | null>(null);
 
   const [goldRate, setGoldRate] = useState<number>(() => {
     if (typeof window !== "undefined") return getLatestMetalRates().gold24k;
@@ -151,6 +159,32 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const refreshData = useCallback(async () => {
     if (!isAuthenticated || !user.businessId) return;
     setDbSyncStatus("connecting");
+
+    // Non-blocking entitlement fetch so UI knows plan status & module locks
+    fetch(`/api/billing/subscription?businessId=${encodeURIComponent(user.businessId)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((subData) => {
+        const summary = subData?.summary;
+        if (!summary) return;
+        if (summary.features && typeof summary.features === "object") {
+          setPlanFeatures(summary.features);
+        }
+        const sub = summary.subscription;
+        if (sub) {
+          setPlanStatus(sub.status ?? null);
+          setPlanName(sub.planName ?? null);
+          if (sub.status === "TRIALING" && sub.trialEndsAt) {
+            const diffMs = new Date(sub.trialEndsAt).getTime() - Date.now();
+            setTrialDaysRemaining(Math.max(0, Math.ceil(diffMs / (1000 * 60 * 60 * 24))));
+          } else {
+            setTrialDaysRemaining(null);
+          }
+        }
+      })
+      .catch(() => {
+        // Keep safe defaults when offline
+      });
+
     try {
       const data = await neonApi.bootstrap(user.businessId);
       if (data && data.success) {
@@ -264,6 +298,10 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         addStockItem,
         updateStockItem,
         recordNewInvoice,
+        planFeatures,
+        planStatus,
+        planName,
+        trialDaysRemaining,
       }}
     >
       {children}
