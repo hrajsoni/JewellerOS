@@ -98,9 +98,20 @@ export async function POST(request: Request) {
         : {}),
       expiresInSeconds: 600,
     });
-  } catch (error) {
+  } catch (error: any) {
+    const msg = error?.message || String(error);
+    const isDbError =
+      msg.includes("Prisma") ||
+      msg.includes("database") ||
+      msg.includes("Can't reach") ||
+      msg.includes("Environment variable not found: DATABASE_URL");
     return NextResponse.json(
-      { error: "Failed to generate and send OTP.", details: String(error) },
+      {
+        error: isDbError
+          ? "Database connection failed. Check DATABASE_URL in your environment variables."
+          : `Failed to generate and send OTP: ${msg.slice(0, 140)}`,
+        details: msg,
+      },
       { status: 500 }
     );
   }
