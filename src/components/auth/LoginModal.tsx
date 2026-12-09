@@ -373,7 +373,7 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
             }}
             className={`py-2 px-2 rounded-lg text-xs font-semibold transition-all ${
               activeTab === "quick_switch"
-                ? "bg-[var(--accent-gold)] text-[var(--text-inverse)] shadow-sm"
+                ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] shadow-sm"
                 : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
@@ -388,7 +388,7 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
           }}
           className={`py-2 px-2 rounded-lg text-xs font-semibold transition-all ${
             activeTab === "pin_login"
-              ? "bg-[var(--accent-gold)] text-[var(--text-inverse)] shadow-sm"
+              ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] shadow-sm"
               : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           }`}
         >
@@ -402,7 +402,7 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
           }}
           className={`py-2 px-2 rounded-lg text-xs font-semibold transition-all ${
             activeTab === "otp_login"
-              ? "bg-[var(--accent-gold)] text-[var(--text-inverse)] shadow-sm"
+              ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] shadow-sm"
               : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           }`}
         >
@@ -416,7 +416,7 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
           }}
           className={`py-2 px-2 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 ${
             activeTab === "signup"
-              ? "bg-[var(--accent-gold)] text-[var(--text-inverse)] shadow-sm"
+              ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] shadow-sm"
               : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           }`}
         >
@@ -915,12 +915,12 @@ export const AuthGateScreen: React.FC = () => {
       <div className="w-full max-w-lg rounded-2xl glass-elevated p-5 sm:p-8 space-y-5 sm:space-y-6">
         <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[var(--accent-gold)] flex items-center justify-center text-[var(--text-inverse)] shadow-sm shrink-0">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[var(--accent-cta)] flex items-center justify-center text-[var(--accent-cta-text)] shadow-sm shrink-0">
               <Crown size={20} />
             </div>
             <div className="min-w-0">
               <h1 className="text-base sm:text-lg font-semibold tracking-tight text-[var(--text-primary)]">
-                JewelBill <span className="text-[var(--accent-gold-text)]">· Showroom Access</span>
+                JewelBill <span className="text-[var(--accent-emerald)]">· Showroom Access</span>
               </h1>
               <p className="text-xs text-[var(--text-tertiary)]">
                 Sign in with your PIN or OTP, or register a new jewellery showroom.
@@ -931,8 +931,8 @@ export const AuthGateScreen: React.FC = () => {
           <button
             type="button"
             onClick={toggleTheme}
-            className="p-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-secondary)] text-[var(--accent-gold-text)] hover:bg-[var(--surface-tertiary)] transition-colors shrink-0"
-            title={theme === "dark" ? "Switch to Daylight Mode" : "Switch to Graphite Dark Mode"}
+            className="p-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-secondary)] text-[var(--text-primary)] hover:bg-[var(--surface-tertiary)] transition-colors shrink-0"
+            title={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
             aria-label="Toggle theme"
           >
             {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}

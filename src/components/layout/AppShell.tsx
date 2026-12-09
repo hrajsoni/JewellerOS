@@ -10,6 +10,7 @@ import { JewellerSwitcherModal } from "../tenants/JewellerSwitcherModal";
 import { MetalRatesModal } from "../rates/MetalRatesModal";
 import { LoginModal, AuthGateScreen } from "../auth/LoginModal";
 import { CommandPalette } from "../search/CommandPalette";
+import { PageTransition } from "../motion/MotionPrimitives";
 import { registerNewTenant } from "../../modules/tenants/store";
 import { RegisterJewellerInput } from "../../modules/tenants/types";
 import {
@@ -125,6 +126,7 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
                 ownerName={activeTenant.ownerName}
                 activeTab={pathname}
                 onSelectTab={handleSelectTab}
+                isDrawer
                 onOpenShowroomSwitcher={() => {
                   setIsMobileMenuOpen(false);
                   setIsTenantModalOpen(true);
@@ -163,8 +165,8 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
         )}
 
         {/* Page Content (padded bottom for mobile nav bar on < lg) */}
-        <main className="flex-1 p-3.5 sm:p-5 lg:p-8 pb-24 lg:pb-8 max-w-7xl mx-auto w-full min-w-0">
-          {children}
+        <main className="flex-1 p-3.5 sm:p-5 lg:p-7 pb-24 lg:pb-8 max-w-7xl mx-auto w-full min-w-0">
+          <PageTransition routeKey={pathname}>{children}</PageTransition>
         </main>
       </div>
 

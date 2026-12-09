@@ -1,11 +1,18 @@
 import type { Metadata, Viewport } from "next";
+import { Inter } from "next/font/google";
 import "./globals.css";
 import { PwaRegister } from "../components/pwa/PwaRegister";
 
+const inter = Inter({
+  subsets: ["latin"],
+  variable: "--font-inter",
+  display: "swap",
+});
+
 export const metadata: Metadata = {
-  title: "JewelleryOS · Liquid Glass Jewellery Management SaaS",
+  title: "JewelBill · Jewellery Intelligence & ERP",
   description:
-    "Next-generation Indian jewellery retail operating system with obsidian glass interface, instant counter pricing engine, and verified financial billing.",
+    "Modern Indian jewellery retail intelligence platform with instant POS billing, Sarafa ledger, HUID inventory, and real-time analytics.",
   manifest: "/manifest.json",
   icons: {
     icon: "/icon.svg",
@@ -13,13 +20,13 @@ export const metadata: Metadata = {
   },
   appleWebApp: {
     capable: true,
-    statusBarStyle: "black-translucent",
-    title: "JewelleryOS",
+    statusBarStyle: "default",
+    title: "JewelBill",
   },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#F5F3EE",
+  themeColor: "#F5F6F7",
   width: "device-width",
   initialScale: 1,
   maximumScale: 5,
@@ -32,8 +39,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className="light" data-theme="light" suppressHydrationWarning>
-      <body className="min-h-screen bg-[var(--canvas-bg)] text-[var(--text-primary)] antialiased">
+    <html lang="en" className={`light ${inter.variable}`} data-theme="light" suppressHydrationWarning>
+      <body className="min-h-screen bg-[var(--canvas-bg)] text-[var(--text-primary)] font-sans antialiased">
         <PwaRegister />
         {children}
       </body>

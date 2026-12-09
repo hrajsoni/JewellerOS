@@ -1,136 +1,149 @@
 /**
  * JewelBill Design System Tokens
- * Natural Heritage Luxury Palette — Crisp Daylight Showroom (Light) & Warm Graphite (Dark)
+ * Inspired by Zajno Skymetrics — Crisp Architectural Light (#F5F6F7 / #FFFFFF)
+ * & Neutral Charcoal Dark (#121315 / #1B1C1E) with Fresh Mint-Emerald (#48B774)
  */
 
 :root,
 [data-theme="light"] {
-  /* Daylight Showroom (Warm Linen & Crisp White) */
-  --canvas-bg: #F5F3EE;
+  /* Crisp Studio Canvas & Cards */
+  --canvas-bg: #F5F6F7;
   --surface-primary: #FFFFFF;
-  --surface-secondary: #EDEAE2;
-  --surface-tertiary: #E3DFD4;
+  --surface-sidebar: #FFFFFF;
+  --surface-secondary: #F1F2F4;
+  --surface-tertiary: #E7E9ED;
 
-  /* Editorial Typography (High-Contrast WCAG AA+) */
-  --text-primary: #181612;
-  --text-secondary: #524E47;
-  --text-tertiary: #736D64;
+  /* Editorial Ink Typography */
+  --text-primary: #141517;
+  --text-secondary: #686E78;
+  --text-tertiary: #8E939B;
   --text-inverse: #FFFFFF;
 
-  /* Borders */
-  --border-subtle: #E4DFD4;
-  --border-strong: #CEC7B8;
+  /* Hairline Borders */
+  --border-subtle: #EAECEF;
+  --border-strong: #D8DCE3;
 
-  /* Antique Burnished Gold */
-  --accent-gold: #9A6B16;
-  --accent-gold-light: #B38126;
-  --accent-gold-text: #7E540B;
-  --accent-gold-dark: #6D4808;
-  --accent-gold-soft: rgba(154, 107, 22, 0.09);
-  --accent-gold-border: rgba(154, 107, 22, 0.28);
+  /* Primary CTA (Charcoal Ink Pill) & Brand Mint-Emerald */
+  --accent-cta: #191A1C;
+  --accent-cta-hover: #2C2E33;
+  --accent-cta-text: #FFFFFF;
 
-  /* Natural Jewel Semantic Tones */
-  --accent-emerald: #157347;
-  --accent-emerald-soft: rgba(21, 115, 71, 0.09);
-  --accent-emerald-border: rgba(21, 115, 71, 0.24);
+  --accent-brand: #48B774;
+  --accent-brand-soft: #E5F7EC;
+  --accent-brand-border: rgba(72, 183, 116, 0.28);
 
-  --accent-coral: #B91C1C;
-  --accent-coral-soft: rgba(185, 28, 28, 0.08);
-  --accent-coral-border: rgba(185, 28, 28, 0.22);
+  /* Bullion & Sarafa Gold Indicators (Restrained, High-Contrast) */
+  --accent-gold: #D99B26;
+  --accent-gold-light: #F2B84B;
+  --accent-gold-text: #141517;
+  --accent-gold-dark: #94640D;
+  --accent-gold-soft: #F1F2F4;
+  --accent-gold-border: #DCE0E6;
 
-  /* Grounded Card & Surface Tokens */
-  --glass-subtle-bg: #F9F8F5;
-  --glass-subtle-border: #E4DFD4;
+  /* Semantic Status Tones */
+  --accent-emerald: #2E9E5B;
+  --accent-emerald-soft: #E5F7EC;
+  --accent-emerald-border: rgba(46, 158, 91, 0.24);
+
+  --accent-coral: #E05252;
+  --accent-coral-soft: #FCEAEA;
+  --accent-coral-border: rgba(224, 82, 82, 0.24);
+
+  /* Card Shadows & Surfaces */
+  --glass-subtle-bg: #F8F9FA;
+  --glass-subtle-border: #EAECEF;
 
   --glass-panel-bg: #FFFFFF;
-  --glass-panel-border: #E4DFD4;
-  --glass-panel-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.8);
-  --glass-panel-shadow: 0 1px 3px rgba(24, 22, 18, 0.04), 0 8px 24px -12px rgba(24, 22, 18, 0.07);
+  --glass-panel-border: #EAECEF;
+  --glass-panel-highlight: inset 0 0 0 transparent;
+  --glass-panel-shadow: 0 1px 2px rgba(16, 24, 40, 0.03), 0 4px 12px -4px rgba(16, 24, 40, 0.04);
 
   --glass-elevated-bg: #FFFFFF;
-  --glass-elevated-border: #D8D2C5;
-  --glass-elevated-highlight: inset 0 1px 0 rgba(255, 255, 255, 1);
-  --glass-elevated-shadow: 0 16px 40px -12px rgba(24, 22, 18, 0.14), 0 4px 12px -4px rgba(24, 22, 18, 0.06);
+  --glass-elevated-border: #E2E5EA;
+  --glass-elevated-highlight: inset 0 0 0 transparent;
+  --glass-elevated-shadow: 0 20px 50px -12px rgba(16, 24, 40, 0.16), 0 4px 14px -4px rgba(16, 24, 40, 0.06);
 
-  --glass-active-bg: rgba(154, 107, 22, 0.09);
-  --glass-active-border: rgba(154, 107, 22, 0.30);
+  --glass-active-bg: #F1F2F4;
+  --glass-active-border: #D8DCE3;
 
   --glass-input-bg: #FFFFFF;
-  --glass-input-border: #D5CFC2;
-  --glass-input-focus-border: #9A6B16;
-  --glass-input-focus-ring: rgba(154, 107, 22, 0.14);
-
-  --glass-blur-sm: 4px;
-  --glass-blur-md: 8px;
-  --glass-blur-lg: 14px;
+  --glass-input-border: #DCE0E6;
+  --glass-input-focus-border: #191A1C;
+  --glass-input-focus-ring: rgba(25, 26, 28, 0.08);
 }
 
 [data-theme="dark"] {
-  /* Warm Graphite Canvas (Natural Charcoal, No Pitch-Black Neon) */
-  --canvas-bg: #111317;
-  --surface-primary: #181B21;
-  --surface-secondary: #20242C;
-  --surface-tertiary: #292E38;
+  /* Crisp Neutral Charcoal Dark Frame */
+  --canvas-bg: #121315;
+  --surface-primary: #1B1C1E;
+  --surface-sidebar: #18191B;
+  --surface-secondary: #26282C;
+  --surface-tertiary: #303338;
 
-  /* Warm Ivory Typography */
-  --text-primary: #F3EFE6;
-  --text-secondary: #A6AAB5;
-  --text-tertiary: #7D8391;
-  --text-inverse: #111317;
+  /* Crisp Off-White Typography */
+  --text-primary: #F5F6F7;
+  --text-secondary: #9EA3AC;
+  --text-tertiary: #71767F;
+  --text-inverse: #141517;
 
-  /* Borders */
-  --border-subtle: #2A2E38;
-  --border-strong: #3C4250;
+  /* Hairline Borders */
+  --border-subtle: #2A2C30;
+  --border-strong: #3A3D43;
 
-  /* Burnished Fine Gold */
-  --accent-gold: #C69B46;
-  --accent-gold-light: #DFC488;
-  --accent-gold-text: #E2C37B;
-  --accent-gold-dark: #9B762D;
-  --accent-gold-soft: rgba(198, 155, 70, 0.11);
-  --accent-gold-border: rgba(198, 155, 70, 0.28);
+  /* Primary CTA (Crisp White Pill) & Brand Mint-Emerald */
+  --accent-cta: #F5F6F7;
+  --accent-cta-hover: #E2E4E8;
+  --accent-cta-text: #141517;
 
-  /* Restrained Emerald & Coral */
-  --accent-emerald: #39A87A;
-  --accent-emerald-soft: rgba(57, 168, 122, 0.10);
-  --accent-emerald-border: rgba(57, 168, 122, 0.24);
+  --accent-brand: #52C47E;
+  --accent-brand-soft: #1B3124;
+  --accent-brand-border: rgba(82, 196, 126, 0.30);
 
-  --accent-coral: #E46C6C;
-  --accent-coral-soft: rgba(228, 108, 108, 0.10);
-  --accent-coral-border: rgba(228, 108, 108, 0.24);
+  /* Bullion & Gold Indicators */
+  --accent-gold: #F2B84B;
+  --accent-gold-light: #F6CA73;
+  --accent-gold-text: #F5F6F7;
+  --accent-gold-dark: #B78529;
+  --accent-gold-soft: #26282C;
+  --accent-gold-border: #36393F;
 
-  /* Grounded Slate Surfaces */
-  --glass-subtle-bg: rgba(255, 255, 255, 0.025);
-  --glass-subtle-border: #2A2E38;
+  /* Semantic Status Tones */
+  --accent-emerald: #52C47E;
+  --accent-emerald-soft: #1B3124;
+  --accent-emerald-border: rgba(82, 196, 126, 0.28);
 
-  --glass-panel-bg: #181B21;
-  --glass-panel-border: #2A2E38;
-  --glass-panel-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  --glass-panel-shadow: 0 10px 28px -10px rgba(0, 0, 0, 0.45);
+  --accent-coral: #EB5757;
+  --accent-coral-soft: #382022;
+  --accent-coral-border: rgba(235, 87, 87, 0.28);
 
-  --glass-elevated-bg: #1D2028;
-  --glass-elevated-border: #363B48;
-  --glass-elevated-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --glass-elevated-shadow: 0 22px 50px -14px rgba(0, 0, 0, 0.65);
+  /* Grounded Dark Surfaces */
+  --glass-subtle-bg: #161719;
+  --glass-subtle-border: #2A2C30;
 
-  --glass-active-bg: rgba(198, 155, 70, 0.12);
-  --glass-active-border: rgba(198, 155, 70, 0.30);
+  --glass-panel-bg: #1B1C1E;
+  --glass-panel-border: #2A2C30;
+  --glass-panel-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  --glass-panel-shadow: 0 8px 24px -10px rgba(0, 0, 0, 0.45);
 
-  --glass-input-bg: #13161B;
-  --glass-input-border: #303542;
-  --glass-input-focus-border: rgba(198, 155, 70, 0.65);
-  --glass-input-focus-ring: rgba(198, 155, 70, 0.14);
+  --glass-elevated-bg: #1E1F22;
+  --glass-elevated-border: #33363C;
+  --glass-elevated-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --glass-elevated-shadow: 0 24px 60px -14px rgba(0, 0, 0, 0.65);
 
-  --glass-blur-sm: 6px;
-  --glass-blur-md: 12px;
-  --glass-blur-lg: 20px;
+  --glass-active-bg: #26282C;
+  --glass-active-border: #3A3D43;
+
+  --glass-input-bg: #151618;
+  --glass-input-border: #2E3137;
+  --glass-input-focus-border: #52C47E;
+  --glass-input-focus-ring: rgba(82, 196, 126, 0.14);
 }
 
 /* Clean Surface Utility Classes */
 .glass-panel {
   background: var(--glass-panel-bg);
   border: 1px solid var(--glass-panel-border);
-  box-shadow: var(--glass-panel-highlight), var(--glass-panel-shadow);
+  box-shadow: var(--glass-panel-shadow);
 }
 
 .glass-subtle {
@@ -141,7 +154,7 @@
 .glass-elevated {
   background: var(--glass-elevated-bg);
   border: 1px solid var(--glass-elevated-border);
-  box-shadow: var(--glass-elevated-highlight), var(--glass-elevated-shadow);
+  box-shadow: var(--glass-elevated-shadow);
 }
 
 /* Form Controls */
@@ -149,7 +162,7 @@
   background: var(--glass-input-bg);
   border: 1px solid var(--glass-input-border);
   color: var(--text-primary);
-  transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+  transition: border-color 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .glass-input:focus {
@@ -164,7 +177,6 @@
   font-feature-settings: "tnum";
 }
 
-/* Quiet hairline dividers */
 .hairline-b {
   border-bottom: 1px solid var(--border-subtle);
 }

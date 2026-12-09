@@ -15,11 +15,12 @@
     background-color: var(--canvas-bg);
     color: var(--text-primary);
     min-height: 100vh;
-    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-family: var(--font-inter), "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
     overflow-x: hidden;
+    transition: background-color 0.25s cubic-bezier(0.22, 1, 0.36, 1), color 0.25s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   /* Native form controls respect active theme */
@@ -91,7 +92,7 @@
     background-color: rgba(24, 22, 18, 0.065) !important;
   }
 
-  /* Convert dark translucent panels & code boxes (excluding fixed modal backdrops) into warm parchment surfaces */
+  /* Convert dark translucent panels & code boxes (excluding fixed modal backdrops) into clean cool-gray surfaces */
   .bg-black\/20:not(.fixed),
   .bg-black\/30:not(.fixed),
   .bg-black\/40:not(.fixed),
@@ -101,7 +102,7 @@
   .bg-\[\#0D0E12\],
   .bg-\[\#12141A\],
   .bg-\[\#1A1813\]\/70 {
-    background-color: #EDEAE2 !important;
+    background-color: #F1F2F4 !important;
   }
 
   /* Crisp hairline borders in light mode */
@@ -117,14 +118,14 @@
   .border-white\/20,
   .divide-white\/\[0\.04\] > :not(:last-child),
   .divide-white\/\[0\.06\] > :not(:last-child) {
-    border-color: #E2DDD2 !important;
+    border-color: #EAECEF !important;
   }
 
-  /* High-contrast antique gold text on white/ivory surfaces */
+  /* High-contrast text on white surfaces */
   .text-\[\#DFC488\]:not(.bg-\[\#1C1B18\]):not(.bg-\[\#1C1B18\] *),
   .text-\[\#DFC38A\]:not(.bg-\[\#1C1B18\]):not(.bg-\[\#1C1B18\] *),
   .text-\[\#C5A059\] {
-    color: #83560A !important;
+    color: #94640D !important;
   }
 
   /* High-contrast muted ink */

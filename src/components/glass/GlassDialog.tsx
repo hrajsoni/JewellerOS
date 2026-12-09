@@ -1,8 +1,10 @@
 "use client";
 
 import React, { useEffect } from "react";
+import { motion } from "framer-motion";
 import { cn } from "../../lib/utils";
 import { X } from "lucide-react";
+import { ZAJNO_EASE } from "../motion/MotionPrimitives";
 
 export interface GlassDialogProps {
   isOpen: boolean;
@@ -50,9 +52,12 @@ export const GlassDialog: React.FC<GlassDialogProps> = ({
       />
 
       {/* Modal Card */}
-      <div
+      <motion.div
+        initial={{ opacity: 0, scale: 0.98, y: 8 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ duration: 0.22, ease: ZAJNO_EASE }}
         className={cn(
-          "relative z-10 w-full max-h-[90dvh] flex flex-col rounded-2xl glass-elevated p-4 sm:p-6 text-[var(--text-primary)] shadow-2xl transition-all duration-200",
+          "relative z-10 w-full max-h-[90dvh] flex flex-col rounded-2xl glass-elevated p-4 sm:p-6 text-[var(--text-primary)] shadow-2xl",
           maxWidth === "sm" && "max-w-sm",
           maxWidth === "md" && "max-w-md",
           maxWidth === "lg" && "max-w-lg",
@@ -79,7 +84,7 @@ export const GlassDialog: React.FC<GlassDialogProps> = ({
         </div>
 
         <div className="overflow-y-auto flex-1 pr-0.5">{children}</div>
-      </div>
+      </motion.div>
     </div>
   );
 };

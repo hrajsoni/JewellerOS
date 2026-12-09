@@ -33,15 +33,15 @@ export const GlassButton = React.forwardRef<HTMLButtonElement, GlassButtonProps>
           size === "md" && "text-xs sm:text-sm px-4 py-2.5",
           size === "lg" && "text-sm px-5 py-3 font-semibold",
 
-          // Luxury Understated Variants
+          // Zajno Editorial Variants
           variant === "primary" &&
-            "bg-[var(--accent-gold)] text-[var(--text-inverse)] font-semibold hover:brightness-110 active:brightness-95 shadow-sm",
+            "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold hover:bg-[var(--accent-cta-hover)] shadow-sm",
 
           variant === "secondary" &&
             "bg-[var(--surface-secondary)] text-[var(--text-primary)] border border-[var(--border-subtle)] hover:bg-[var(--surface-tertiary)] hover:border-[var(--border-strong)]",
 
           variant === "gold-outline" &&
-            "border border-[var(--accent-gold-border)] text-[var(--accent-gold-text)] bg-[var(--accent-gold-soft)] hover:brightness-95",
+            "border border-[var(--accent-brand-border)] text-[var(--accent-emerald)] bg-[var(--accent-brand-soft)] hover:brightness-95",
 
           variant === "ghost" &&
             "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-secondary)]",

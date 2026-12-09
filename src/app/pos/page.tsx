@@ -59,7 +59,7 @@ function PosContent() {
             onClick={() => setActiveView("calculator")}
             className={`flex items-center gap-2 px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
               activeView === "calculator"
-                ? "bg-[var(--accent-gold)] text-[var(--text-inverse)] shadow-sm"
+                ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] shadow-sm"
                 : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
@@ -70,14 +70,14 @@ function PosContent() {
             onClick={() => setActiveView("billing")}
             className={`flex items-center gap-2 px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all relative ${
               activeView === "billing"
-                ? "bg-[var(--accent-gold)] text-[var(--text-inverse)] shadow-sm"
+                ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] shadow-sm"
                 : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Receipt size={14} />
             <span>Tax Invoice Cart</span>
             {draftItems.length > 0 && (
-              <span className="w-5 h-5 rounded-full bg-[var(--accent-emerald)] text-white text-[10px] font-bold flex items-center justify-center ml-1">
+              <span className="w-5 h-5 rounded-full bg-[var(--accent-brand)] text-white text-[10px] font-bold flex items-center justify-center ml-1">
                 {draftItems.length}
               </span>
             )}
