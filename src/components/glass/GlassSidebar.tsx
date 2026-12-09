@@ -77,7 +77,22 @@ export const GlassSidebar: React.FC<GlassSidebarProps> = ({
   isDrawer = false,
 }) => {
   const { user, role, hasPermission, openLoginModal, logout } = useAuth();
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    if (typeof window !== "undefined") {
+      return window.localStorage.getItem("jewelbill_sidebar_collapsed") === "true";
+    }
+    return false;
+  });
+
+  const handleToggleCollapse = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem("jewelbill_sidebar_collapsed", String(next));
+      }
+      return next;
+    });
+  };
   const roleBadgeColor = getRoleBadgeColor(role);
   const isCompact = !isDrawer && collapsed;
 
@@ -115,7 +130,7 @@ export const GlassSidebar: React.FC<GlassSidebarProps> = ({
         {!isDrawer && (
           <button
             type="button"
-            onClick={() => setCollapsed((c) => !c)}
+            onClick={handleToggleCollapse}
             className={cn(
               "p-1.5 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-secondary)] transition-colors",
               isCompact && "mx-auto"

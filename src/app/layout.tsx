@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import { PwaRegister } from "../components/pwa/PwaRegister";
+import { RootProviders } from "../components/providers/RootProviders";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -42,7 +43,7 @@ export default function RootLayout({
     <html lang="en" className={`light ${inter.variable}`} data-theme="light" suppressHydrationWarning>
       <body className="min-h-screen bg-[var(--canvas-bg)] text-[var(--text-primary)] font-sans antialiased">
         <PwaRegister />
-        {children}
+        <RootProviders>{children}</RootProviders>
       </body>
     </html>
   );

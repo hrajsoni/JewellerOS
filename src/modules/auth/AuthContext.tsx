@@ -102,6 +102,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   useEffect(() => {
     let active = true;
+    if (typeof window !== "undefined" && window.location.pathname.startsWith("/admin")) {
+      setAuthLoading(false);
+      return;
+    }
+
     fetch("/api/auth/me")
       .then(async (res) => {
         if (!res.ok) {

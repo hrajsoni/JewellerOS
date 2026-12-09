@@ -2,8 +2,8 @@
 
 import React, { useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { AuthProvider, useAuth } from "../../modules/auth/AuthContext";
-import { ShowroomProvider, useShowroom } from "../../context/ShowroomContext";
+import { useAuth } from "../../modules/auth/AuthContext";
+import { useShowroom } from "../../context/ShowroomContext";
 import { GlassSidebar } from "../glass/GlassSidebar";
 import { TopRateBar } from "./TopRateBar";
 import { JewellerSwitcherModal } from "../tenants/JewellerSwitcherModal";
@@ -240,11 +240,5 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
 };
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  return (
-    <AuthProvider>
-      <ShowroomProvider>
-        <AppShellContent>{children}</AppShellContent>
-      </ShowroomProvider>
-    </AuthProvider>
-  );
+  return <AppShellContent>{children}</AppShellContent>;
 };
