@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { GlassPanel } from "../glass/GlassPanel";
 import { GlassButton } from "../glass/GlassButton";
+import { GlassSelect } from "../glass/GlassSelect";
 import { GlassBadge } from "../glass/GlassBadge";
 
 export interface SubscriptionBillingManagerProps {
@@ -626,15 +627,17 @@ export const SubscriptionBillingManager: React.FC<SubscriptionBillingManagerProp
                     </div>
 
                     <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                      <select
+                      <GlassSelect
+                        size="sm"
+                        className="min-w-[230px]"
                         value={paymentMethod}
-                        onChange={(e) => setPaymentMethod(e.target.value)}
-                        className="p-2 bg-black/60 border border-white/[0.1] rounded-lg text-xs text-white"
-                      >
-                        <option value="GATEWAY_ONLINE">Online Gateway (Instant)</option>
-                        <option value="UPI_MANUAL">Offline UPI QR (Manual Review)</option>
-                        <option value="BANK_TRANSFER">NEFT / RTGS Wire (Manual Review)</option>
-                      </select>
+                        onChange={(val) => setPaymentMethod(val)}
+                        options={[
+                          { value: "GATEWAY_ONLINE", label: "Online Gateway (Instant)", dotColor: "#1B7F46" },
+                          { value: "UPI_MANUAL", label: "Offline UPI QR (Manual Review)", dotColor: "#D99B26" },
+                          { value: "BANK_TRANSFER", label: "NEFT / RTGS Wire (Manual Review)", dotColor: "#4F8FF7" },
+                        ]}
+                      />
 
                       {(paymentMethod === "UPI_MANUAL" || paymentMethod === "BANK_TRANSFER") && (
                         <input

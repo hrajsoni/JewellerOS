@@ -23,6 +23,7 @@ import { KarigarTransaction } from "../../modules/karigar/types";
 import { StaffPaymentRecord } from "../../modules/staff/types";
 import { formatINR } from "../../lib/formatters";
 import { GlassPanel } from "../glass/GlassPanel";
+import { GlassSelect } from "../glass/GlassSelect";
 import { GlassButton } from "../glass/GlassButton";
 import { GlassBadge } from "../glass/GlassBadge";
 import { GlassInput } from "../glass/GlassInput";
@@ -1376,45 +1377,22 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
           maxWidth="md"
         >
           <form onSubmit={handleExpenseSubmit} className="space-y-4 text-xs">
-            <div>
-              <label className="text-xs font-medium text-[var(--text-secondary)] block mb-1.5">
-                Expense Category (खर्च श्रेणी) *
-              </label>
-              <select
-                value={expCategory}
-                onChange={(e) => setExpCategory(e.target.value as any)}
-                className="w-full px-3 py-2 text-xs rounded-lg bg-black/40 border border-white/[0.08] text-[var(--text-primary)]"
-                required
-              >
-                <option value="Customer Refreshments (चाय-पानी)">
-                  Customer Refreshments (चाय-पानी व नाश्ता)
-                </option>
-                <option value="BIS Hallmarking & Assaying (हॉलमार्क)">
-                  BIS Hallmarking & Assaying (हॉलमार्क जांच)
-                </option>
-                <option value="Boxes & Packaging (डिब्बे व थैली)">
-                  Boxes & Packaging (डिब्बे, थैली व पाउच)
-                </option>
-                <option value="Shop Electricity & Utility (बिजली)">
-                  Shop Electricity & Utility (बिजली व मेंटेनेंस)
-                </option>
-                <option value="Showroom Rent (किराया)">
-                  Showroom Rent (दुकान किराया)
-                </option>
-                <option value="Staff Salary & Advance (वेतन)">
-                  Staff Salary & Advance (स्टाफ वेतन व अग्रिम)
-                </option>
-                <option value="Tools & Consumables (जार-तार/तेजाब)">
-                  Tools & Consumables (जार-तार, कंडे, तेजाब)
-                </option>
-                <option value="Security & Guard (गार्ड)">
-                  Security & Guard (सुरक्षा गार्ड)
-                </option>
-                <option value="Miscellaneous (अन्य खर्च)">
-                  Miscellaneous (अन्य विविध खर्च)
-                </option>
-              </select>
-            </div>
+            <GlassSelect
+              label="Expense Category (खर्च श्रेणी) *"
+              value={expCategory}
+              onChange={(val) => setExpCategory(val as any)}
+              options={[
+                { value: "Customer Refreshments (चाय-पानी)", label: "Customer Refreshments (चाय-पानी व नाश्ता)" },
+                { value: "BIS Hallmarking & Assaying (हॉलमार्क)", label: "BIS Hallmarking & Assaying (हॉलमार्क जांच)" },
+                { value: "Boxes & Packaging (डिब्बे व थैली)", label: "Boxes & Packaging (डिब्बे, थैली व पाउच)" },
+                { value: "Shop Electricity & Utility (बिजली)", label: "Shop Electricity & Utility (बिजली व मेंटेनेंस)" },
+                { value: "Showroom Rent (किराया)", label: "Showroom Rent (दुकान किराया)" },
+                { value: "Staff Salary & Advance (वेतन)", label: "Staff Salary & Advance (स्टाफ वेतन व अग्रिम)" },
+                { value: "Tools & Consumables (जार-तार/तेजाब)", label: "Tools & Consumables (जार-तार, कंडे, तेजाब)" },
+                { value: "Security & Guard (गार्ड)", label: "Security & Guard (सुरक्षा गार्ड)" },
+                { value: "Miscellaneous (अन्य खर्च)", label: "Miscellaneous (अन्य विविध खर्च)" },
+              ]}
+            />
 
             <div className="grid grid-cols-2 gap-3">
               <GlassInput
@@ -1426,20 +1404,16 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
                 placeholder="450"
                 required
               />
-              <div>
-                <label className="text-xs font-medium text-[var(--text-secondary)] block mb-1.5">
-                  Paid From (भुगतान माध्यम)
-                </label>
-                <select
-                  value={expMode}
-                  onChange={(e) => setExpMode(e.target.value as any)}
-                  className="w-full px-3 py-2 text-xs rounded-lg bg-black/40 border border-white/[0.08] text-[var(--text-primary)]"
-                >
-                  <option value="Cash">Cash in Drawer (काउंटर गल्ला)</option>
-                  <option value="UPI Business">UPI Business (PhonePe/GPay)</option>
-                  <option value="Bank Current A/C">Bank Current A/C (HDFC)</option>
-                </select>
-              </div>
+              <GlassSelect
+                label="Paid From (भुगतान माध्यम)"
+                value={expMode}
+                onChange={(val) => setExpMode(val as any)}
+                options={[
+                  { value: "Cash", label: "Cash in Drawer (काउंटर गल्ला)", dotColor: "#1B7F46" },
+                  { value: "UPI Business", label: "UPI Business (PhonePe/GPay)", dotColor: "#4F8FF7" },
+                  { value: "Bank Current A/C", label: "Bank Current A/C (HDFC)", dotColor: "#9B6CF6" },
+                ]}
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-3">

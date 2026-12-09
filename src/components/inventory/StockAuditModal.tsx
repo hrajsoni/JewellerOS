@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { GlassDialog } from "../glass/GlassDialog";
 import { GlassButton } from "../glass/GlassButton";
 import { GlassInput } from "../glass/GlassInput";
+import { GlassSelect } from "../glass/GlassSelect";
 import { GlassBadge } from "../glass/GlassBadge";
 import {
   StockAuditSession,
@@ -159,41 +160,25 @@ export const StockAuditModal: React.FC<StockAuditModalProps> = ({
         {!session && (
           <div className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="text-xs font-semibold text-[var(--text-secondary)] block mb-1.5">
-                  Select Tray / Display Showcase
-                </label>
-                <select
-                  value={selectedTray}
-                  onChange={(e) => setSelectedTray(e.target.value)}
-                  className="w-full bg-white/[0.04] border border-white/[0.1] rounded-xl px-3.5 py-2.5 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[#C5A059]"
-                >
-                  <option value="ALL">Showroom All Trays & Vaults</option>
-                  {trays.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <GlassSelect
+                label="Select Tray / Display Showcase"
+                value={selectedTray}
+                onChange={(val) => setSelectedTray(val)}
+                options={[
+                  { value: "ALL", label: "Showroom All Trays & Vaults", badge: "All" },
+                  ...trays.map((t) => ({ value: t, label: t })),
+                ]}
+              />
 
-              <div>
-                <label className="text-xs font-semibold text-[var(--text-secondary)] block mb-1.5">
-                  Category Filter
-                </label>
-                <select
-                  value={selectedCategory}
-                  onChange={(e) => setSelectedCategory(e.target.value)}
-                  className="w-full bg-white/[0.04] border border-white/[0.1] rounded-xl px-3.5 py-2.5 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[#C5A059]"
-                >
-                  <option value="ALL">All Categories</option>
-                  {CATEGORIES.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <GlassSelect
+                label="Category Filter"
+                value={selectedCategory}
+                onChange={(val) => setSelectedCategory(val)}
+                options={[
+                  { value: "ALL", label: "All Categories", badge: "All" },
+                  ...CATEGORIES.map((c) => ({ value: c, label: c })),
+                ]}
+              />
             </div>
 
             <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.06] flex items-center justify-between">

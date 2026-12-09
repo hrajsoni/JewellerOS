@@ -8,6 +8,7 @@ import { GlassPanel } from "../glass/GlassPanel";
 import { GlassButton } from "../glass/GlassButton";
 import { GlassBadge } from "../glass/GlassBadge";
 import { GlassInput } from "../glass/GlassInput";
+import { GlassSelect } from "../glass/GlassSelect";
 import { GlassDialog } from "../glass/GlassDialog";
 import {
   Coins,
@@ -367,20 +368,22 @@ export const GirviManager: React.FC<GirviManagerProps> = ({
           {/* Sort Dropdown & Match Counter */}
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-1.5">
-              <ArrowUpDown size={12} className="text-[#DFC488]" />
-              <span className="text-[11px] text-[var(--text-tertiary)]">Sort:</span>
-              <select
+              <ArrowUpDown size={12} className="text-[var(--accent-gold-text)] shrink-0" />
+              <span className="text-[11px] text-[var(--text-tertiary)] shrink-0">Sort:</span>
+              <GlassSelect
+                size="sm"
+                className="w-48"
                 value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as any)}
-                className="px-2.5 py-1 text-xs rounded-lg bg-black/40 border border-white/[0.08] text-[var(--text-primary)] focus:outline-none focus:border-[#C5A059]/60"
-              >
-                <option value="date_desc">Date: Newest First</option>
-                <option value="date_asc">Date: Oldest First</option>
-                <option value="principal_desc">Money Lent: High to Low</option>
-                <option value="principal_asc">Money Lent: Low to High</option>
-                <option value="interest_desc">Interest: High to Low</option>
-                <option value="total_desc">Total Price: High to Low</option>
-              </select>
+                onChange={(val) => setSortBy(val as any)}
+                options={[
+                  { value: "date_desc", label: "Date: Newest First" },
+                  { value: "date_asc", label: "Date: Oldest First" },
+                  { value: "principal_desc", label: "Money Lent: High to Low" },
+                  { value: "principal_asc", label: "Money Lent: Low to High" },
+                  { value: "interest_desc", label: "Interest: High to Low" },
+                  { value: "total_desc", label: "Total Price: High to Low" },
+                ]}
+              />
             </div>
 
             <span className="text-[11px] text-[var(--text-tertiary)] font-mono">
@@ -830,21 +833,17 @@ export const GirviManager: React.FC<GirviManagerProps> = ({
                   onChange={(e) => setOrnamentName(e.target.value)}
                   required
                 />
-                <div>
-                  <label className="text-xs font-medium text-[var(--text-secondary)] block mb-1.5">
-                    Metal & Purity
-                  </label>
-                  <select
-                    value={purity}
-                    onChange={(e) => setPurity(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-lg bg-black/40 border border-white/[0.08] text-[var(--text-primary)]"
-                  >
-                    <option value="22K">22K Gold (916)</option>
-                    <option value="18K">18K Gold (750)</option>
-                    <option value="24K">24K Bullion</option>
-                    <option value="925">925 Pure Silver</option>
-                  </select>
-                </div>
+                <GlassSelect
+                  label="Metal & Purity"
+                  value={purity}
+                  onChange={(val) => setPurity(val)}
+                  options={[
+                    { value: "22K", label: "22K Gold (916)", dotColor: "#D99B26" },
+                    { value: "18K", label: "18K Gold (750)", dotColor: "#E07A38" },
+                    { value: "24K", label: "24K Bullion", dotColor: "#B67B14" },
+                    { value: "925", label: "925 Pure Silver", dotColor: "#94A3B8" },
+                  ]}
+                />
                 <GlassInput
                   label="Gross Weight (g)"
                   type="number"

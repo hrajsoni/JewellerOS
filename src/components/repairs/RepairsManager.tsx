@@ -21,6 +21,7 @@ import {
 } from "../../modules/repairs/store";
 import { formatINR, formatGrams } from "../../lib/formatters";
 import { GlassPanel } from "../glass/GlassPanel";
+import { GlassSelect } from "../glass/GlassSelect";
 import { GlassButton } from "../glass/GlassButton";
 import { GlassBadge } from "../glass/GlassBadge";
 import { GlassInput } from "../glass/GlassInput";
@@ -709,19 +710,15 @@ export const RepairsManager: React.FC<RepairsManagerProps> = ({
             />
 
             <div className="grid grid-cols-3 gap-3">
-              <div>
-                <label className="text-xs font-medium text-[var(--text-secondary)] block mb-1.5">
-                  Metal
-                </label>
-                <select
-                  value={repMetal}
-                  onChange={(e) => setRepMetal(e.target.value as any)}
-                  className="w-full px-3 py-2 text-xs rounded-lg bg-black/40 border border-white/[0.08] text-[var(--text-primary)]"
-                >
-                  <option value="gold">Gold (सोना)</option>
-                  <option value="silver">Silver (चांदी)</option>
-                </select>
-              </div>
+              <GlassSelect
+                label="Metal"
+                value={repMetal}
+                onChange={(val) => setRepMetal(val as any)}
+                options={[
+                  { value: "gold", label: "Gold (सोना)", dotColor: "#D99B26" },
+                  { value: "silver", label: "Silver (चांदी)", dotColor: "#94A3B8" },
+                ]}
+              />
               <GlassInput
                 label="Intake Gross Wt (g) *"
                 type="number"
@@ -744,23 +741,19 @@ export const RepairsManager: React.FC<RepairsManagerProps> = ({
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-medium text-[var(--text-secondary)] block mb-1.5">
-                  Repair Type *
-                </label>
-                <select
-                  value={repType}
-                  onChange={(e) => setRepType(e.target.value as any)}
-                  className="w-full px-3 py-2 text-xs rounded-lg bg-black/40 border border-white/[0.08] text-[var(--text-primary)]"
-                >
-                  <option value="solder_joint">Solder Joint / Broken Link (टांका)</option>
-                  <option value="rhodium_polish">Rhodium & Gold Polish (पॉलिश)</option>
-                  <option value="stone_setting">Stone / Diamond Re-setting (नगीना जड़ाई)</option>
-                  <option value="resizing">Ring Resizing / Bangle Size (साइज)</option>
-                  <option value="stringing_pearls">Pearl / Bead Stringing (मोती पिरोना)</option>
-                  <option value="general_repair">General Repair & Dent Removal</option>
-                </select>
-              </div>
+              <GlassSelect
+                label="Repair Type *"
+                value={repType}
+                onChange={(val) => setRepType(val as any)}
+                options={[
+                  { value: "solder_joint", label: "Solder Joint / Broken Link (टांका)" },
+                  { value: "rhodium_polish", label: "Rhodium & Gold Polish (पॉलिश)" },
+                  { value: "stone_setting", label: "Stone / Diamond Re-setting (नगीना जड़ाई)" },
+                  { value: "resizing", label: "Ring Resizing / Bangle Size (साइज)" },
+                  { value: "stringing_pearls", label: "Pearl / Bead Stringing (मोती पिरोना)" },
+                  { value: "general_repair", label: "General Repair & Dent Removal" },
+                ]}
+              />
               <GlassInput
                 label="Estimated Labour Charges (₹) *"
                 type="number"
@@ -842,22 +835,18 @@ export const RepairsManager: React.FC<RepairsManagerProps> = ({
                 onChange={(e) => setBookTitle(e.target.value)}
                 required
               />
-              <div>
-                <label className="text-xs font-medium text-[var(--text-secondary)] block mb-1.5">
-                  Category
-                </label>
-                <select
-                  value={bookCategory}
-                  onChange={(e) => setBookCategory(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-lg bg-black/40 border border-white/[0.08] text-[var(--text-primary)]"
-                >
-                  <option value="Necklace">Necklace / Choker (हार)</option>
-                  <option value="Bangles">Bangles & Kadas (कंगन)</option>
-                  <option value="Rings">Ring (अंगूठी)</option>
-                  <option value="Earrings">Earrings / Jhumka (झुमकी)</option>
-                  <option value="Chains">Chains / Mangalsutra (मंगलसूत्र)</option>
-                </select>
-              </div>
+              <GlassSelect
+                label="Category"
+                value={bookCategory}
+                onChange={(val) => setBookCategory(val)}
+                options={[
+                  { value: "Necklace", label: "Necklace / Choker (हार)" },
+                  { value: "Bangles", label: "Bangles & Kadas (कंगन)" },
+                  { value: "Rings", label: "Ring (अंगूठी)" },
+                  { value: "Earrings", label: "Earrings / Jhumka (झुमकी)" },
+                  { value: "Chains", label: "Chains / Mangalsutra (मंगलसूत्र)" },
+                ]}
+              />
             </div>
 
             <div className="grid grid-cols-3 gap-3">
@@ -869,20 +858,16 @@ export const RepairsManager: React.FC<RepairsManagerProps> = ({
                 onChange={(e) => setBookTargetWeight(e.target.value)}
                 required
               />
-              <div>
-                <label className="text-xs font-medium text-[var(--text-secondary)] block mb-1.5">
-                  Purity
-                </label>
-                <select
-                  value={bookPurity}
-                  onChange={(e) => setBookPurity(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-lg bg-black/40 border border-white/[0.08] text-[var(--text-primary)]"
-                >
-                  <option value="22K (916)">22K (916 BIS Hallmark)</option>
-                  <option value="18K (750)">18K (750 Diamond Setting)</option>
-                  <option value="24K (999)">24K (999 Pure Bullion)</option>
-                </select>
-              </div>
+              <GlassSelect
+                label="Purity"
+                value={bookPurity}
+                onChange={(val) => setBookPurity(val)}
+                options={[
+                  { value: "22K (916)", label: "22K (916 BIS Hallmark)", dotColor: "#D99B26" },
+                  { value: "18K (750)", label: "18K (750 Diamond Setting)", dotColor: "#E07A38" },
+                  { value: "24K (999)", label: "24K (999 Pure Bullion)", dotColor: "#B67B14" },
+                ]}
+              />
               <GlassInput
                 label="Estimated Total Amount (₹) *"
                 type="number"
@@ -894,19 +879,15 @@ export const RepairsManager: React.FC<RepairsManagerProps> = ({
             </div>
 
             <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-black/40 border border-white/[0.06]">
-              <div>
-                <label className="text-xs font-medium text-[#DFC488] block mb-1.5">
-                  Rate Policy (भाव तय नियम)
-                </label>
-                <select
-                  value={bookRateMode}
-                  onChange={(e) => setBookRateMode(e.target.value as any)}
-                  className="w-full px-3 py-2 text-xs rounded-lg bg-black/50 border border-white/[0.1] text-[var(--text-primary)]"
-                >
-                  <option value="rate_fixed_at_booking">🔒 Lock Today&apos;s Rate (भाव पक्का)</option>
-                  <option value="market_rate_on_delivery">📊 Delivery Date Sarafa Rate (तारीख का भाव)</option>
-                </select>
-              </div>
+              <GlassSelect
+                label="Rate Policy (भाव तय नियम)"
+                value={bookRateMode}
+                onChange={(val) => setBookRateMode(val as any)}
+                options={[
+                  { value: "rate_fixed_at_booking", label: "Lock Today's Rate (भाव पक्का)", dotColor: "#D99B26" },
+                  { value: "market_rate_on_delivery", label: "Delivery Date Sarafa Rate (तारीख का भाव)", dotColor: "#4F8FF7" },
+                ]}
+              />
               {bookRateMode === "rate_fixed_at_booking" && (
                 <GlassInput
                   label="Locked Gold Rate (₹/10g) *"
@@ -926,21 +907,17 @@ export const RepairsManager: React.FC<RepairsManagerProps> = ({
                 onChange={(e) => setBookAdvance(e.target.value)}
                 required
               />
-              <div>
-                <label className="text-xs font-medium text-[var(--text-secondary)] block mb-1.5">
-                  Advance Mode
-                </label>
-                <select
-                  value={bookAdvanceMode}
-                  onChange={(e) => setBookAdvanceMode(e.target.value as any)}
-                  className="w-full px-3 py-2 text-xs rounded-lg bg-black/40 border border-white/[0.08] text-[var(--text-primary)]"
-                >
-                  <option value="UPI">UPI / GPay / PhonePe</option>
-                  <option value="Cash">Cash in Drawer (रोकड़)</option>
-                  <option value="Bank">Bank NEFT / IMPS</option>
-                  <option value="OldGold">Old Gold Scrap Exchange</option>
-                </select>
-              </div>
+              <GlassSelect
+                label="Advance Mode"
+                value={bookAdvanceMode}
+                onChange={(val) => setBookAdvanceMode(val as any)}
+                options={[
+                  { value: "UPI", label: "UPI / GPay / PhonePe", dotColor: "#4F8FF7" },
+                  { value: "Cash", label: "Cash in Drawer (रोकड़)", dotColor: "#1B7F46" },
+                  { value: "Bank", label: "Bank NEFT / IMPS", dotColor: "#9B6CF6" },
+                  { value: "OldGold", label: "Old Gold Scrap Exchange", dotColor: "#D99B26" },
+                ]}
+              />
               <GlassInput
                 label="Delivery Due Date *"
                 type="date"

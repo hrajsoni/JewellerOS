@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { GlassDialog } from "../glass/GlassDialog";
 import { GlassButton } from "../glass/GlassButton";
 import { GlassInput } from "../glass/GlassInput";
+import { GlassSelect } from "../glass/GlassSelect";
 import { GlassBadge } from "../glass/GlassBadge";
 import {
   FinalizedInvoice,
@@ -311,22 +312,19 @@ export const SalesReturnModal: React.FC<SalesReturnModalProps> = ({
 
                           {isSelected && (
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-white/[0.06] pl-6">
-                              <div>
-                                <label className="text-[10px] uppercase font-semibold text-[var(--text-tertiary)] block mb-1">
-                                  Restock Destination
-                                </label>
-                                <select
-                                  value={itemDestinations[item.id] || "showcase"}
-                                  onChange={(e) =>
-                                    handleDestinationChange(item.id, e.target.value as RestockDestination)
-                                  }
-                                  className="w-full bg-black/60 border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[#C5A059]"
-                                >
-                                  <option value="showcase">Showcase Tray (Resellable)</option>
-                                  <option value="repair_vault">Repair Workshop Safe (Needs Fix/Polish)</option>
-                                  <option value="melting_scrap">Vault Scrap Box (Melt & Refine)</option>
-                                </select>
-                              </div>
+                              <GlassSelect
+                                label="Restock Destination"
+                                size="sm"
+                                value={itemDestinations[item.id] || "showcase"}
+                                onChange={(val) =>
+                                  handleDestinationChange(item.id, val as RestockDestination)
+                                }
+                                options={[
+                                  { value: "showcase", label: "Showcase Tray (Resellable)", dotColor: "#1B7F46" },
+                                  { value: "repair_vault", label: "Repair Workshop Safe (Needs Fix/Polish)", dotColor: "#D99B26" },
+                                  { value: "melting_scrap", label: "Vault Scrap Box (Melt & Refine)", dotColor: "#C93B3B" },
+                                ]}
+                              />
 
                               <div>
                                 <label className="text-[10px] uppercase font-semibold text-[var(--text-tertiary)] block mb-1">
@@ -361,23 +359,19 @@ export const SalesReturnModal: React.FC<SalesReturnModalProps> = ({
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-white/[0.06]">
-                      <div>
-                        <label className="text-xs font-semibold text-[var(--text-secondary)] block mb-1">
-                          Refund Payout Method
-                        </label>
-                        <select
-                          value={refundMethod}
-                          onChange={(e) =>
-                            setRefundMethod(e.target.value as "Cash" | "UPI" | "Bank Transfer" | "Credit Note")
-                          }
-                          className="w-full bg-white/[0.04] border border-white/[0.1] rounded-lg px-3 py-2 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[#C5A059]"
-                        >
-                          <option value="Credit Note">Sarafa Credit Note (Store Credit Voucher)</option>
-                          <option value="Cash">Cash Drawer Payout (रोकड़ वापसी)</option>
-                          <option value="UPI">UPI Digital Refund</option>
-                          <option value="Bank Transfer">Bank RTGS/NEFT Transfer</option>
-                        </select>
-                      </div>
+                      <GlassSelect
+                        label="Refund Payout Method"
+                        value={refundMethod}
+                        onChange={(val) =>
+                          setRefundMethod(val as "Cash" | "UPI" | "Bank Transfer" | "Credit Note")
+                        }
+                        options={[
+                          { value: "Credit Note", label: "Sarafa Credit Note (Store Credit Voucher)", dotColor: "#D99B26" },
+                          { value: "Cash", label: "Cash Drawer Payout (रोकड़ वापसी)", dotColor: "#1B7F46" },
+                          { value: "UPI", label: "UPI Digital Refund", dotColor: "#4F8FF7" },
+                          { value: "Bank Transfer", label: "Bank RTGS/NEFT Transfer", dotColor: "#9B6CF6" },
+                        ]}
+                      />
 
                       <div>
                         <label className="text-xs font-semibold text-[var(--text-secondary)] block mb-1">

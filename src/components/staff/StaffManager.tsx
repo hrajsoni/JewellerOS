@@ -14,6 +14,7 @@ import { GlassPanel } from "../glass/GlassPanel";
 import { GlassButton } from "../glass/GlassButton";
 import { GlassBadge } from "../glass/GlassBadge";
 import { GlassInput } from "../glass/GlassInput";
+import { GlassSelect } from "../glass/GlassSelect";
 import { GlassDialog } from "../glass/GlassDialog";
 import {
   Users,
@@ -464,23 +465,19 @@ export const StaffManager: React.FC<StaffManagerProps> = ({
                 onChange={(e) => setPhone(e.target.value)}
                 required
               />
-              <div>
-                <label className="text-xs font-medium text-[var(--text-secondary)] block mb-1.5">
-                  Showroom Role *
-                </label>
-                <select
-                  value={role}
-                  onChange={(e) => setRole(e.target.value as any)}
-                  className="w-full px-3 py-2 text-xs rounded-lg bg-black/40 border border-white/[0.08] text-[var(--text-primary)]"
-                >
-                  <option value="Counter Salesman">Counter Salesman (काउंटर विक्रेता)</option>
-                  <option value="Senior Sales Executive">Senior Sales Executive</option>
-                  <option value="Safe & Vault Custodian">Safe & Vault Custodian (तिजोरी रक्षक)</option>
-                  <option value="Billing Accountant">Billing Accountant (मुनीम / एकाउंटेंट)</option>
-                  <option value="Store Manager">Store Manager (दुकान प्रबंधक)</option>
-                  <option value="Karigar Supervisor">Karigar Supervisor</option>
-                </select>
-              </div>
+              <GlassSelect
+                label="Showroom Role *"
+                value={role}
+                onChange={(val) => setRole(val as any)}
+                options={[
+                  { value: "Counter Salesman", label: "Counter Salesman (काउंटर विक्रेता)" },
+                  { value: "Senior Sales Executive", label: "Senior Sales Executive" },
+                  { value: "Safe & Vault Custodian", label: "Safe & Vault Custodian (तिजोरी रक्षक)" },
+                  { value: "Billing Accountant", label: "Billing Accountant (मुनीम / एकाउंटेंट)" },
+                  { value: "Store Manager", label: "Store Manager (दुकान प्रबंधक)" },
+                  { value: "Karigar Supervisor", label: "Karigar Supervisor" },
+                ]}
+              />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <GlassInput
@@ -543,20 +540,16 @@ export const StaffManager: React.FC<StaffManagerProps> = ({
               required
             />
 
-            <div>
-              <label className="text-xs font-medium text-[var(--text-secondary)] block mb-1.5">
-                Disbursement Mode
-              </label>
-              <select
-                value={advMethod}
-                onChange={(e) => setAdvMethod(e.target.value as any)}
-                className="w-full px-3 py-2 text-xs rounded-lg bg-black/40 border border-white/[0.08] text-[var(--text-primary)]"
-              >
-                <option value="Cash">Cash (तिजोरी से रोकड़)</option>
-                <option value="UPI">UPI / PhonePe / GPay</option>
-                <option value="Bank Transfer">Bank Transfer</option>
-              </select>
-            </div>
+            <GlassSelect
+              label="Disbursement Mode"
+              value={advMethod}
+              onChange={(val) => setAdvMethod(val as any)}
+              options={[
+                { value: "Cash", label: "Cash (तिजोरी से रोकड़)", dotColor: "#1B7F46" },
+                { value: "UPI", label: "UPI / PhonePe / GPay", dotColor: "#4F8FF7" },
+                { value: "Bank Transfer", label: "Bank Transfer", dotColor: "#9B6CF6" },
+              ]}
+            />
 
             <GlassInput
               label="Reason / Notes"
@@ -629,20 +622,16 @@ export const StaffManager: React.FC<StaffManagerProps> = ({
               </span>
             </div>
 
-            <div>
-              <label className="text-xs font-medium text-[var(--text-secondary)] block mb-1.5">
-                Payout Mode
-              </label>
-              <select
-                value={salMethod}
-                onChange={(e) => setSalMethod(e.target.value as any)}
-                className="w-full px-3 py-2 text-xs rounded-lg bg-black/40 border border-white/[0.08] text-[var(--text-primary)]"
-              >
-                <option value="Bank Transfer">Bank Transfer (NEFT/IMPS)</option>
-                <option value="UPI">UPI / GPay</option>
-                <option value="Cash">Cash (तिजोरी से रोकड़)</option>
-              </select>
-            </div>
+            <GlassSelect
+              label="Payout Mode"
+              value={salMethod}
+              onChange={(val) => setSalMethod(val as any)}
+              options={[
+                { value: "Bank Transfer", label: "Bank Transfer (NEFT/IMPS)", dotColor: "#9B6CF6" },
+                { value: "UPI", label: "UPI / GPay", dotColor: "#4F8FF7" },
+                { value: "Cash", label: "Cash (तिजोरी से रोकड़)", dotColor: "#1B7F46" },
+              ]}
+            />
 
             <div className="flex justify-end gap-2 pt-2">
               <GlassButton variant="ghost" type="button" onClick={() => setIsSalaryModalOpen(false)}>

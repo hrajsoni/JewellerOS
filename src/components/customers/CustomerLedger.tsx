@@ -8,6 +8,7 @@ import { GlassPanel } from "../glass/GlassPanel";
 import { GlassButton } from "../glass/GlassButton";
 import { GlassBadge } from "../glass/GlassBadge";
 import { GlassInput } from "../glass/GlassInput";
+import { GlassSelect } from "../glass/GlassSelect";
 import { GlassDialog } from "../glass/GlassDialog";
 import {
   Users,
@@ -697,20 +698,16 @@ export const CustomerLedger: React.FC<CustomerLedgerProps> = ({
                 value={newCity}
                 onChange={(e) => setNewCity(e.target.value)}
               />
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-[var(--text-secondary)] block">
-                  Customer Tier
-                </label>
-                <select
-                  value={newTier}
-                  onChange={(e) => setNewTier(e.target.value as CustomerType)}
-                  className="w-full px-3 py-2 text-xs rounded-lg bg-black/40 border border-white/[0.08] text-[var(--text-primary)] focus:outline-none focus:border-[#C5A059]"
-                >
-                  <option value="retail">Retail Consumer</option>
-                  <option value="vip">VIP Client</option>
-                  <option value="wholesale">Wholesale / B2B</option>
-                </select>
-              </div>
+              <GlassSelect
+                label="Customer Tier"
+                value={newTier}
+                onChange={(val) => setNewTier(val as CustomerType)}
+                options={[
+                  { value: "retail", label: "Retail Consumer", dotColor: "#4F8FF7" },
+                  { value: "vip", label: "VIP Client", dotColor: "#D99B26" },
+                  { value: "wholesale", label: "Wholesale / B2B", dotColor: "#1B7F46" },
+                ]}
+              />
             </div>
 
             <GlassInput
@@ -802,24 +799,18 @@ export const CustomerLedger: React.FC<CustomerLedgerProps> = ({
               </span>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-[var(--text-secondary)] block">
-                Transaction Type (CR / DR)
-              </label>
-              <select
-                value={settleType}
-                onChange={(e) =>
-                  setSettleType(
-                    e.target.value as "collect_udhar" | "record_advance" | "add_udhar"
-                  )
-                }
-                className="w-full px-3 py-2 text-xs rounded-lg bg-black/40 border border-white/[0.08] text-[var(--text-primary)] focus:outline-none focus:border-[#C5A059]"
-              >
-                <option value="collect_udhar">CR · Collect Udhar Payment (Reduce Due)</option>
-                <option value="record_advance">CR · Accept Advance / Bayana Deposit</option>
-                <option value="add_udhar">DR · Add Manual Udhar / Balance Debit</option>
-              </select>
-            </div>
+            <GlassSelect
+              label="Transaction Type (CR / DR)"
+              value={settleType}
+              onChange={(val) =>
+                setSettleType(val as "collect_udhar" | "record_advance" | "add_udhar")
+              }
+              options={[
+                { value: "collect_udhar", label: "CR · Collect Udhar Payment (Reduce Due)", dotColor: "#1B7F46" },
+                { value: "record_advance", label: "CR · Accept Advance / Bayana Deposit", dotColor: "#4F8FF7" },
+                { value: "add_udhar", label: "DR · Add Manual Udhar / Balance Debit", dotColor: "#C93B3B" },
+              ]}
+            />
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <GlassInput
@@ -832,25 +823,19 @@ export const CustomerLedger: React.FC<CustomerLedgerProps> = ({
                 value={settleAmount}
                 onChange={(e) => setSettleAmount(e.target.value)}
               />
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-[var(--text-secondary)] block">
-                  Payment Mode
-                </label>
-                <select
-                  value={settleMethod}
-                  onChange={(e) =>
-                    setSettleMethod(
-                      e.target.value as "Cash" | "UPI" | "Card" | "Bank Transfer"
-                    )
-                  }
-                  className="w-full px-3 py-2 text-xs rounded-lg bg-black/40 border border-white/[0.08] text-[var(--text-primary)] focus:outline-none focus:border-[#C5A059]"
-                >
-                  <option value="Cash">Cash Drawer (1010)</option>
-                  <option value="UPI">UPI / PhonePe / GPay (1030)</option>
-                  <option value="Card">Card Swipe POS (1020)</option>
-                  <option value="Bank Transfer">NEFT / RTGS / Bank (1020)</option>
-                </select>
-              </div>
+              <GlassSelect
+                label="Payment Mode"
+                value={settleMethod}
+                onChange={(val) =>
+                  setSettleMethod(val as "Cash" | "UPI" | "Card" | "Bank Transfer")
+                }
+                options={[
+                  { value: "Cash", label: "Cash Drawer (1010)", dotColor: "#1B7F46" },
+                  { value: "UPI", label: "UPI / PhonePe / GPay (1030)", dotColor: "#4F8FF7" },
+                  { value: "Card", label: "Card Swipe POS (1020)", dotColor: "#9B6CF6" },
+                  { value: "Bank Transfer", label: "NEFT / RTGS / Bank (1020)", dotColor: "#D99B26" },
+                ]}
+              />
             </div>
 
             <GlassInput

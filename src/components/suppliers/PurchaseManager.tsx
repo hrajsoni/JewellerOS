@@ -15,6 +15,7 @@ import { GlassPanel } from "../glass/GlassPanel";
 import { GlassButton } from "../glass/GlassButton";
 import { GlassBadge } from "../glass/GlassBadge";
 import { GlassInput } from "../glass/GlassInput";
+import { GlassSelect } from "../glass/GlassSelect";
 import { GlassDialog } from "../glass/GlassDialog";
 import {
   Truck,
@@ -707,23 +708,15 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
       >
         <form onSubmit={handleSubmitPurchaseInvoice} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pb-3 border-b border-white/[0.06]">
-            <div>
-              <label className="text-xs font-semibold text-[var(--text-secondary)] block mb-1">
-                Supplier Profile
-              </label>
-              <select
-                value={purSupplierId}
-                onChange={(e) => setPurSupplierId(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/[0.08] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[#C5A059]"
-                required
-              >
-                {suppliers.map((s) => (
-                  <option key={s.id} value={s.id} className="bg-[var(--surface-primary)] text-[var(--text-primary)]">
-                    {s.name} ({s.city})
-                  </option>
-                ))}
-              </select>
-            </div>
+            <GlassSelect
+              label="Supplier Profile"
+              value={purSupplierId}
+              onChange={(val) => setPurSupplierId(val)}
+              options={suppliers.map((s) => ({
+                value: s.id,
+                label: `${s.name} (${s.city})`,
+              }))}
+            />
 
             <GlassInput
               label="Supplier Bill # / Memo"
@@ -783,21 +776,17 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
                 onChange={(e) => setParchaDesc(e.target.value)}
                 required
               />
-              <div>
-                <label className="text-[11px] font-medium text-[var(--text-secondary)] block mb-1">
-                  Purity / Tunch
-                </label>
-                <select
-                  value={parchaPurity}
-                  onChange={(e) => setParchaPurity(e.target.value as any)}
-                  className="w-full px-3 py-2 rounded-lg bg-[var(--surface-primary)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
-                >
-                  <option value="22K">22K Gold (916)</option>
-                  <option value="18K">18K Gold (750)</option>
-                  <option value="24K">24K Bullion (999)</option>
-                  <option value="925">925 Silver</option>
-                </select>
-              </div>
+              <GlassSelect
+                label="Purity / Tunch"
+                value={parchaPurity}
+                onChange={(val) => setParchaPurity(val as any)}
+                options={[
+                  { value: "22K", label: "22K Gold (916)", dotColor: "#D99B26" },
+                  { value: "18K", label: "18K Gold (750)", dotColor: "#E07A38" },
+                  { value: "24K", label: "24K Bullion (999)", dotColor: "#B67B14" },
+                  { value: "925", label: "925 Silver", dotColor: "#94A3B8" },
+                ]}
+              />
               <GlassInput
                 label="Total Weight (g) *"
                 type="number"
@@ -853,23 +842,23 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="text-[10px] text-[var(--text-tertiary)] block">Purity</label>
-                    <select
+                    <GlassSelect
+                      label="Purity"
+                      size="sm"
                       value={item.purity}
-                      onChange={(e) => {
-                        const val = e.target.value as any;
+                      onChange={(val) => {
                         setPurchaseItems((prev) =>
-                          prev.map((it, i) => (i === idx ? { ...it, purity: val, purityDisplay: `${val} Touch` } : it))
+                          prev.map((it, i) => (i === idx ? { ...it, purity: val as any, purityDisplay: `${val} Touch` } : it))
                         );
                       }}
-                      className="w-full px-2 py-1.5 rounded bg-black/40 border border-white/[0.08] text-xs text-[var(--text-primary)]"
-                    >
-                      <option value="22K">22K (916)</option>
-                      <option value="18K">18K (750)</option>
-                      <option value="14K">14K (585)</option>
-                      <option value="24K">24K Bullion</option>
-                      <option value="925">925 Silver</option>
-                    </select>
+                      options={[
+                        { value: "22K", label: "22K (916)" },
+                        { value: "18K", label: "18K (750)" },
+                        { value: "14K", label: "14K (585)" },
+                        { value: "24K", label: "24K Bullion" },
+                        { value: "925", label: "925 Silver" },
+                      ]}
+                    />
                   </div>
 
                   <div className="sm:col-span-2">
@@ -884,23 +873,23 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
                   </div>
 
                   <div className="sm:col-span-3">
-                    <label className="text-[10px] text-[var(--text-tertiary)] block">Tray Destination</label>
-                    <select
+                    <GlassSelect
+                      label="Tray Destination"
+                      size="sm"
                       value={item.trayLocation}
-                      onChange={(e) => {
-                        const val = e.target.value;
+                      onChange={(val) => {
                         setPurchaseItems((prev) =>
                           prev.map((it, i) => (i === idx ? { ...it, trayLocation: val } : it))
                         );
                       }}
-                      className="w-full px-2 py-1.5 rounded bg-black/40 border border-white/[0.08] text-xs text-[var(--text-primary)]"
-                    >
-                      <option value="Vault Safe #A">Vault Safe #A</option>
-                      <option value="Vault Safe #B">Vault Safe #B</option>
-                      <option value="Tray #1 · Diamond Rings">Tray #1 · Diamond Rings</option>
-                      <option value="Tray #2 · Chains Display">Tray #2 · Chains Display</option>
-                      <option value="Tray #3 · Bangles Display">Tray #3 · Bangles Display</option>
-                    </select>
+                      options={[
+                        { value: "Vault Safe #A", label: "Vault Safe #A" },
+                        { value: "Vault Safe #B", label: "Vault Safe #B" },
+                        { value: "Tray #1 · Diamond Rings", label: "Tray #1 · Diamond Rings" },
+                        { value: "Tray #2 · Chains Display", label: "Tray #2 · Chains Display" },
+                        { value: "Tray #3 · Bangles Display", label: "Tray #3 · Bangles Display" },
+                      ]}
+                    />
                   </div>
 
                   <div className="sm:col-span-1 text-right">
@@ -955,21 +944,17 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
                 value={purAmountPaid}
                 onChange={(e) => setPurAmountPaid(e.target.value)}
               />
-              <div>
-                <label className="text-xs font-semibold text-[var(--text-secondary)] block mb-1">
-                  Payment Mode
-                </label>
-                <select
-                  value={purPaymentMode}
-                  onChange={(e) => setPurPaymentMode(e.target.value as any)}
-                  className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/[0.08] text-xs text-[var(--text-primary)]"
-                >
-                  <option value="Credit">Credit / Udhar (Pay Later)</option>
-                  <option value="Bank Transfer">Bank Transfer / NEFT / RTGS</option>
-                  <option value="Cash">Cash at Counter</option>
-                  <option value="Cheque">Cheque</option>
-                </select>
-              </div>
+              <GlassSelect
+                label="Payment Mode"
+                value={purPaymentMode}
+                onChange={(val) => setPurPaymentMode(val as any)}
+                options={[
+                  { value: "Credit", label: "Credit / Udhar (Pay Later)", dotColor: "#C93B3B" },
+                  { value: "Bank Transfer", label: "Bank Transfer / NEFT / RTGS", dotColor: "#9B6CF6" },
+                  { value: "Cash", label: "Cash at Counter", dotColor: "#1B7F46" },
+                  { value: "Cheque", label: "Cheque", dotColor: "#4F8FF7" },
+                ]}
+              />
             </div>
 
             {purchaseBalanceDue > 0 && (
@@ -1038,20 +1023,16 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
             />
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-semibold text-[var(--text-secondary)] block mb-1">
-                Metal Supplied
-              </label>
-              <select
-                value={supMetal}
-                onChange={(e) => setSupMetal(e.target.value as any)}
-                className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/[0.08] text-xs text-[var(--text-primary)]"
-              >
-                <option value="gold">Gold & Bullion</option>
-                <option value="silver">Silver & Utensils</option>
-                <option value="both">Both Gold & Silver</option>
-              </select>
-            </div>
+            <GlassSelect
+              label="Metal Supplied"
+              value={supMetal}
+              onChange={(val) => setSupMetal(val as any)}
+              options={[
+                { value: "gold", label: "Gold & Bullion", dotColor: "#D99B26" },
+                { value: "silver", label: "Silver & Utensils", dotColor: "#94A3B8" },
+                { value: "both", label: "Both Gold & Silver", dotColor: "#1B7F46" },
+              ]}
+            />
             <GlassInput
               label="Opening Due Balance (₹)"
               type="number"
@@ -1089,21 +1070,17 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
             required
           />
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-semibold text-[var(--text-secondary)] block mb-1">
-                Payment Channel
-              </label>
-              <select
-                value={payMethod}
-                onChange={(e) => setPayMethod(e.target.value as any)}
-                className="w-full px-3 py-2 rounded-lg bg-black/40 border border-white/[0.08] text-xs text-[var(--text-primary)]"
-              >
-                <option value="Bank Transfer">Bank Transfer / NEFT / RTGS</option>
-                <option value="Cash">Cash Voucher</option>
-                <option value="UPI">UPI / QR</option>
-                <option value="Cheque">Bank Cheque</option>
-              </select>
-            </div>
+            <GlassSelect
+              label="Payment Channel"
+              value={payMethod}
+              onChange={(val) => setPayMethod(val as any)}
+              options={[
+                { value: "Bank Transfer", label: "Bank Transfer / NEFT / RTGS", dotColor: "#9B6CF6" },
+                { value: "Cash", label: "Cash Voucher", dotColor: "#1B7F46" },
+                { value: "UPI", label: "UPI / QR", dotColor: "#4F8FF7" },
+                { value: "Cheque", label: "Bank Cheque", dotColor: "#D99B26" },
+              ]}
+            />
             <GlassInput
               label="UTR / Cheque No"
               placeholder="e.g. UTR-98218902"

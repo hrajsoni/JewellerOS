@@ -23,6 +23,7 @@ import {
 import { formatINR, formatGrams } from "../../lib/formatters";
 import { GlassPanel } from "../glass/GlassPanel";
 import { GlassButton } from "../glass/GlassButton";
+import { GlassSelect } from "../glass/GlassSelect";
 import { GlassBadge } from "../glass/GlassBadge";
 import { GlassInput } from "../glass/GlassInput";
 import { GlassDialog } from "../glass/GlassDialog";
@@ -1018,21 +1019,17 @@ export const WholesaleManager: React.FC<WholesaleManagerProps> = ({
                     onChange={(e) => setItemName(e.target.value)}
                   />
                 </div>
-                <div>
-                  <label className="text-xs font-medium text-[var(--text-secondary)] block mb-1.5">
-                    Purity
-                  </label>
-                  <select
-                    value={itemPurity}
-                    onChange={(e) => setItemPurity(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-lg bg-black/40 border border-white/[0.08] text-[var(--text-primary)]"
-                  >
-                    <option value="22K (916)">22K (916)</option>
-                    <option value="18K (750)">18K (750)</option>
-                    <option value="24K (999)">24K (999)</option>
-                    <option value="925 Silver">925 Silver</option>
-                  </select>
-                </div>
+                <GlassSelect
+                  label="Purity"
+                  value={itemPurity}
+                  onChange={(val) => setItemPurity(val)}
+                  options={[
+                    { value: "22K (916)", label: "22K (916)", dotColor: "#D99B26" },
+                    { value: "18K (750)", label: "18K (750)", dotColor: "#E07A38" },
+                    { value: "24K (999)", label: "24K (999)", dotColor: "#B67B14" },
+                    { value: "925 Silver", label: "925 Silver", dotColor: "#94A3B8" },
+                  ]}
+                />
               </div>
 
               <div className="grid grid-cols-3 gap-2.5">
@@ -1512,46 +1509,37 @@ export const WholesaleManager: React.FC<WholesaleManagerProps> = ({
                 value={locItemName}
                 onChange={(e) => setLocItemName(e.target.value)}
               />
-              <div>
-                <label className="text-[11px] font-medium text-[var(--text-secondary)] block mb-1.5">
-                  Category
-                </label>
-                <select
-                  value={locCategory}
-                  onChange={(e) => setLocCategory(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-lg bg-[var(--surface-secondary)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
-                >
-                  <option value="Rings">Rings</option>
-                  <option value="Chains">Chains</option>
-                  <option value="Bangles & Kadas">Bangles & Kadas</option>
-                  <option value="Necklaces & Sets">Necklaces & Sets</option>
-                  <option value="Earrings & Jhumkas">Earrings & Jhumkas</option>
-                  <option value="Mangalsutras">Mangalsutras</option>
-                  <option value="Silver Articles & Payal">Silver Articles & Payal</option>
-                  <option value="Other">Nosepins & Other</option>
-                </select>
-              </div>
-              <div>
-                <label className="text-[11px] font-medium text-[var(--text-secondary)] block mb-1.5">
-                  Purity
-                </label>
-                <select
-                  value={locPurity}
-                  onChange={(e) => {
-                    const p = e.target.value;
-                    setLocPurity(p);
-                    if (p === "925" || p === "999") setLocMetal("silver");
-                    else setLocMetal("gold");
-                  }}
-                  className="w-full px-3 py-2 text-xs rounded-lg bg-[var(--surface-secondary)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
-                >
-                  <option value="22K">22K Gold</option>
-                  <option value="18K">18K Gold</option>
-                  <option value="24K">24K Gold</option>
-                  <option value="925">925 Silver</option>
-                  <option value="999">999 Silver</option>
-                </select>
-              </div>
+              <GlassSelect
+                label="Category"
+                value={locCategory}
+                onChange={(val) => setLocCategory(val)}
+                options={[
+                  { value: "Rings", label: "Rings" },
+                  { value: "Chains", label: "Chains" },
+                  { value: "Bangles & Kadas", label: "Bangles & Kadas" },
+                  { value: "Necklaces & Sets", label: "Necklaces & Sets" },
+                  { value: "Earrings & Jhumkas", label: "Earrings & Jhumkas" },
+                  { value: "Mangalsutras", label: "Mangalsutras" },
+                  { value: "Silver Articles & Payal", label: "Silver Articles & Payal" },
+                  { value: "Other", label: "Nosepins & Other" },
+                ]}
+              />
+              <GlassSelect
+                label="Purity"
+                value={locPurity}
+                onChange={(p) => {
+                  setLocPurity(p);
+                  if (p === "925" || p === "999") setLocMetal("silver");
+                  else setLocMetal("gold");
+                }}
+                options={[
+                  { value: "22K", label: "22K Gold", badge: "916", dotColor: "#D99B26" },
+                  { value: "18K", label: "18K Gold", badge: "750", dotColor: "#E07A38" },
+                  { value: "24K", label: "24K Gold", badge: "999", dotColor: "#B67B14" },
+                  { value: "925", label: "925 Silver", dotColor: "#94A3B8" },
+                  { value: "999", label: "999 Silver", dotColor: "#CBD5E1" },
+                ]}
+              />
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

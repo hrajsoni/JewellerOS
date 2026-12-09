@@ -5,6 +5,7 @@ import { StockItem, JewelleryCategory, StockStatus, StockMovementRecord } from "
 import { formatINR, formatGrams } from "../../lib/formatters";
 import { GlassButton } from "../glass/GlassButton";
 import { GlassInput } from "../glass/GlassInput";
+import { GlassSelect } from "../glass/GlassSelect";
 import { GlassDialog } from "../glass/GlassDialog";
 import { GlassBadge } from "../glass/GlassBadge";
 import { JewelleryBarcodeTag } from "./JewelleryBarcodeTag";
@@ -935,71 +936,81 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="text-[11px] font-medium text-[var(--text-secondary)] mb-1.5 block">
-                Category
-              </label>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value as JewelleryCategory)}
-                className="w-full rounded-lg px-3 py-2 text-xs bg-[var(--surface-secondary)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
-              >
-                <option value="Chains">Chains</option>
-                <option value="Bangles & Kadas">Bangles & Kadas</option>
-                <option value="Rings">Rings</option>
-                <option value="Necklaces & Sets">Necklaces & Sets</option>
-                <option value="Earrings & Jhumkas">Earrings & Jhumkas</option>
-                <option value="Mangalsutras">Mangalsutras</option>
-                <option value="Silver Articles & Payal">Silver Articles & Payal</option>
-                <option value="Coins & Bullion">Coins & Bullion</option>
-                <option value="Other">Nosepins & Other</option>
-              </select>
-            </div>
+            <GlassSelect
+              label="Category"
+              value={category}
+              onChange={(val) => setCategory(val as JewelleryCategory)}
+              options={[
+                { value: "Chains", label: "Chains", dotColor: "#D99B26" },
+                { value: "Bangles & Kadas", label: "Bangles & Kadas", dotColor: "#B67B14" },
+                { value: "Rings", label: "Rings", dotColor: "#4F8FF7" },
+                { value: "Necklaces & Sets", label: "Necklaces & Sets", dotColor: "#9B6CF6" },
+                { value: "Earrings & Jhumkas", label: "Earrings & Jhumkas", dotColor: "#E07A38" },
+                { value: "Mangalsutras", label: "Mangalsutras", dotColor: "#C93B3B" },
+                { value: "Silver Articles & Payal", label: "Silver Articles & Payal", dotColor: "#94A3B8" },
+                { value: "Coins & Bullion", label: "Coins & Bullion", dotColor: "#1B7F46" },
+                { value: "Other", label: "Nosepins & Other", dotColor: "#64748B" },
+              ]}
+            />
 
             <div>
-              <label className="text-[11px] font-medium text-[var(--text-secondary)] mb-1.5 block">
+              <label className="text-[11px] font-semibold text-[var(--text-secondary)] mb-1.5 block">
                 Metal
               </label>
-              <select
-                value={metal}
-                onChange={(e) => {
-                  const nextMetal = e.target.value as "gold" | "silver";
-                  setMetal(nextMetal);
-                  setPurity(nextMetal === "gold" ? "22K" : "925");
-                }}
-                className="w-full rounded-lg px-3 py-2 text-xs bg-[var(--surface-secondary)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
-              >
-                <option value="gold">Gold</option>
-                <option value="silver">Silver</option>
-              </select>
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[var(--surface-secondary)] border border-[var(--border-subtle)]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMetal("gold");
+                    setPurity("22K");
+                  }}
+                  className={`flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-md text-xs font-semibold transition-all ${
+                    metal === "gold"
+                      ? "bg-[var(--accent-gold-soft)] text-[var(--accent-gold-text)] border border-[var(--accent-gold-border)] shadow-xs"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <span className="w-2 h-2 rounded-full bg-[#D99B26]" />
+                  Gold
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMetal("silver");
+                    setPurity("925");
+                  }}
+                  className={`flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-md text-xs font-semibold transition-all ${
+                    metal === "silver"
+                      ? "bg-[var(--surface-primary)] text-[var(--text-primary)] border border-[var(--border-strong)] shadow-xs"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <span className="w-2 h-2 rounded-full bg-slate-400" />
+                  Silver
+                </button>
+              </div>
             </div>
 
-            <div>
-              <label className="text-[11px] font-medium text-[var(--text-secondary)] mb-1.5 block">
-                Purity
-              </label>
-              <select
-                value={purity}
-                onChange={(e) => setPurity(e.target.value)}
-                className="w-full rounded-lg px-3 py-2 text-xs bg-[var(--surface-secondary)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-mono"
-              >
-                {metal === "gold" ? (
-                  <>
-                    <option value="22K">22K (916)</option>
-                    <option value="18K">18K (750)</option>
-                    <option value="24K">24K (999)</option>
-                    <option value="23K">23K</option>
-                    <option value="14K">14K (585)</option>
-                  </>
-                ) : (
-                  <>
-                    <option value="925">925 Sterling</option>
-                    <option value="999">999 Fine Silver</option>
-                    <option value="900">900 Coin Silver</option>
-                  </>
-                )}
-              </select>
-            </div>
+            <GlassSelect
+              label="Purity"
+              value={purity}
+              onChange={(val) => setPurity(val)}
+              options={
+                metal === "gold"
+                  ? [
+                      { value: "22K", label: "22K (916)", badge: "91.6%", dotColor: "#D99B26" },
+                      { value: "18K", label: "18K (750)", badge: "75.0%", dotColor: "#E07A38" },
+                      { value: "24K", label: "24K (999)", badge: "99.9%", dotColor: "#B67B14" },
+                      { value: "23K", label: "23K", badge: "95.8%", dotColor: "#D99B26" },
+                      { value: "14K", label: "14K (585)", badge: "58.5%", dotColor: "#94A3B8" },
+                    ]
+                  : [
+                      { value: "925", label: "925 Sterling", badge: "92.5%", dotColor: "#94A3B8" },
+                      { value: "999", label: "999 Fine Silver", badge: "99.9%", dotColor: "#CBD5E1" },
+                      { value: "900", label: "900 Coin Silver", badge: "90.0%", dotColor: "#64748B" },
+                    ]
+              }
+            />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1229,22 +1240,18 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <label className="text-[11px] font-medium text-[var(--text-secondary)] mb-1.5 block">
-                  Making Charge Type
-                </label>
-                <select
-                  value={editMakingType}
-                  onChange={(e) =>
-                    setEditMakingType(e.target.value as "percentage" | "per_gram" | "fixed")
-                  }
-                  className="w-full rounded-lg px-3 py-2 text-xs bg-black/40 border border-white/[0.08] text-[var(--text-primary)]"
-                >
-                  <option value="percentage">% on Metal Value</option>
-                  <option value="per_gram">₹ / gram</option>
-                  <option value="fixed">Flat ₹</option>
-                </select>
-              </div>
+              <GlassSelect
+                label="Making Charge Type"
+                value={editMakingType}
+                onChange={(val) =>
+                  setEditMakingType(val as "percentage" | "per_gram" | "fixed")
+                }
+                options={[
+                  { value: "percentage", label: "% on Metal Value", badge: "%" },
+                  { value: "per_gram", label: "₹ / gram", badge: "/g" },
+                  { value: "fixed", label: "Flat ₹", badge: "₹" },
+                ]}
+              />
               <GlassInput
                 label="Making Value"
                 type="number"

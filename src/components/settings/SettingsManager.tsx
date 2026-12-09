@@ -21,6 +21,7 @@ import {
 import { GlassPanel } from "../glass/GlassPanel";
 import { GlassButton } from "../glass/GlassButton";
 import { GlassInput } from "../glass/GlassInput";
+import { GlassSelect } from "../glass/GlassSelect";
 import { GlassBadge } from "../glass/GlassBadge";
 import {
   Settings,
@@ -795,47 +796,39 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div>
-                <label className="text-xs font-medium text-[var(--text-secondary)] block mb-1.5">
-                  Cloud Storage Provider
-                </label>
-                <select
-                  value={settings.cloudBackup?.provider || "aws_s3"}
-                  onChange={(e) => {
-                    const current = settings.cloudBackup || defaultCloudBackup;
-                    setSettings({
-                      ...settings,
-                      cloudBackup: { ...current, provider: e.target.value as CloudBackupProvider },
-                    });
-                  }}
-                  className="w-full p-2.5 rounded-xl bg-black/40 border border-white/[0.08] text-xs font-sans text-[var(--text-primary)] focus:outline-none focus:border-[#C5A059]"
-                >
-                  <option value="aws_s3">Amazon S3 Dedicated Bucket (ap-south-1)</option>
-                  <option value="google_drive">Google Cloud Storage / Drive Vault</option>
-                  <option value="custom_webhook">Sarafa Private Webhook Endpoint</option>
-                </select>
-              </div>
+              <GlassSelect
+                label="Cloud Storage Provider"
+                value={settings.cloudBackup?.provider || "aws_s3"}
+                onChange={(val) => {
+                  const current = settings.cloudBackup || defaultCloudBackup;
+                  setSettings({
+                    ...settings,
+                    cloudBackup: { ...current, provider: val as CloudBackupProvider },
+                  });
+                }}
+                options={[
+                  { value: "aws_s3", label: "Amazon S3 Dedicated Bucket (ap-south-1)" },
+                  { value: "google_drive", label: "Google Cloud Storage / Drive Vault" },
+                  { value: "custom_webhook", label: "Sarafa Private Webhook Endpoint" },
+                ]}
+              />
 
-              <div>
-                <label className="text-xs font-medium text-[var(--text-secondary)] block mb-1.5">
-                  Automated Backup Schedule
-                </label>
-                <select
-                  value={settings.cloudBackup?.schedule || "daily"}
-                  onChange={(e) => {
-                    const current = settings.cloudBackup || defaultCloudBackup;
-                    setSettings({
-                      ...settings,
-                      cloudBackup: { ...current, schedule: e.target.value as CloudBackupSchedule },
-                    });
-                  }}
-                  className="w-full p-2.5 rounded-xl bg-black/40 border border-white/[0.08] text-xs font-sans text-[var(--text-primary)] focus:outline-none focus:border-[#C5A059]"
-                >
-                  <option value="daily">Daily at Store Closing (23:59 IST)</option>
-                  <option value="hourly">Hourly Continuous Snapshot</option>
-                  <option value="weekly">Weekly Full Sarafa Archive</option>
-                </select>
-              </div>
+              <GlassSelect
+                label="Automated Backup Schedule"
+                value={settings.cloudBackup?.schedule || "daily"}
+                onChange={(val) => {
+                  const current = settings.cloudBackup || defaultCloudBackup;
+                  setSettings({
+                    ...settings,
+                    cloudBackup: { ...current, schedule: val as CloudBackupSchedule },
+                  });
+                }}
+                options={[
+                  { value: "daily", label: "Daily at Store Closing (23:59 IST)" },
+                  { value: "hourly", label: "Hourly Continuous Snapshot" },
+                  { value: "weekly", label: "Weekly Full Sarafa Archive" },
+                ]}
+              />
 
               <div>
                 <label className="text-xs font-medium text-[var(--text-secondary)] block mb-1.5">

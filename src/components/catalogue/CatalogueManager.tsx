@@ -15,6 +15,7 @@ import {
 import { GlassCard } from "../glass/GlassCard";
 import { GlassButton } from "../glass/GlassButton";
 import { GlassInput } from "../glass/GlassInput";
+import { GlassSelect } from "../glass/GlassSelect";
 import { GlassBadge } from "../glass/GlassBadge";
 import { GlassDialog } from "../glass/GlassDialog";
 import {
@@ -231,29 +232,33 @@ export const CatalogueManager: React.FC<CatalogueManagerProps> = ({
           </div>
 
           <div className="flex items-center gap-2 w-full md:w-auto">
-            <select
+            <GlassSelect
+              size="sm"
+              className="w-36"
               value={selectedMetal}
-              onChange={(e) => setSelectedMetal(e.target.value)}
-              className="bg-white/[0.03] border border-white/[0.08] rounded-xl text-xs text-[var(--text-primary)] px-3 py-2 focus:outline-none focus:border-[#C5A059]/50"
-            >
-              <option value="ALL">All Metals</option>
-              <option value="GOLD">Gold</option>
-              <option value="SILVER">Silver</option>
-              <option value="PLATINUM">Platinum</option>
-            </select>
+              onChange={(val) => setSelectedMetal(val)}
+              options={[
+                { value: "ALL", label: "All Metals" },
+                { value: "GOLD", label: "Gold", dotColor: "#D99B26" },
+                { value: "SILVER", label: "Silver", dotColor: "#94A3B8" },
+                { value: "PLATINUM", label: "Platinum", dotColor: "#64748B" },
+              ]}
+            />
 
-            <select
+            <GlassSelect
+              size="sm"
+              className="w-40"
               value={selectedCategory}
-              onChange={(e) => setSelectedCategory(e.target.value)}
-              className="bg-white/[0.03] border border-white/[0.08] rounded-xl text-xs text-[var(--text-primary)] px-3 py-2 focus:outline-none focus:border-[#C5A059]/50"
-            >
-              <option value="ALL">All Categories</option>
-              <option value="Rings">Rings</option>
-              <option value="Necklaces">Necklaces</option>
-              <option value="Chains">Chains</option>
-              <option value="Bangles">Bangles</option>
-              <option value="Coins & Bullion">Coins & Bullion</option>
-            </select>
+              onChange={(val) => setSelectedCategory(val)}
+              options={[
+                { value: "ALL", label: "All Categories" },
+                { value: "Rings", label: "Rings" },
+                { value: "Necklaces", label: "Necklaces" },
+                { value: "Chains", label: "Chains" },
+                { value: "Bangles", label: "Bangles" },
+                { value: "Coins & Bullion", label: "Coins & Bullion" },
+              ]}
+            />
           </div>
         </div>
       </GlassCard>
@@ -433,24 +438,20 @@ export const CatalogueManager: React.FC<CatalogueManagerProps> = ({
               />
             </div>
 
-            <div>
-              <label className="text-xs text-[var(--text-secondary)] mb-1 block">
-                Category *
-              </label>
-              <select
-                value={newCategory}
-                onChange={(e) => setNewCategory(e.target.value)}
-                className="w-full bg-white/[0.03] border border-white/[0.08] rounded-xl text-xs text-[var(--text-primary)] px-3 py-2.5 focus:outline-none focus:border-[#C5A059]/50"
-              >
-                <option value="Rings">Rings</option>
-                <option value="Necklaces">Necklaces</option>
-                <option value="Chains">Chains</option>
-                <option value="Bangles">Bangles</option>
-                <option value="Earrings">Earrings</option>
-                <option value="Coins & Bullion">Coins & Bullion</option>
-                <option value="Utensils">Utensils</option>
-              </select>
-            </div>
+            <GlassSelect
+              label="Category *"
+              value={newCategory}
+              onChange={(val) => setNewCategory(val)}
+              options={[
+                { value: "Rings", label: "Rings" },
+                { value: "Necklaces", label: "Necklaces" },
+                { value: "Chains", label: "Chains" },
+                { value: "Bangles", label: "Bangles" },
+                { value: "Earrings", label: "Earrings" },
+                { value: "Coins & Bullion", label: "Coins & Bullion" },
+                { value: "Utensils", label: "Utensils" },
+              ]}
+            />
           </div>
 
           <div>
@@ -465,41 +466,33 @@ export const CatalogueManager: React.FC<CatalogueManagerProps> = ({
             />
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
-            <div>
-              <label className="text-xs text-[var(--text-secondary)] mb-1 block">
-                Precious Metal *
-              </label>
-              <select
-                value={newMetal}
-                onChange={(e) => setNewMetal(e.target.value as any)}
-                className="w-full bg-white/[0.03] border border-white/[0.08] rounded-xl text-xs text-[var(--text-primary)] px-3 py-2.5 focus:outline-none focus:border-[#C5A059]/50"
-              >
-                <option value="GOLD">Gold</option>
-                <option value="SILVER">Silver</option>
-                <option value="PLATINUM">Platinum</option>
-              </select>
-            </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <GlassSelect
+              label="Precious Metal *"
+              value={newMetal}
+              onChange={(val) => setNewMetal(val as any)}
+              options={[
+                { value: "GOLD", label: "Gold", dotColor: "#D99B26" },
+                { value: "SILVER", label: "Silver", dotColor: "#94A3B8" },
+                { value: "PLATINUM", label: "Platinum", dotColor: "#64748B" },
+              ]}
+            />
+
+            <GlassSelect
+              label="Default Purity *"
+              value={newPurity}
+              onChange={(val) => setNewPurity(val)}
+              options={[
+                { value: "24K", label: "24K (99.9%)", dotColor: "#B67B14" },
+                { value: "22K", label: "22K (91.6%)", dotColor: "#D99B26" },
+                { value: "18K", label: "18K (75.0%)", dotColor: "#E07A38" },
+                { value: "14K", label: "14K (58.3%)", dotColor: "#94A3B8" },
+                { value: "925", label: "925 Sterling (Silver)", dotColor: "#CBD5E1" },
+              ]}
+            />
 
             <div>
-              <label className="text-xs text-[var(--text-secondary)] mb-1 block">
-                Default Purity *
-              </label>
-              <select
-                value={newPurity}
-                onChange={(e) => setNewPurity(e.target.value)}
-                className="w-full bg-white/[0.03] border border-white/[0.08] rounded-xl text-xs text-[var(--text-primary)] px-3 py-2.5 focus:outline-none focus:border-[#C5A059]/50"
-              >
-                <option value="24K">24K (99.9%)</option>
-                <option value="22K">22K (91.6%)</option>
-                <option value="18K">18K (75.0%)</option>
-                <option value="14K">14K (58.3%)</option>
-                <option value="925">925 Sterling (Silver)</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="text-xs text-[var(--text-secondary)] mb-1 block">
+              <label className="text-[11px] font-semibold text-[var(--text-secondary)] mb-1.5 block">
                 Standard Making
               </label>
               <div className="flex gap-1.5">
@@ -510,15 +503,16 @@ export const CatalogueManager: React.FC<CatalogueManagerProps> = ({
                   onChange={(e) => setNewMakingValue(e.target.value)}
                   placeholder="12"
                 />
-                <select
+                <GlassSelect
+                  className="w-24 shrink-0"
                   value={newMakingType}
-                  onChange={(e) => setNewMakingType(e.target.value as any)}
-                  className="bg-white/[0.03] border border-white/[0.08] rounded-xl text-xs text-[var(--text-primary)] px-2 focus:outline-none"
-                >
-                  <option value="PERCENTAGE">%</option>
-                  <option value="PER_GRAM">₹/g</option>
-                  <option value="FIXED">₹</option>
-                </select>
+                  onChange={(val) => setNewMakingType(val as any)}
+                  options={[
+                    { value: "PERCENTAGE", label: "%" },
+                    { value: "PER_GRAM", label: "₹/g" },
+                    { value: "FIXED", label: "₹" },
+                  ]}
+                />
               </div>
             </div>
           </div>

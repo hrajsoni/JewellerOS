@@ -22,6 +22,7 @@ import { GlassPanel } from "../glass/GlassPanel";
 import { GlassButton } from "../glass/GlassButton";
 import { GlassBadge } from "../glass/GlassBadge";
 import { GlassInput } from "../glass/GlassInput";
+import { GlassSelect } from "../glass/GlassSelect";
 import { GlassDialog } from "../glass/GlassDialog";
 import {
   Hammer,
@@ -935,42 +936,31 @@ export const KarigarManager: React.FC<KarigarManagerProps> = ({
         >
           <form onSubmit={handleCreateJobCardSubmit} className="space-y-4 text-xs">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-medium text-[var(--text-secondary)] block mb-1.5">
-                  Assign to Karigar *
-                </label>
-                <select
-                  value={jcKarigarId}
-                  onChange={(e) => setJcKarigarId(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-lg bg-black/40 border border-white/[0.08] text-[var(--text-primary)]"
-                  required
-                >
-                  {karigars.map((k) => (
-                    <option key={k.id} value={k.id}>
-                      {k.name} ({k.specialty})
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <GlassSelect
+                label="Assign to Karigar *"
+                value={jcKarigarId}
+                onChange={(val) => setJcKarigarId(val)}
+                options={karigars.map((k) => ({
+                  value: k.id,
+                  label: k.name,
+                  badge: k.specialty,
+                }))}
+              />
 
-              <div>
-                <label className="text-xs font-medium text-[var(--text-secondary)] block mb-1.5">
-                  Ornament Category *
-                </label>
-                <select
-                  value={jcCategory}
-                  onChange={(e) => setJcCategory(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-lg bg-black/40 border border-white/[0.08] text-[var(--text-primary)]"
-                >
-                  <option value="Bangles">Bangles (कंगन / चूड़ियां)</option>
-                  <option value="Necklace">Necklace / Choker (हार)</option>
-                  <option value="Ring">Rings / Angoothi (अंगूठी)</option>
-                  <option value="Chains">Chains / Mangalsutra (चेन)</option>
-                  <option value="Earrings">Earrings / Jhumki (झुमकी)</option>
-                  <option value="Kundan Meena">Kundan Meena Jadau (जड़ाऊ)</option>
-                  <option value="Silver Utensils">Silver Utensils / Idols (बर्तन/मूर्ति)</option>
-                </select>
-              </div>
+              <GlassSelect
+                label="Ornament Category *"
+                value={jcCategory}
+                onChange={(val) => setJcCategory(val)}
+                options={[
+                  { value: "Bangles", label: "Bangles (कंगन / चूड़ियां)" },
+                  { value: "Necklace", label: "Necklace / Choker (हार)" },
+                  { value: "Ring", label: "Rings / Angoothi (अंगूठी)" },
+                  { value: "Chains", label: "Chains / Mangalsutra (चेन)" },
+                  { value: "Earrings", label: "Earrings / Jhumki (झुमकी)" },
+                  { value: "Kundan Meena", label: "Kundan Meena Jadau (जड़ाऊ)" },
+                  { value: "Silver Utensils", label: "Silver Utensils / Idols (बर्तन/मूर्ति)" },
+                ]}
+              />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1014,22 +1004,18 @@ export const KarigarManager: React.FC<KarigarManagerProps> = ({
                 onChange={(e) => setJcTargetNet(e.target.value)}
                 required
               />
-              <div>
-                <label className="text-xs font-medium text-[var(--text-secondary)] block mb-1.5">
-                  Target Purity *
-                </label>
-                <select
-                  value={jcPurity}
-                  onChange={(e) => setJcPurity(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-lg bg-black/40 border border-white/[0.08] text-[var(--text-primary)]"
-                >
-                  <option value="22K (916)">22K (916 BIS Hallmark)</option>
-                  <option value="18K (750)">18K (750 Diamond Setting)</option>
-                  <option value="24K (999)">24K (999 Fine Bullion)</option>
-                  <option value="14K (585)">14K (585 Daily Wear)</option>
-                  <option value="925 Sterling">925 Sterling Silver</option>
-                </select>
-              </div>
+              <GlassSelect
+                label="Target Purity *"
+                value={jcPurity}
+                onChange={(val) => setJcPurity(val)}
+                options={[
+                  { value: "22K (916)", label: "22K (916 BIS Hallmark)", dotColor: "#D99B26" },
+                  { value: "18K (750)", label: "18K (750 Diamond Setting)", dotColor: "#E07A38" },
+                  { value: "24K (999)", label: "24K (999 Fine Bullion)", dotColor: "#B67B14" },
+                  { value: "14K (585)", label: "14K (585 Daily Wear)", dotColor: "#94A3B8" },
+                  { value: "925 Sterling", label: "925 Sterling Silver", dotColor: "#CBD5E1" },
+                ]}
+              />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1047,19 +1033,15 @@ export const KarigarManager: React.FC<KarigarManagerProps> = ({
                 onChange={(e) => setJcLabourRate(e.target.value)}
                 required
               />
-              <div>
-                <label className="text-xs font-medium text-[var(--text-secondary)] block mb-1.5">
-                  Labour Type
-                </label>
-                <select
-                  value={jcLabourType}
-                  onChange={(e) => setJcLabourType(e.target.value as any)}
-                  className="w-full px-3 py-2 text-xs rounded-lg bg-black/40 border border-white/[0.08] text-[var(--text-primary)]"
-                >
-                  <option value="per_gram">₹ Per Gram (प्रति ग्राम)</option>
-                  <option value="fixed">Fixed Lump Sum (एकमुश्त)</option>
-                </select>
-              </div>
+              <GlassSelect
+                label="Labour Type"
+                value={jcLabourType}
+                onChange={(val) => setJcLabourType(val as any)}
+                options={[
+                  { value: "per_gram", label: "₹ Per Gram (प्रति ग्राम)", badge: "/g" },
+                  { value: "fixed", label: "Fixed Lump Sum (एकमुश्त)", badge: "₹" },
+                ]}
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -1116,19 +1098,15 @@ export const KarigarManager: React.FC<KarigarManagerProps> = ({
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-medium text-[var(--text-secondary)] block mb-1.5">
-                  Metal
-                </label>
-                <select
-                  value={issueMetalType}
-                  onChange={(e) => setIssueMetalType(e.target.value as any)}
-                  className="w-full px-3 py-2 text-xs rounded-lg bg-black/40 border border-white/[0.08] text-[var(--text-primary)]"
-                >
-                  <option value="gold">Gold (सोना)</option>
-                  <option value="silver">Silver (चांदी)</option>
-                </select>
-              </div>
+              <GlassSelect
+                label="Metal"
+                value={issueMetalType}
+                onChange={(val) => setIssueMetalType(val as any)}
+                options={[
+                  { value: "gold", label: "Gold (सोना)", dotColor: "#D99B26" },
+                  { value: "silver", label: "Silver (चांदी)", dotColor: "#94A3B8" },
+                ]}
+              />
 
               <GlassInput
                 label="Purity / Form"
@@ -1160,31 +1138,26 @@ export const KarigarManager: React.FC<KarigarManagerProps> = ({
               />
             </div>
 
-            <div>
-              <label className="text-xs font-medium text-[var(--text-secondary)] block mb-1.5">
-                Link to Job Card (Optional)
-              </label>
-              <select
-                value={issueJobCardId}
-                onChange={(e) => {
-                  setIssueJobCardId(e.target.value);
-                  const matched = jobCards.find((jc) => jc.id === e.target.value);
-                  if (matched) {
-                    setIssueOrderName(`Job Card #${matched.jobCardNumber} (${matched.title})`);
-                  }
-                }}
-                className="w-full px-3 py-2 text-xs rounded-lg bg-black/40 border border-white/[0.08] text-[var(--text-primary)]"
-              >
-                <option value="">-- No specific Job Card --</option>
-                {jobCards
+            <GlassSelect
+              label="Link to Job Card (Optional)"
+              value={issueJobCardId}
+              onChange={(val) => {
+                setIssueJobCardId(val);
+                const matched = jobCards.find((jc) => jc.id === val);
+                if (matched) {
+                  setIssueOrderName(`Job Card #${matched.jobCardNumber} (${matched.title})`);
+                }
+              }}
+              options={[
+                { value: "", label: "-- No specific Job Card --" },
+                ...jobCards
                   .filter((jc) => jc.karigarId === selectedKarigar.id)
-                  .map((jc) => (
-                    <option key={jc.id} value={jc.id}>
-                      {jc.jobCardNumber}: {jc.title}
-                    </option>
-                  ))}
-              </select>
-            </div>
+                  .map((jc) => ({
+                    value: jc.id,
+                    label: `${jc.jobCardNumber}: ${jc.title}`,
+                  })),
+              ]}
+            />
 
             <GlassInput
               label="Order Description / Job Slip"
@@ -1223,40 +1196,36 @@ export const KarigarManager: React.FC<KarigarManagerProps> = ({
           maxWidth="md"
         >
           <form onSubmit={handleReceiveSubmit} className="space-y-4 text-xs">
-            <div>
-              <label className="text-xs font-medium text-[var(--text-secondary)] block mb-1.5">
-                Link to Job Card (Optional)
-              </label>
-              <select
-                value={rcvJobCardId}
-                onChange={(e) => {
-                  setRcvJobCardId(e.target.value);
-                  const matched = jobCards.find((jc) => jc.id === e.target.value);
-                  if (matched) {
-                    setRcvOrnamentName(matched.title);
-                    setRcvGrossWeight(matched.targetGrossWeight.toString());
-                    setRcvNetWeight(matched.targetNetWeight.toString());
-                    const net = matched.targetNetWeight;
-                    setRcvFineDeduction((net * (22 / 24)).toFixed(3));
-                    const labour =
-                      matched.labourType === "per_gram"
-                        ? Math.round(net * matched.labourRate)
-                        : matched.labourRate;
-                    setRcvLabourCharges(labour.toString());
-                  }
-                }}
-                className="w-full px-3 py-2 text-xs rounded-lg bg-black/40 border border-white/[0.08] text-[var(--text-primary)]"
-              >
-                <option value="">-- No specific Job Card --</option>
-                {jobCards
+            <GlassSelect
+              label="Link to Job Card (Optional)"
+              value={rcvJobCardId}
+              onChange={(val) => {
+                setRcvJobCardId(val);
+                const matched = jobCards.find((jc) => jc.id === val);
+                if (matched) {
+                  setRcvOrnamentName(matched.title);
+                  setRcvGrossWeight(matched.targetGrossWeight.toString());
+                  setRcvNetWeight(matched.targetNetWeight.toString());
+                  const net = matched.targetNetWeight;
+                  setRcvFineDeduction((net * (22 / 24)).toFixed(3));
+                  const labour =
+                    matched.labourType === "per_gram"
+                      ? Math.round(net * matched.labourRate)
+                      : matched.labourRate;
+                  setRcvLabourCharges(labour.toString());
+                }
+              }}
+              options={[
+                { value: "", label: "-- No specific Job Card --" },
+                ...jobCards
                   .filter((jc) => jc.karigarId === selectedKarigar.id && jc.status !== "delivered")
-                  .map((jc) => (
-                    <option key={jc.id} value={jc.id}>
-                      {jc.jobCardNumber}: {jc.title} ({jc.status})
-                    </option>
-                  ))}
-              </select>
-            </div>
+                  .map((jc) => ({
+                    value: jc.id,
+                    label: `${jc.jobCardNumber}: ${jc.title}`,
+                    badge: jc.status,
+                  })),
+              ]}
+            />
 
             <GlassInput
               label="Ornament Name / Order Ref *"
@@ -1361,20 +1330,16 @@ export const KarigarManager: React.FC<KarigarManagerProps> = ({
               required
             />
 
-            <div>
-              <label className="text-xs font-medium text-[var(--text-secondary)] block mb-1.5">
-                Payment Method
-              </label>
-              <select
-                value={payMethod}
-                onChange={(e) => setPayMethod(e.target.value as any)}
-                className="w-full px-3 py-2 text-xs rounded-lg bg-black/40 border border-white/[0.08] text-[var(--text-primary)]"
-              >
-                <option value="Cash">Cash (रोकड़)</option>
-                <option value="UPI">UPI / PhonePe / GPay</option>
-                <option value="Bank">Bank NEFT / RTGS</option>
-              </select>
-            </div>
+            <GlassSelect
+              label="Payment Method"
+              value={payMethod}
+              onChange={(val) => setPayMethod(val as any)}
+              options={[
+                { value: "Cash", label: "Cash (रोकड़)", dotColor: "#1B7F46" },
+                { value: "UPI", label: "UPI / PhonePe / GPay", dotColor: "#4F8FF7" },
+                { value: "Bank", label: "Bank NEFT / RTGS", dotColor: "#9B6CF6" },
+              ]}
+            />
 
             <GlassInput
               label="Payment Ref / Notes"
