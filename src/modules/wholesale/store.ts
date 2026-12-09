@@ -4,8 +4,13 @@ import {
   CreateConsignmentMemoInput,
   B2BPartnerProfile,
   MemoStatus,
+  SettleLenDenInput,
+  LenDenSoldLine,
+  LenDenSettlementRecord,
+  LocalWholesalePurchaseInput,
 } from "./types";
-import { getSavedStock, saveStockItems, recordStockMovement } from "../inventory/store";
+import { getSavedStock, saveStockItems, recordStockMovement, generateSkuForCategory, generateBarcodeForIndex } from "../inventory/store";
+import { StockItem, JewelleryCategory } from "../inventory/types";
 import { InvoiceLineItem, FinalizedInvoice } from "../invoicing/types";
 import { saveNewInvoice } from "../invoicing/store";
 import { postInvoiceToAccounts } from "../accounts/store";
@@ -529,4 +534,290 @@ export function convertMemoToInvoice(
   }
 
   return updatedMemo;
+}
+
+export function settleLenDenMemo(
+  memoId: string,
+  input: SettleLenDenInput,
+  tenantId?: string
+): ConsignmentMemo | null {
+  const memos = getSavedMemos(tenantId);
+  const nowStr = new Date().toISOString();
+  let updatedMemo: ConsignmentMemo | null = null;
+  let generatedBillAmount = 0;
+  let generatedInvoiceNumber = input.invoiceNumber || `WH-LD-${Date.now().toString().slice(-4)}`;
+
+  const soldLines: LenDenSoldLine[] = (input.soldLines || [])
+    .filter((l) => Number(l.weight) > 0)
+    .map((l, idx) => {
+      const fineGoldWeight = Number(
+        ((Number(l.weight) * (Number(l.tunchPercent) + Number(l.wastagePercent))) / 100).toFixed(3)
+      );
+      const lineAmount = Math.round(fineGoldWeight * Number(l.ratePerGram || 0));
+      return {
+        id: `ldline-${Date.now()}-${idx}`,
+        itemName: l.itemName.trim() || "Assorted Gold Ornament",
+        pieces: Math.max(1, Number(l.pieces || 1)),
+        weight: Number(Number(l.weight).toFixed(3)),
+        tunchPercent: Number(l.tunchPercent || 0),
+        wastagePercent: Number(l.wastagePercent || 0),
+        fineGoldWeight,
+        ratePerGram: Number(l.ratePerGram || 0),
+        lineAmount,
+      };
+    });
+
+  const returnedWeight = Math.max(0, Number(Number(input.returnedWeight || 0).toFixed(3)));
+  const soldTotalWeight = Number(soldLines.reduce((s, l) => s + l.weight, 0).toFixed(3));
+  const soldTotalPieces = soldLines.reduce((s, l) => s + l.pieces, 0);
+  const totalFinePayable = Number(soldLines.reduce((s, l) => s + l.fineGoldWeight, 0).toFixed(3));
+  const totalBillAmount = soldLines.reduce((s, l) => s + l.lineAmount, 0);
+  generatedBillAmount = totalBillAmount;
+
+  const updatedMemos = memos.map((m) => {
+    if (m.id !== memoId) return m;
+
+    const alreadySettledItems = m.items.filter((i) => i.status !== "on_memo");
+    const activeItems = m.items.filter((i) => i.status === "on_memo");
+    const activeWeight = activeItems.reduce((s, i) => s + i.netWeight, 0);
+    const activeFine = activeItems.reduce((s, i) => s + i.fineWeight, 0);
+    const activeValue = activeItems.reduce((s, i) => s + i.totalValue, 0);
+    const avgPurity = activeItems[0]?.purity || "22K (916)";
+    const avgMetal = activeItems[0]?.metal || "gold";
+    const avgRate = activeItems[0]?.wholesaleRate || (soldLines[0]?.ratePerGram ?? 11250);
+
+    const remainingWeight = Math.max(0, Number((activeWeight - returnedWeight - soldTotalWeight).toFixed(3)));
+    const nextItems: ConsignmentMemoItem[] = [...alreadySettledItems];
+
+    if (returnedWeight > 0) {
+      nextItems.push({
+        id: `mitem-ret-${Date.now()}`,
+        stockItemId: activeItems.length === 1 ? activeItems[0].stockItemId : undefined,
+        name: `Returned Weight from ${m.jewellerPartnerName}${input.returnedPieces ? ` (${input.returnedPieces} pcs)` : ""}`,
+        category: activeItems[0]?.category || "Assorted",
+        metal: avgMetal,
+        purity: avgPurity,
+        grossWeight: returnedWeight,
+        netWeight: returnedWeight,
+        fineWeight: activeWeight > 0 ? Number(((activeFine * returnedWeight) / activeWeight).toFixed(3)) : returnedWeight,
+        wholesaleRate: avgRate,
+        totalValue: activeWeight > 0 ? Math.round((activeValue * returnedWeight) / activeWeight) : 0,
+        status: "returned_to_stock",
+        returnedAt: nowStr,
+      });
+    }
+
+    soldLines.forEach((sl) => {
+      nextItems.push({
+        id: `mitem-sold-${sl.id}`,
+        name: `${sl.itemName} (${sl.pieces} pc · ${sl.tunchPercent}%+${sl.wastagePercent}% Wastage)`,
+        category: "Wholesale Sold",
+        metal: avgMetal,
+        purity: `${sl.tunchPercent}%`,
+        grossWeight: sl.weight,
+        netWeight: sl.weight,
+        fineWeight: sl.fineGoldWeight,
+        wholesaleRate: sl.ratePerGram,
+        totalValue: sl.lineAmount,
+        status: "sold_billed",
+      });
+    });
+
+    if (remainingWeight > 0.001) {
+      nextItems.push({
+        id: `mitem-bal-${Date.now()}`,
+        name: `Pending Dispatch Balance (${m.memoNumber})`,
+        category: activeItems[0]?.category || "Assorted",
+        metal: avgMetal,
+        purity: avgPurity,
+        grossWeight: remainingWeight,
+        netWeight: remainingWeight,
+        fineWeight: activeWeight > 0 ? Number(((activeFine * remainingWeight) / activeWeight).toFixed(3)) : remainingWeight,
+        wholesaleRate: avgRate,
+        totalValue: activeWeight > 0 ? Math.round((activeValue * remainingWeight) / activeWeight) : 0,
+        status: "on_memo",
+      });
+    }
+
+    const anySold = nextItems.some((i) => i.status === "sold_billed");
+    const status: MemoStatus =
+      remainingWeight <= 0.001
+        ? anySold
+          ? "fully_converted_invoice"
+          : "fully_returned"
+        : "partially_settled";
+
+    const settlementRecord: LenDenSettlementRecord = {
+      id: `lenden-${Date.now()}`,
+      settledAt: nowStr,
+      returnedWeight,
+      returnedPieces: input.returnedPieces,
+      soldTotalWeight,
+      soldTotalPieces,
+      soldLines,
+      totalFinePayable,
+      totalBillAmount,
+      invoiceNumber: totalBillAmount > 0 ? generatedInvoiceNumber : undefined,
+      notes: input.notes,
+    };
+
+    updatedMemo = {
+      ...m,
+      items: nextItems,
+      status,
+      convertedInvoiceNumber:
+        totalBillAmount > 0 ? generatedInvoiceNumber : m.convertedInvoiceNumber,
+      lenDenSettlements: [...(m.lenDenSettlements || []), settlementRecord],
+      updatedAt: nowStr,
+    };
+    return updatedMemo;
+  });
+
+  if (updatedMemo) {
+    saveMemos(updatedMemos, tenantId);
+    const memo = updatedMemo as ConsignmentMemo;
+
+    // Post wholesale billing to Sales & Accounts if any gold was sold
+    if (generatedBillAmount > 0 && soldLines.length > 0) {
+      const lineItems: InvoiceLineItem[] = soldLines.map((sl) => ({
+        id: `line-${sl.id}`,
+        name: `${sl.itemName} (Tunch ${sl.tunchPercent}% + Wastage ${sl.wastagePercent}%)`,
+        metal: "gold",
+        purity: "22K",
+        purityDisplay: `${sl.tunchPercent}%`,
+        grossWeight: sl.weight,
+        stoneWeight: 0,
+        netWeight: sl.weight,
+        metalRate: sl.ratePerGram,
+        effectiveRatePerGram: sl.ratePerGram,
+        metalValue: sl.lineAmount,
+        makingType: "percentage",
+        makingRate: sl.wastagePercent,
+        makingCharges: 0,
+        stoneValue: 0,
+        discount: 0,
+        totalBeforeTax: sl.lineAmount,
+        fineWeight: sl.fineGoldWeight,
+        fineGoldValue24k: sl.lineAmount,
+        wastagePercentage: sl.wastagePercent,
+      }));
+
+      const gstPercentage = memo.jewellerGstin ? 3 : 0;
+      const totalGst = Math.round(generatedBillAmount * (gstPercentage / 100));
+      const cgstAmount = Math.round(totalGst / 2);
+      const sgstAmount = totalGst - cgstAmount;
+      const grandTotal = generatedBillAmount + totalGst;
+
+      const finalizedInvoice: FinalizedInvoice = {
+        id: `inv-ld-${Date.now()}`,
+        invoiceNumber: generatedInvoiceNumber,
+        invoiceDate: new Date().toISOString().split("T")[0],
+        createdAt: nowStr,
+        customer: {
+          id: `b2b-${memo.jewellerPartnerName.toLowerCase().replace(/\s+/g, "-")}`,
+          name: memo.jewellerPartnerName,
+          phone: memo.jewellerPhone,
+          city: memo.jewellerCity,
+          gstin: memo.jewellerGstin || "URP (Wholesale Len-Den)",
+        },
+        items: lineItems,
+        itemsSubtotal: generatedBillAmount,
+        oldGoldTotalCredit: 0,
+        discountTotal: 0,
+        taxableAmount: generatedBillAmount,
+        gstPercentage,
+        cgstAmount,
+        sgstAmount,
+        totalGst,
+        roundoff: 0,
+        grandTotal,
+        payments: [
+          {
+            method: "Customer Credit",
+            amount: grandTotal,
+            transactionRef: `Len-Den ${memo.memoNumber}`,
+          },
+        ],
+        totalPaid: grandTotal,
+        balanceDue: 0,
+        status: "paid",
+        shopSnapshot: {
+          name: "Showroom Wholesale Desk",
+          address: "Sarafa Bazar",
+          phone: "",
+          gstin: "",
+        },
+      };
+
+      saveNewInvoice(finalizedInvoice, tenantId);
+      postInvoiceToAccounts(finalizedInvoice, tenantId);
+    }
+  }
+
+  return updatedMemo;
+}
+
+export function recordLocalWholesalePurchase(
+  input: LocalWholesalePurchaseInput,
+  tenantId?: string
+): StockItem {
+  const stockItems = getSavedStock(tenantId);
+  const category = (input.category || "Rings") as JewelleryCategory;
+  const sku = generateSkuForCategory(category, input.purity, stockItems.length + 1);
+  const barcode = generateBarcodeForIndex(stockItems.length + 11);
+  const fineWeight = Number(
+    ((input.netWeight * (input.tunchPercent + input.wastagePercent)) / 100).toFixed(3)
+  );
+
+  const newItem: StockItem = {
+    id: `stock-loc-${Date.now()}`,
+    sku,
+    barcode,
+    name: `${input.itemName} (From ${input.localJewellerName})`,
+    category,
+    metal: input.metal,
+    purity: input.purity as any,
+    purityDisplay: `${input.purity} · Tunch ${input.tunchPercent}%+${input.wastagePercent}%`,
+    grossWeight: Number(input.grossWeight.toFixed(3)),
+    stoneWeight: Math.max(0, Number((input.grossWeight - input.netWeight).toFixed(3))),
+    otherDeductions: 0,
+    netWeight: Number(input.netWeight.toFixed(3)),
+    fineWeight,
+    stockMode: input.pieceCount && input.pieceCount > 1 ? "bulk_weight" : "single",
+    pieceCount: input.pieceCount || 1,
+    localSourceJeweller: input.localJewellerName,
+    supplierName: input.localJewellerName,
+    hsnCode: "7113",
+    acquisitionCost: Math.round(input.totalCost),
+    defaultMakingType: "percentage",
+    defaultMakingValue: input.wastagePercent,
+    trayLocation: input.alreadySoldToCustomer
+      ? `Sold to Customer (Sourced from ${input.localJewellerName})`
+      : input.trayLocation || `Local Purchase · ${input.localJewellerName}`,
+    status: input.alreadySoldToCustomer ? "sold" : "in_showcase",
+    dateAdded: new Date().toISOString().split("T")[0],
+    notes: input.notes,
+  };
+
+  saveStockItems([newItem, ...stockItems], tenantId);
+  recordStockMovement(
+    {
+      stockItemId: newItem.id,
+      sku: newItem.sku,
+      productName: newItem.name,
+      fromStatus: "in_showcase",
+      toStatus: newItem.status,
+      fromLocation: `Local Wholesale: ${input.localJewellerName}`,
+      toLocation: newItem.trayLocation,
+      reason: input.alreadySoldToCustomer
+        ? `Sold item sourced from local jeweller ${input.localJewellerName} — inwarded & reconciled to protect stock tally`
+        : `Local wholesale purchase inwarded from ${input.localJewellerName}`,
+      performedById: "system-wholesale",
+      performedByName: "Wholesale Local Purchase",
+      performedByRole: "Owner",
+    },
+    tenantId
+  );
+
+  return newItem;
 }

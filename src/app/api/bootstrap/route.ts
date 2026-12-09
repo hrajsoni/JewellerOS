@@ -62,7 +62,7 @@ export async function GET(request: Request) {
       }),
       prisma.stockItem.findMany({
         where: { businessId: tenantId },
-        include: { product: true, supplier: true },
+        include: { product: true, variant: true, supplier: true },
         orderBy: { dateAcquired: "desc" },
         take: 500,
       }),

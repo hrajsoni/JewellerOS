@@ -37,6 +37,7 @@ import {
   B2BPartnerProfile,
   MemoStatus,
   MemoItemStatus,
+  decodeMemoNotesWithLenDen,
 } from "../modules/wholesale/types";
 import {
   RepairJob,
@@ -190,6 +191,15 @@ export function mapDbStockItem(row: any): StockItem {
       ? "fixed"
       : "percentage";
 
+  const variantAttrs =
+    row.variant?.attributes && typeof row.variant.attributes === "object"
+      ? (row.variant.attributes as Record<string, any>)
+      : {};
+  const stockMode =
+    variantAttrs.stockMode === "bulk_weight" || row.variant?.isSerialized === false
+      ? "bulk_weight"
+      : "single";
+
   return {
     id: row.id,
     sku: row.sku,
@@ -204,15 +214,25 @@ export function mapDbStockItem(row: any): StockItem {
     otherDeductions: num(row.otherDeductions),
     netWeight: num(row.netWeight),
     fineWeight: num(row.fineGoldEq),
+    diamondCarats: variantAttrs.diamondCarats != null ? num(variantAttrs.diamondCarats) : undefined,
+    diamondPieces: variantAttrs.diamondPieces != null ? Number(variantAttrs.diamondPieces) : undefined,
+    diamondClarity: variantAttrs.diamondClarity ? String(variantAttrs.diamondClarity) : undefined,
+    stockMode,
+    pieceCount: variantAttrs.pieceCount != null ? Number(variantAttrs.pieceCount) : undefined,
+    isUncountedBulk: Boolean(variantAttrs.isUncountedBulk),
+    localSourceJeweller: variantAttrs.localSourceJeweller
+      ? String(variantAttrs.localSourceJeweller)
+      : undefined,
     hsnCode: row.product?.hsnCode || "7113",
     acquisitionCost: num(row.acquisitionCost),
     defaultMakingType: makingType as MakingChargeType,
     defaultMakingValue: num(row.makingValue),
     trayLocation: row.trayLocation || "Showcase Tray #1",
-    supplierName: row.supplier?.name,
+    supplierName: row.supplier?.name || (variantAttrs.localSourceJeweller ? String(variantAttrs.localSourceJeweller) : undefined),
     status: mapStockStatusFromDb(row.status),
     dateAdded: row.dateAcquired ? new Date(row.dateAcquired).toISOString() : new Date().toISOString(),
     huid: row.huid || undefined,
+    notes: variantAttrs.notes ? String(variantAttrs.notes) : undefined,
   };
 }
 
@@ -545,6 +565,7 @@ export function mapDbSupplierPayment(sp: any): SupplierPaymentRecord {
 }
 
 export function mapDbMemo(m: any): ConsignmentMemo {
+  const { notes, lenDenSettlements } = decodeMemoNotesWithLenDen(m.notes);
   return {
     id: m.id,
     memoNumber: m.memoNumber,
@@ -579,7 +600,8 @@ export function mapDbMemo(m: any): ConsignmentMemo {
     totalEstimatedValue: num(m.totalEstimatedValue),
     status: (m.status as MemoStatus) || "active_issued",
     convertedInvoiceNumber: m.convertedInvoiceNumber || undefined,
-    notes: m.notes || undefined,
+    notes,
+    lenDenSettlements,
     createdAt: m.createdAt ? new Date(m.createdAt).toISOString() : new Date().toISOString(),
     updatedAt: m.updatedAt ? new Date(m.updatedAt).toISOString() : new Date().toISOString(),
   };

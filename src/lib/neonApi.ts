@@ -36,6 +36,8 @@ import {
   ConsignmentMemo,
   B2BPartnerProfile,
   CreateConsignmentMemoInput,
+  SettleLenDenInput,
+  LocalWholesalePurchaseInput,
 } from "../modules/wholesale/types";
 import {
   RepairJob,
@@ -228,6 +230,14 @@ export const neonApi = {
       acquisitionCost: item.acquisitionCost,
       trayLocation: item.trayLocation,
       huid: item.huid,
+      stockMode: item.stockMode,
+      pieceCount: item.pieceCount,
+      isUncountedBulk: item.isUncountedBulk,
+      diamondCarats: item.diamondCarats,
+      diamondPieces: item.diamondPieces,
+      diamondClarity: item.diamondClarity,
+      localSourceJeweller: item.localSourceJeweller,
+      notes: item.notes,
     });
   },
 
@@ -258,6 +268,12 @@ export const neonApi = {
       acquisitionCost: item.acquisitionCost,
       trayLocation: item.trayLocation,
       huid: item.huid,
+      stockMode: item.stockMode,
+      pieceCount: item.pieceCount,
+      isUncountedBulk: item.isUncountedBulk,
+      diamondCarats: item.diamondCarats,
+      diamondPieces: item.diamondPieces,
+      diamondClarity: item.diamondClarity,
     });
   },
 
@@ -389,10 +405,18 @@ export const neonApi = {
 
   wholesaleAction(
     businessId: string,
-    action: "add_partner" | "issue_memo",
-    payload: any | CreateConsignmentMemoInput
+    action: "add_partner" | "issue_memo" | "local_purchase",
+    payload: any | CreateConsignmentMemoInput | LocalWholesalePurchaseInput
   ) {
     return apiRequest("/api/wholesale", "POST", { businessId, action, payload });
+  },
+
+  settleWholesaleLenDen(memoId: string, payload: SettleLenDenInput) {
+    return apiRequest("/api/wholesale", "PATCH", {
+      action: "settle_lenden",
+      memoId,
+      ...payload,
+    });
   },
 
   updateMemoStatus(action: "return" | "convert", memoId: string, itemIds: string[], invoiceNumber?: string) {

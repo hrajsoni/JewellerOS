@@ -19,6 +19,8 @@ export async function GET(request: Request) {
       where,
       include: {
         product: true,
+        variant: true,
+        supplier: true,
         movements: {
           orderBy: { timestamp: "desc" },
           take: 5,
@@ -60,6 +62,14 @@ export async function POST(request: Request) {
       trayLocation = "Showcase Tray #1",
       huid,
       supplierId,
+      stockMode = "single",
+      pieceCount,
+      isUncountedBulk = false,
+      diamondCarats,
+      diamondPieces,
+      diamondClarity,
+      localSourceJeweller,
+      notes,
     } = body;
 
     if (!barcode || !sku || !title || !grossWeight || !netWeight) {
@@ -107,16 +117,62 @@ export async function POST(request: Request) {
         });
       }
 
+      const hasVariantMeta =
+        stockMode === "bulk_weight" ||
+        pieceCount !== undefined ||
+        Boolean(isUncountedBulk) ||
+        diamondCarats !== undefined ||
+        diamondPieces !== undefined ||
+        Boolean(diamondClarity) ||
+        Boolean(localSourceJeweller) ||
+        Boolean(notes);
+
+      let variantId: string | undefined;
+      if (hasVariantMeta) {
+        const variantAttrs: Record<string, any> = {
+          stockMode: stockMode === "bulk_weight" ? "bulk_weight" : "single",
+          isUncountedBulk: Boolean(isUncountedBulk),
+          ...(pieceCount !== undefined && pieceCount !== null ? { pieceCount: Number(pieceCount) } : {}),
+          ...(diamondCarats ? { diamondCarats: Number(diamondCarats) } : {}),
+          ...(diamondPieces ? { diamondPieces: Number(diamondPieces) } : {}),
+          ...(diamondClarity ? { diamondClarity: String(diamondClarity) } : {}),
+          ...(localSourceJeweller ? { localSourceJeweller: String(localSourceJeweller) } : {}),
+          ...(notes ? { notes: String(notes) } : {}),
+        };
+        const variant = await tx.productVariant.upsert({
+          where: { productId_sku: { productId: product.id, sku } },
+          update: {
+            variantName: title,
+            referenceWeight: new Prisma.Decimal(netWeight),
+            masterBarcode: barcode,
+            isSerialized: stockMode !== "bulk_weight",
+            attributes: variantAttrs,
+          },
+          create: {
+            productId: product.id,
+            sku,
+            variantName: title,
+            referenceWeight: new Prisma.Decimal(netWeight),
+            masterBarcode: barcode,
+            isSerialized: stockMode !== "bulk_weight",
+            attributes: variantAttrs,
+          },
+        });
+        variantId = variant.id;
+      }
+
       // Create StockItem
       const stock = await tx.stockItem.upsert({
         where: { businessId_barcode: { businessId, barcode } },
         update: {
           status: "IN_SHOWCASE",
           trayLocation,
+          ...(variantId ? { variantId } : {}),
         },
         create: {
           businessId,
           productId: product.id,
+          variantId,
           barcode,
           sku,
           title,
@@ -135,6 +191,7 @@ export async function POST(request: Request) {
           huid: huid || undefined,
           supplierId: supplierId || undefined,
         },
+        include: { product: true, variant: true, supplier: true },
       });
 
       // Record Initial Inward Movement
@@ -184,6 +241,12 @@ export async function PATCH(request: Request) {
       makingValue,
       acquisitionCost,
       huid,
+      stockMode,
+      pieceCount,
+      isUncountedBulk,
+      diamondCarats,
+      diamondPieces,
+      diamondClarity,
     } = body;
 
     if (!stockItemId && !barcode) {
@@ -209,6 +272,41 @@ export async function PATCH(request: Request) {
           : "PERCENTAGE"
         : existing.makingType;
 
+      let nextVariantId = existing.variantId;
+      if (
+        stockMode !== undefined ||
+        pieceCount !== undefined ||
+        isUncountedBulk !== undefined ||
+        diamondCarats !== undefined ||
+        diamondPieces !== undefined ||
+        diamondClarity !== undefined
+      ) {
+        const variantAttrs: Record<string, any> = {
+          stockMode: stockMode === "bulk_weight" ? "bulk_weight" : "single",
+          isUncountedBulk: Boolean(isUncountedBulk),
+          ...(pieceCount !== undefined && pieceCount !== null ? { pieceCount: Number(pieceCount) } : {}),
+          ...(diamondCarats ? { diamondCarats: Number(diamondCarats) } : {}),
+          ...(diamondPieces ? { diamondPieces: Number(diamondPieces) } : {}),
+          ...(diamondClarity ? { diamondClarity: String(diamondClarity) } : {}),
+        };
+        const variant = await prisma.productVariant.upsert({
+          where: { productId_sku: { productId: existing.productId, sku: existing.sku } },
+          update: {
+            variantName: title ? String(title) : existing.title,
+            isSerialized: stockMode !== "bulk_weight",
+            attributes: variantAttrs,
+          },
+          create: {
+            productId: existing.productId,
+            sku: existing.sku,
+            variantName: title ? String(title) : existing.title,
+            isSerialized: stockMode !== "bulk_weight",
+            attributes: variantAttrs,
+          },
+        });
+        nextVariantId = variant.id;
+      }
+
       const updatedItem = await prisma.stockItem.update({
         where: { id: existing.id },
         data: {
@@ -228,7 +326,9 @@ export async function PATCH(request: Request) {
             : {}),
           ...(trayLocation ? { trayLocation: String(trayLocation) } : {}),
           ...(huid !== undefined ? { huid: huid ? String(huid) : null } : {}),
+          ...(nextVariantId ? { variantId: nextVariantId } : {}),
         },
+        include: { product: true, variant: true, supplier: true },
       });
 
       return NextResponse.json({ success: true, item: updatedItem });

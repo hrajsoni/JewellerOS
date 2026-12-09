@@ -23,6 +23,60 @@ export interface ConsignmentMemoItem {
   returnedAt?: string;
 }
 
+export interface LenDenSoldLine {
+  id: string;
+  itemName: string;
+  pieces: number;
+  weight: number; // sold weight in grams
+  tunchPercent: number; // e.g. 91.6 or 75
+  wastagePercent: number; // e.g. 4.5 or 8.5 (differential wastage per item)
+  fineGoldWeight: number; // weight * (tunchPercent + wastagePercent) / 100
+  ratePerGram: number; // ₹/g fine rate
+  lineAmount: number; // Math.round(fineGoldWeight * ratePerGram)
+}
+
+export interface LenDenSettlementRecord {
+  id: string;
+  settledAt: string;
+  returnedWeight: number;
+  returnedPieces?: number;
+  soldTotalWeight: number;
+  soldTotalPieces: number;
+  soldLines: LenDenSoldLine[];
+  totalFinePayable: number;
+  totalBillAmount: number;
+  invoiceNumber?: string;
+  notes?: string;
+}
+
+export interface SettleLenDenInput {
+  returnedWeight: number;
+  returnedPieces?: number;
+  soldLines: Omit<LenDenSoldLine, "id" | "fineGoldWeight" | "lineAmount">[];
+  invoiceNumber?: string;
+  notes?: string;
+}
+
+export interface LocalWholesalePurchaseInput {
+  localJewellerName: string;
+  localJewellerPhone?: string;
+  localJewellerCity?: string;
+  itemName: string;
+  category: string;
+  metal: "gold" | "silver";
+  purity: string;
+  grossWeight: number;
+  netWeight: number;
+  pieceCount?: number;
+  tunchPercent: number;
+  wastagePercent: number;
+  ratePerGram: number;
+  totalCost: number;
+  alreadySoldToCustomer: boolean;
+  trayLocation?: string;
+  notes?: string;
+}
+
 export interface ConsignmentMemo {
   id: string;
   memoNumber: string; // e.g. "MEMO-2026-001" (कच्चा पर्चा / जांगड़)
@@ -41,8 +95,49 @@ export interface ConsignmentMemo {
   status: MemoStatus;
   notes?: string;
   convertedInvoiceNumber?: string;
+  lenDenSettlements?: LenDenSettlementRecord[];
   createdAt: string;
   updatedAt: string;
+}
+
+const LENDEN_META_PREFIX = "\n<!--LENDEN_META:";
+const LENDEN_META_SUFFIX = "-->";
+
+export function encodeMemoNotesWithLenDen(
+  plainNotes?: string,
+  settlements?: LenDenSettlementRecord[]
+): string | undefined {
+  const cleanNotes = (plainNotes || "").trim();
+  if (!settlements || settlements.length === 0) {
+    return cleanNotes || undefined;
+  }
+  return `${cleanNotes}${LENDEN_META_PREFIX}${JSON.stringify(settlements)}${LENDEN_META_SUFFIX}`;
+}
+
+export function decodeMemoNotesWithLenDen(rawNotes?: string | null): {
+  notes?: string;
+  lenDenSettlements?: LenDenSettlementRecord[];
+} {
+  if (!rawNotes) return {};
+  const startIdx = rawNotes.indexOf("<!--LENDEN_META:");
+  if (startIdx === -1) {
+    return { notes: rawNotes };
+  }
+  const endIdx = rawNotes.indexOf(LENDEN_META_SUFFIX, startIdx);
+  const plain = rawNotes.slice(0, startIdx).trim();
+  if (endIdx === -1) {
+    return { notes: plain || undefined };
+  }
+  const jsonText = rawNotes.slice(startIdx + "<!--LENDEN_META:".length, endIdx);
+  try {
+    const parsed = JSON.parse(jsonText);
+    return {
+      notes: plain || undefined,
+      lenDenSettlements: Array.isArray(parsed) ? parsed : undefined,
+    };
+  } catch {
+    return { notes: plain || undefined };
+  }
 }
 
 export interface CreateMemoItemInput {

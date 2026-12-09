@@ -154,17 +154,65 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
   }, [stockItems]);
 
   // New item form state
+  const [selectedPreset, setSelectedPreset] = useState<string>("Ring");
+  const [stockMode, setStockMode] = useState<"single" | "bulk_weight">("single");
+  const [isUncountedBulk, setIsUncountedBulk] = useState<boolean>(false);
+  const [pieceCount, setPieceCount] = useState<string>("5");
+  const [hasDiamond, setHasDiamond] = useState<boolean>(false);
+  const [diamondCarats, setDiamondCarats] = useState<string>("");
+  const [diamondPieces, setDiamondPieces] = useState<string>("");
+  const [diamondClarity, setDiamondClarity] = useState<string>("VVS-EF");
+
   const [sku, setSku] = useState("");
-  const [name, setName] = useState("");
-  const [category, setCategory] = useState<JewelleryCategory>("Chains");
+  const [name, setName] = useState("22K Gold Ring");
+  const [category, setCategory] = useState<JewelleryCategory>("Rings");
   const [metal, setMetal] = useState<"gold" | "silver">("gold");
-  const [purity, setPurity] = useState("18K");
+  const [purity, setPurity] = useState("22K");
   const [grossWeight, setGrossWeight] = useState("10.0");
   const [stoneWeight, setStoneWeight] = useState("0");
   const [otherDeductions, setOtherDeductions] = useState("0");
-  const [acquisitionCost, setAcquisitionCost] = useState("112500");
-  const [makingVal, setMakingVal] = useState("18");
-  const [trayLocation, setTrayLocation] = useState("Tray #2 · Main Counter");
+  const [acquisitionCost, setAcquisitionCost] = useState("");
+  const [makingVal, setMakingVal] = useState("16");
+  const [trayLocation, setTrayLocation] = useState("Tray #1 · Rings");
+
+  const QUICK_ITEM_PRESETS: Array<{
+    key: string;
+    label: string;
+    defaultName: string;
+    category: JewelleryCategory;
+    metal: "gold" | "silver";
+    purity: string;
+    tray: string;
+    suggestBulk?: boolean;
+    suggestUncounted?: boolean;
+  }> = [
+    { key: "Chain", label: "Chain", defaultName: "22K Gold Chain", category: "Chains", metal: "gold", purity: "22K", tray: "Tray #2 · Chains" },
+    { key: "Ring", label: "Ring", defaultName: "22K Gold Ring", category: "Rings", metal: "gold", purity: "22K", tray: "Tray #1 · Rings" },
+    { key: "Earring", label: "Earring", defaultName: "22K Gold Earrings", category: "Earrings & Jhumkas", metal: "gold", purity: "22K", tray: "Tray #4 · Earrings" },
+    { key: "Nosepin", label: "Nosepin", defaultName: "22K Gold Nosepins", category: "Other", metal: "gold", purity: "22K", tray: "Tray #5 · Nosepins Lot", suggestBulk: true, suggestUncounted: true },
+    { key: "Bangle", label: "Bangle", defaultName: "22K Gold Bangles", category: "Bangles & Kadas", metal: "gold", purity: "22K", tray: "Tray #3 · Bangles" },
+    { key: "Necklace", label: "Necklace", defaultName: "22K Gold Necklace", category: "Necklaces & Sets", metal: "gold", purity: "22K", tray: "Safe Vault · Bridal" },
+    { key: "Mangalsutra", label: "Mangalsutra", defaultName: "22K Gold Mangalsutra", category: "Mangalsutras", metal: "gold", purity: "22K", tray: "Tray #2 · Mangalsutras" },
+    { key: "Payal", label: "Payal", defaultName: "925 Silver Payal", category: "Silver Articles & Payal", metal: "silver", purity: "925", tray: "Silver Counter" },
+  ];
+
+  const applyPreset = (presetKey: string) => {
+    setSelectedPreset(presetKey);
+    const p = QUICK_ITEM_PRESETS.find((item) => item.key === presetKey);
+    if (!p) return;
+    setCategory(p.category);
+    setMetal(p.metal);
+    setPurity(p.purity);
+    setTrayLocation(p.tray);
+    setName(p.defaultName);
+    if (p.suggestBulk) {
+      setStockMode("bulk_weight");
+      setIsUncountedBulk(Boolean(p.suggestUncounted));
+      if (p.suggestUncounted) setPieceCount("");
+    } else if (stockMode === "bulk_weight" && isUncountedBulk) {
+      setIsUncountedBulk(false);
+    }
+  };
 
   // Barcode Scanner Handler
   const handleBarcodeScan = (e: React.FormEvent) => {
@@ -200,39 +248,83 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
     return matchesSearch && matchesMetal && matchesStatus;
   });
 
-  // Calculate aggregate weights
-  const totalGoldGrams = stockItems
-    .filter((i) => i.metal === "gold" && i.status !== "sold")
+  // Calculate aggregate weights & piece counts
+  const activeStockItems = stockItems.filter((i) => i.status !== "sold");
+
+  const totalGoldGrams = activeStockItems
+    .filter((i) => i.metal === "gold")
     .reduce((acc, i) => acc + i.netWeight, 0);
 
-  const totalSilverGrams = stockItems
-    .filter((i) => i.metal === "silver" && i.status !== "sold")
+  const totalSilverGrams = activeStockItems
+    .filter((i) => i.metal === "silver")
     .reduce((acc, i) => acc + i.netWeight, 0);
 
-  const totalValuation = stockItems
-    .filter((i) => i.status !== "sold")
-    .reduce((acc, i) => acc + i.acquisitionCost, 0);
+  const totalValuation = activeStockItems.reduce((acc, i) => acc + i.acquisitionCost, 0);
+
+  const totalActivePieces = activeStockItems.reduce((acc, i) => {
+    if (i.stockMode === "bulk_weight" && i.isUncountedBulk && !i.pieceCount) {
+      return acc;
+    }
+    return acc + (i.pieceCount && i.pieceCount > 0 ? i.pieceCount : 1);
+  }, 0);
+
+  const uncountedBulkLots = activeStockItems.filter(
+    (i) => i.stockMode === "bulk_weight" && i.isUncountedBulk && !i.pieceCount
+  ).length;
 
   const handleAddItem = (e: React.FormEvent) => {
     e.preventDefault();
     const gross = parseFloat(grossWeight) || 0;
-    const stone = parseFloat(stoneWeight) || 0;
+    const stone = hasDiamond ? parseFloat(stoneWeight) || 0 : parseFloat(stoneWeight) || 0;
     const deductions = parseFloat(otherDeductions) || 0;
     const net = Math.max(0, gross - stone - deductions);
-    const cost = parseFloat(acquisitionCost) || 0;
-    const making = parseFloat(makingVal) || 18;
 
-    const assignedSku = sku.trim() || generateSkuForCategory(category, purity, stockItems.length + 1);
+    const purityFactor = purity.includes("24K")
+      ? 1
+      : purity.includes("23K")
+      ? 0.958
+      : purity.includes("22K")
+      ? 0.9167
+      : purity.includes("18K")
+      ? 0.75
+      : purity.includes("14K")
+      ? 0.585
+      : 0.925;
+    const fine = Number((net * purityFactor).toFixed(3));
+
+    const parsedCost = parseFloat(acquisitionCost);
+    const ratePerGram = metal === "gold" ? currentGoldRate / 10 : 95;
+    const cost =
+      !Number.isNaN(parsedCost) && parsedCost > 0
+        ? parsedCost
+        : Math.round(fine * ratePerGram);
+
+    const making = parseFloat(makingVal) || 16;
+    const parsedPieces = parseInt(pieceCount, 10);
+    const resolvedPieceCount =
+      stockMode === "single"
+        ? 1
+        : !Number.isNaN(parsedPieces) && parsedPieces > 0
+        ? parsedPieces
+        : undefined;
+
+    const assignedSku =
+      sku.trim() || generateSkuForCategory(category, purity, stockItems.length + 1);
     const assignedBarcode = generateBarcodeForIndex(stockItems.length + 10);
 
-    const purityFactor = purity.includes("24K") ? 1 : purity.includes("22K") ? 0.9167 : purity.includes("18K") ? 0.75 : purity.includes("14K") ? 0.585 : 0.925;
-    const fine = Number((net * purityFactor).toFixed(3));
+    const cleanName =
+      name.trim() ||
+      (stockMode === "bulk_weight"
+        ? resolvedPieceCount
+          ? `${purity} ${category} (${resolvedPieceCount} Pcs Lot)`
+          : `${purity} ${category} (Bulk Wt Lot)`
+        : `${purity} ${category}`);
 
     const newItem: StockItem = {
       id: `stock-${Date.now()}`,
       sku: assignedSku,
       barcode: assignedBarcode,
-      name,
+      name: cleanName,
       category,
       metal,
       purity: purity as any,
@@ -242,6 +334,16 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
       otherDeductions: Number(deductions.toFixed(3)),
       netWeight: Number(net.toFixed(3)),
       fineWeight: fine,
+      ...(hasDiamond
+        ? {
+            diamondCarats: parseFloat(diamondCarats) || undefined,
+            diamondPieces: parseInt(diamondPieces, 10) || undefined,
+            diamondClarity: diamondClarity.trim() || "VVS-EF",
+          }
+        : {}),
+      stockMode,
+      pieceCount: resolvedPieceCount,
+      isUncountedBulk: stockMode === "bulk_weight" ? isUncountedBulk && !resolvedPieceCount : false,
       hsnCode: "7113",
       acquisitionCost: cost,
       defaultMakingType: "percentage",
@@ -255,11 +357,19 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
     setIsAddModalOpen(false);
 
     // Reset form
-    setName("");
+    setSelectedPreset("Ring");
+    setStockMode("single");
+    setIsUncountedBulk(false);
+    setPieceCount("5");
+    setHasDiamond(false);
+    setDiamondCarats("");
+    setDiamondPieces("");
+    setName("22K Gold Ring");
     setSku("");
     setGrossWeight("10.0");
     setStoneWeight("0");
     setOtherDeductions("0");
+    setAcquisitionCost("");
   };
 
   const handleOpenTag = (item: StockItem) => {
@@ -401,11 +511,11 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
 
       {/* Aggregate Vault & Showcase Stats */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="p-5 rounded-xl bg-[var(--surface-primary)] border border-white/[0.06] space-y-1">
+        <div className="p-5 rounded-xl bg-[var(--surface-primary)] border border-[var(--border-subtle)] space-y-1">
           <span className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
             Total Gold in Shop
           </span>
-          <div className="text-2xl font-semibold text-[#DFC488] num-tabular">
+          <div className="text-2xl font-semibold text-[var(--accent-brand)] num-tabular">
             {formatGrams(totalGoldGrams)}
           </div>
           <span className="text-[11px] text-[var(--text-secondary)] block">
@@ -413,7 +523,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
           </span>
         </div>
 
-        <div className="p-5 rounded-xl bg-[var(--surface-primary)] border border-white/[0.06] space-y-1">
+        <div className="p-5 rounded-xl bg-[var(--surface-primary)] border border-[var(--border-subtle)] space-y-1">
           <span className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
             Total Silver in Shop
           </span>
@@ -425,7 +535,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
           </span>
         </div>
 
-        <div className="p-5 rounded-xl bg-[var(--surface-primary)] border border-white/[0.06] space-y-1">
+        <div className="p-5 rounded-xl bg-[var(--surface-primary)] border border-[var(--border-subtle)] space-y-1">
           <span className="text-[11px] font-medium text-[var(--text-tertiary)] uppercase tracking-wider">
             Wholesale Asset Valuation
           </span>
@@ -434,13 +544,14 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
               {formatINR(totalValuation)}
             </div>
           ) : (
-            <div className="text-sm font-medium text-amber-400/90 flex items-center gap-1.5 py-1">
+            <div className="text-sm font-medium text-amber-500 flex items-center gap-1.5 py-1">
               <EyeOff size={14} />
               <span>Masked (Sales Mode)</span>
             </div>
           )}
           <span className="text-[11px] text-[var(--text-secondary)] block">
-            {stockItems.filter((i) => i.status !== "sold").length} Live Active Pieces
+            {totalActivePieces} Counted Pieces
+            {uncountedBulkLots > 0 ? ` + ${uncountedBulkLots} Weight Lot${uncountedBulkLots > 1 ? "s" : ""}` : ""}
           </span>
         </div>
       </div>
@@ -449,12 +560,12 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           {/* Metal Filter */}
-          <div className="p-1 rounded-lg bg-black/40 border border-white/[0.06] flex items-center gap-1">
+          <div className="p-1 rounded-lg bg-[var(--surface-secondary)] border border-[var(--border-subtle)] flex items-center gap-1">
             <button
               onClick={() => setMetalFilter("all")}
               className={`px-3 py-1 rounded text-xs transition-colors ${
                 metalFilter === "all"
-                  ? "bg-[#C5A059]/20 text-[#DFC488] font-semibold"
+                  ? "bg-[var(--accent-cta)] text-white font-semibold"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
@@ -464,7 +575,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
               onClick={() => setMetalFilter("gold")}
               className={`px-3 py-1 rounded text-xs transition-colors ${
                 metalFilter === "gold"
-                  ? "bg-[#C5A059]/20 text-[#DFC488] font-semibold"
+                  ? "bg-[var(--accent-cta)] text-white font-semibold"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
@@ -474,7 +585,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
               onClick={() => setMetalFilter("silver")}
               className={`px-3 py-1 rounded text-xs transition-colors ${
                 metalFilter === "silver"
-                  ? "bg-[#C5A059]/20 text-[#DFC488] font-semibold"
+                  ? "bg-[var(--accent-cta)] text-white font-semibold"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
@@ -483,12 +594,12 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
           </div>
 
           {/* Status Filter */}
-          <div className="p-1 rounded-lg bg-black/40 border border-white/[0.06] flex items-center gap-1">
+          <div className="p-1 rounded-lg bg-[var(--surface-secondary)] border border-[var(--border-subtle)] flex items-center gap-1">
             <button
               onClick={() => setStatusFilter("all")}
               className={`px-2.5 py-1 rounded text-xs transition-colors ${
                 statusFilter === "all"
-                  ? "bg-[#C5A059]/20 text-[#DFC488] font-semibold"
+                  ? "bg-[var(--accent-cta)] text-white font-semibold"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
@@ -498,7 +609,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
               onClick={() => setStatusFilter("in_showcase")}
               className={`px-2.5 py-1 rounded text-xs transition-colors ${
                 statusFilter === "in_showcase"
-                  ? "bg-[#C5A059]/20 text-[#DFC488] font-semibold"
+                  ? "bg-[var(--accent-cta)] text-white font-semibold"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
@@ -508,7 +619,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
               onClick={() => setStatusFilter("in_vault")}
               className={`px-2.5 py-1 rounded text-xs transition-colors ${
                 statusFilter === "in_vault"
-                  ? "bg-[#C5A059]/20 text-[#DFC488] font-semibold"
+                  ? "bg-[var(--accent-cta)] text-white font-semibold"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
@@ -529,11 +640,11 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
       </div>
 
       {/* Stock Table */}
-      <div className="rounded-xl border border-white/[0.06] bg-[var(--surface-primary)] overflow-hidden">
+      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-primary)] overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-white/[0.06] text-[var(--text-tertiary)] uppercase tracking-wider text-[11px] bg-black/20">
+              <tr className="border-b border-[var(--border-subtle)] text-[var(--text-tertiary)] uppercase tracking-wider text-[11px] bg-[var(--surface-secondary)]">
                 <th className="py-3 px-4 font-semibold">SKU & Barcode</th>
                 <th className="py-3 px-4 font-semibold">Ornament & Category</th>
                 <th className="py-3 px-4 font-semibold text-center">Purity</th>
@@ -569,14 +680,27 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
                       </div>
                     </td>
                     <td className="py-3 px-4">
-                      <div className="font-medium text-[var(--text-primary)]">
-                        {item.name}
+                      <div className="font-medium text-[var(--text-primary)] flex flex-wrap items-center gap-1.5">
+                        <span>{item.name}</span>
+                        {item.stockMode === "bulk_weight" && (
+                          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--accent-brand)]/10 text-[var(--accent-brand)] border border-[var(--accent-brand)]/25">
+                            {item.pieceCount && item.pieceCount > 0
+                              ? `${item.pieceCount} Pcs Lot`
+                              : "Bulk Wt Lot"}
+                          </span>
+                        )}
                       </div>
-                      <div className="text-[11px] text-[var(--text-tertiary)] flex items-center gap-1.5">
+                      <div className="text-[11px] text-[var(--text-tertiary)] flex flex-wrap items-center gap-1.5">
                         <span>{item.category}</span>
                         {item.diamondCarats ? (
-                          <span className="text-[10px] text-cyan-400 font-mono">
-                            · {item.diamondCarats}ct Dia
+                          <span className="text-[10px] text-sky-600 dark:text-cyan-400 font-mono font-medium">
+                            · {item.diamondCarats}ct {item.diamondClarity || "Dia"}
+                            {item.diamondPieces ? ` (${item.diamondPieces} stones)` : ""}
+                          </span>
+                        ) : null}
+                        {item.localSourceJeweller ? (
+                          <span className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">
+                            · From {item.localSourceJeweller}
                           </span>
                         ) : null}
                       </div>
@@ -661,28 +785,146 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
       <GlassDialog
         isOpen={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}
-        title="Add New Jewellery Ornament to Stock"
-        description="Record gross weight, Karat purity, wholesale cost and display tray"
+        title="Add Stock Item or Bulk Lot"
+        description="Tap an item type, choose Single Piece or Bulk Weight Lot, and save in seconds."
         maxWidth="lg"
       >
-        <form onSubmit={handleAddItem} className="space-y-4 pt-2">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <form onSubmit={handleAddItem} className="space-y-4 pt-1">
+          {/* 1. Quick Item Presets (Clean, Non-Bulky) */}
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">
+                Quick Item Preset
+              </label>
+              <button
+                type="button"
+                onClick={() => setSelectedPreset("Custom")}
+                className={`text-[11px] font-medium px-2 py-0.5 rounded-md transition-colors ${
+                  selectedPreset === "Custom"
+                    ? "bg-[var(--accent-cta)] text-white"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                + Custom Item
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {QUICK_ITEM_PRESETS.map((p) => {
+                const isSelected = selectedPreset === p.key;
+                return (
+                  <button
+                    key={p.key}
+                    type="button"
+                    onClick={() => applyPreset(p.key)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
+                      isSelected
+                        ? "bg-[var(--accent-cta)] text-white border-transparent shadow-sm"
+                        : "bg-[var(--surface-secondary)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--accent-brand)]/40 hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 2. Entry Mode: Single Piece vs Bulk Lot (Weight + Optional Pieces) */}
+          <div className="p-3 rounded-xl bg-[var(--surface-secondary)] border border-[var(--border-subtle)] space-y-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <span className="text-xs font-semibold text-[var(--text-primary)] block">
+                  Entry Mode (एक पीस या थोक वजन)
+                </span>
+                <span className="text-[11px] text-[var(--text-tertiary)]">
+                  Use Bulk Lot for e.g. 5 rings = 20g total, or 1000g nosepins by weight
+                </span>
+              </div>
+              <div className="inline-flex p-1 rounded-lg bg-[var(--surface-primary)] border border-[var(--border-subtle)] text-xs shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStockMode("single");
+                    setIsUncountedBulk(false);
+                  }}
+                  className={`px-3 py-1 rounded-md font-medium transition-colors ${
+                    stockMode === "single"
+                      ? "bg-[var(--accent-cta)] text-white"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  Single Piece
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStockMode("bulk_weight")}
+                  className={`px-3 py-1 rounded-md font-medium transition-colors ${
+                    stockMode === "bulk_weight"
+                      ? "bg-[var(--accent-cta)] text-white"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  Bulk Lot (Wt / Pcs)
+                </button>
+              </div>
+            </div>
+
+            {stockMode === "bulk_weight" && (
+              <div className="pt-2 border-t border-[var(--border-subtle)] grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                <div>
+                  <GlassInput
+                    label={isUncountedBulk ? "Piece Count (Optional — Leave blank if uncounted)" : "Total Pieces in Lot (e.g. 5 Rings)"}
+                    type="number"
+                    min="1"
+                    placeholder={isUncountedBulk ? "Optional (e.g. 100)" : "e.g. 5"}
+                    value={pieceCount}
+                    onChange={(e) => {
+                      setPieceCount(e.target.value);
+                      if (e.target.value.trim()) setIsUncountedBulk(false);
+                    }}
+                  />
+                </div>
+                <label className="flex items-start gap-2.5 cursor-pointer p-2.5 rounded-lg bg-[var(--surface-primary)] border border-[var(--border-subtle)] text-xs">
+                  <input
+                    type="checkbox"
+                    checked={isUncountedBulk}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setIsUncountedBulk(checked);
+                      if (checked) setPieceCount("");
+                    }}
+                    className="mt-0.5 rounded border-[var(--border-subtle)] accent-[#C5A059]"
+                  />
+                  <div>
+                    <span className="font-semibold text-[var(--text-primary)] block">
+                      Uncounted Weight-Only Lot
+                    </span>
+                    <span className="text-[11px] text-[var(--text-tertiary)]">
+                      Best for 500g–1000g small nosepins/tops where pieces aren&apos;t counted
+                    </span>
+                  </div>
+                </label>
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <GlassInput
-              label="Ornament Name"
-              placeholder="e.g. 18K Italian Chain"
+              label="Item Name *"
+              placeholder="e.g. 22K Gold Ring"
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
             <GlassInput
-              label="Custom SKU (Leave blank to auto-generate)"
-              placeholder="e.g. CHN-18K-099"
+              label="Custom SKU (Optional)"
+              placeholder="Leave blank to auto-generate"
               value={sku}
               onChange={(e) => setSku(e.target.value)}
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="text-[11px] font-medium text-[var(--text-secondary)] mb-1.5 block">
                 Category
@@ -690,7 +932,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value as JewelleryCategory)}
-                className="w-full rounded-lg px-3 py-2 text-xs bg-black/40 border border-white/[0.08] text-[var(--text-primary)]"
+                className="w-full rounded-lg px-3 py-2 text-xs bg-[var(--surface-secondary)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
               >
                 <option value="Chains">Chains</option>
                 <option value="Bangles & Kadas">Bangles & Kadas</option>
@@ -700,7 +942,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
                 <option value="Mangalsutras">Mangalsutras</option>
                 <option value="Silver Articles & Payal">Silver Articles & Payal</option>
                 <option value="Coins & Bullion">Coins & Bullion</option>
-                <option value="Other">Other</option>
+                <option value="Other">Nosepins & Other</option>
               </select>
             </div>
 
@@ -710,8 +952,12 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
               </label>
               <select
                 value={metal}
-                onChange={(e) => setMetal(e.target.value as "gold" | "silver")}
-                className="w-full rounded-lg px-3 py-2 text-xs bg-black/40 border border-white/[0.08] text-[var(--text-primary)]"
+                onChange={(e) => {
+                  const nextMetal = e.target.value as "gold" | "silver";
+                  setMetal(nextMetal);
+                  setPurity(nextMetal === "gold" ? "22K" : "925");
+                }}
+                className="w-full rounded-lg px-3 py-2 text-xs bg-[var(--surface-secondary)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
               >
                 <option value="gold">Gold</option>
                 <option value="silver">Silver</option>
@@ -725,15 +971,15 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
               <select
                 value={purity}
                 onChange={(e) => setPurity(e.target.value)}
-                className="w-full rounded-lg px-3 py-2 text-xs bg-black/40 border border-white/[0.08] text-[var(--text-primary)] font-mono"
+                className="w-full rounded-lg px-3 py-2 text-xs bg-[var(--surface-secondary)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-mono"
               >
                 {metal === "gold" ? (
                   <>
-                    <option value="18K">18K (75%)</option>
-                    <option value="22K">22K (22/24)</option>
-                    <option value="24K">24K (100%)</option>
-                    <option value="23K">23K (23/24)</option>
-                    <option value="14K">14K (14/24)</option>
+                    <option value="22K">22K (916)</option>
+                    <option value="18K">18K (750)</option>
+                    <option value="24K">24K (999)</option>
+                    <option value="23K">23K</option>
+                    <option value="14K">14K (585)</option>
                   </>
                 ) : (
                   <>
@@ -746,9 +992,9 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <GlassInput
-              label="Gross Weight (g)"
+              label={stockMode === "bulk_weight" ? "Total Lot Gross Weight (g) *" : "Gross Weight (g) *"}
               type="number"
               step="0.001"
               required
@@ -765,7 +1011,7 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
               onChange={(e) => setStoneWeight(e.target.value)}
             />
             <GlassInput
-              label="Other (Lac/Enamel/Wax g)"
+              label="Other (Lac/Wax g)"
               type="number"
               step="0.001"
               suffixSymbol="g"
@@ -774,12 +1020,56 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {/* 3. Optional Diamond / Solitaire Studded Toggle */}
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-secondary)]/60 p-3">
+            <label className="flex items-center justify-between cursor-pointer text-xs">
+              <span className="flex items-center gap-2 font-semibold text-[var(--text-primary)]">
+                <Sparkles size={14} className="text-[var(--accent-brand)]" />
+                Has Diamond / Polki / Stone Studded?
+              </span>
+              <input
+                type="checkbox"
+                checked={hasDiamond}
+                onChange={(e) => setHasDiamond(e.target.checked)}
+                className="w-4 h-4 accent-[#C5A059]"
+              />
+            </label>
+
+            {hasDiamond && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3 pt-3 border-t border-[var(--border-subtle)]">
+                <GlassInput
+                  label="Diamond Carats (ct)"
+                  type="number"
+                  step="0.01"
+                  placeholder="e.g. 0.35"
+                  suffixSymbol="ct"
+                  value={diamondCarats}
+                  onChange={(e) => setDiamondCarats(e.target.value)}
+                />
+                <GlassInput
+                  label="Diamond Pieces"
+                  type="number"
+                  min="1"
+                  placeholder="e.g. 12"
+                  value={diamondPieces}
+                  onChange={(e) => setDiamondPieces(e.target.value)}
+                />
+                <GlassInput
+                  label="Clarity / Grade"
+                  placeholder="e.g. VVS-EF / VS-GH"
+                  value={diamondClarity}
+                  onChange={(e) => setDiamondClarity(e.target.value)}
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <GlassInput
-              label="Wholesale Cost (₹)"
+              label="Purchase Cost ₹ (Leave blank to auto-estimate)"
               type="number"
               prefixSymbol="₹"
-              required
+              placeholder="Auto-calculated from metal"
               value={acquisitionCost}
               onChange={(e) => setAcquisitionCost(e.target.value)}
             />
@@ -791,24 +1081,44 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
               onChange={(e) => setMakingVal(e.target.value)}
             />
             <GlassInput
-              label="Display Location / Tray"
+              label="Tray / Vault Location"
               value={trayLocation}
               onChange={(e) => setTrayLocation(e.target.value)}
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-white/[0.06]">
-            <GlassButton
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => setIsAddModalOpen(false)}
-            >
-              Cancel
-            </GlassButton>
-            <GlassButton type="submit" variant="primary" size="sm">
-              Save Ornament to Stock
-            </GlassButton>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[var(--border-subtle)]">
+            <div className="text-[11px] text-[var(--text-secondary)] font-mono">
+              {(() => {
+                const netPreview = Math.max(
+                  0,
+                  (parseFloat(grossWeight) || 0) -
+                    (parseFloat(stoneWeight) || 0) -
+                    (parseFloat(otherDeductions) || 0)
+                );
+                if (stockMode === "bulk_weight") {
+                  const pcs = parseInt(pieceCount, 10);
+                  if (!Number.isNaN(pcs) && pcs > 0) {
+                    return `Lot Preview: ${pcs} Pcs · ${netPreview.toFixed(3)}g total (~${(netPreview / pcs).toFixed(2)}g/pc)`;
+                  }
+                  return `Bulk Weight Preview: ${netPreview.toFixed(3)}g total (Uncounted lot)`;
+                }
+                return `Net Weight Preview: ${netPreview.toFixed(3)}g`;
+              })()}
+            </div>
+            <div className="flex justify-end gap-2">
+              <GlassButton
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setIsAddModalOpen(false)}
+              >
+                Cancel
+              </GlassButton>
+              <GlassButton type="submit" variant="primary" size="sm">
+                Save to Stock
+              </GlassButton>
+            </div>
           </div>
         </form>
       </GlassDialog>

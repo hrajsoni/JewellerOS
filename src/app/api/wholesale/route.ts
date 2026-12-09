@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
-import { mapDbMemo, mapDbB2BPartner } from "@/lib/prismaMappers";
+import { mapDbMemo, mapDbB2BPartner, mapDbStockItem } from "@/lib/prismaMappers";
+import { encodeMemoNotesWithLenDen, decodeMemoNotesWithLenDen, LenDenSoldLine, LenDenSettlementRecord } from "@/modules/wholesale/types";
 import { ensureBusinessRecord } from "@/lib/prismaBusinessHelper";
 import { resolveRequestBusinessId, requireMerchantBusinessId } from "@/lib/authSessionHelper";
 import { checkFeatureAccess } from "@/lib/entitlements/service";
@@ -66,6 +67,195 @@ export async function POST(request: Request) {
         },
       });
       return NextResponse.json({ success: true, partner: mapDbB2BPartner(partner) }, { status: 201 });
+    }
+
+    if (action === "local_purchase") {
+      const localName = String(payload.localJewellerName || "").trim();
+      const itemName = String(payload.itemName || "").trim();
+      const netWeight = Number(payload.netWeight || 0);
+      const grossWeight = Number(payload.grossWeight || netWeight);
+      if (!localName || !itemName || netWeight <= 0) {
+        return NextResponse.json(
+          { error: "Local jeweller name, item name, and weight are required." },
+          { status: 400 }
+        );
+      }
+
+      const category = String(payload.category || "Rings");
+      const normalizedMetal = String(payload.metal || "gold").toUpperCase() === "SILVER" ? "SILVER" : "GOLD";
+      const purity = String(payload.purity || "22K");
+      const tunchPercent = Number(payload.tunchPercent || 91.6);
+      const wastagePercent = Number(payload.wastagePercent || 0);
+      const ratePerGram = Number(payload.ratePerGram || 0);
+      const fineWeight = Number(((netWeight * (tunchPercent + wastagePercent)) / 100).toFixed(3));
+      const totalCost = Math.round(Number(payload.totalCost || fineWeight * ratePerGram));
+      const pieceCount = Math.max(1, Number(payload.pieceCount || 1));
+      const alreadySold = Boolean(payload.alreadySoldToCustomer);
+      const stockStatus = alreadySold ? "SOLD" : "IN_SHOWCASE";
+      const trayLocation = alreadySold
+        ? `Sold (Local Purchase · ${localName})`
+        : String(payload.trayLocation || `Local Purchase · ${localName}`);
+
+      const result = await prisma.$transaction(async (tx) => {
+        let supplier = await tx.supplier.findFirst({
+          where: { businessId, name: { equals: localName, mode: "insensitive" } },
+        });
+        if (!supplier) {
+          supplier = await tx.supplier.create({
+            data: {
+              businessId,
+              name: localName,
+              contactPerson: localName,
+              phone: String(payload.localJewellerPhone || ""),
+              city: String(payload.localJewellerCity || "Local Sarafa"),
+              metalSupplied: normalizedMetal as any,
+              outstandingDue: new Prisma.Decimal(totalCost),
+              fineGoldBalance: new Prisma.Decimal(normalizedMetal === "GOLD" ? fineWeight : 0),
+              fineSilverBalance: new Prisma.Decimal(normalizedMetal === "SILVER" ? fineWeight : 0),
+            },
+          });
+        } else {
+          supplier = await tx.supplier.update({
+            where: { id: supplier.id },
+            data: {
+              outstandingDue: { increment: new Prisma.Decimal(totalCost) },
+            },
+          });
+        }
+
+        const purchaseInvNumber = `PUR-LOC-${Date.now().toString().slice(-6)}`;
+        await tx.purchaseInvoice.create({
+          data: {
+            businessId,
+            supplierId: supplier.id,
+            invoiceNumber: purchaseInvNumber,
+            supplierName: supplier.name,
+            itemsSubtotal: new Prisma.Decimal(totalCost),
+            totalMaking: new Prisma.Decimal(0),
+            totalGst: new Prisma.Decimal(0),
+            grandTotal: new Prisma.Decimal(totalCost),
+            amountPaid: new Prisma.Decimal(0),
+            balanceDue: new Prisma.Decimal(totalCost),
+            paymentMethod: "Credit",
+            status: "credit",
+            items: {
+              create: [
+                {
+                  description: `${itemName} (From ${localName})`,
+                  category,
+                  metal: normalizedMetal as any,
+                  purity,
+                  grossWeight: new Prisma.Decimal(grossWeight),
+                  stoneWeight: new Prisma.Decimal(Math.max(0, grossWeight - netWeight)),
+                  netWeight: new Prisma.Decimal(netWeight),
+                  fineWeight: new Prisma.Decimal(fineWeight),
+                  metalRate: new Prisma.Decimal(ratePerGram),
+                  makingRate: new Prisma.Decimal(wastagePercent),
+                  subtotal: new Prisma.Decimal(totalCost),
+                  trayLocation,
+                },
+              ],
+            },
+          },
+        });
+
+        let product = await tx.product.findFirst({
+          where: { businessId, name: `${itemName} (From ${localName})`, category },
+        });
+        if (!product) {
+          product = await tx.product.create({
+            data: {
+              businessId,
+              name: `${itemName} (From ${localName})`,
+              category,
+              metal: normalizedMetal as any,
+              defaultPurity: purity,
+              hsnCode: "7113",
+              standardMaking: new Prisma.Decimal(wastagePercent),
+              makingType: "PERCENTAGE",
+            },
+          });
+        }
+
+        const sku = `LOC-${Date.now().toString().slice(-6)}`;
+        const barcode = `890${Date.now().toString().slice(-7)}`;
+        const variant = await tx.productVariant.upsert({
+          where: { productId_sku: { productId: product.id, sku } },
+          update: {
+            variantName: `${itemName} (From ${localName})`,
+            isSerialized: pieceCount === 1,
+            attributes: {
+              stockMode: pieceCount > 1 ? "bulk_weight" : "single",
+              pieceCount,
+              localSourceJeweller: localName,
+              tunchPercent,
+              wastagePercent,
+              ...(payload.notes ? { notes: String(payload.notes) } : {}),
+            },
+          },
+          create: {
+            productId: product.id,
+            sku,
+            variantName: `${itemName} (From ${localName})`,
+            isSerialized: pieceCount === 1,
+            attributes: {
+              stockMode: pieceCount > 1 ? "bulk_weight" : "single",
+              pieceCount,
+              localSourceJeweller: localName,
+              tunchPercent,
+              wastagePercent,
+              ...(payload.notes ? { notes: String(payload.notes) } : {}),
+            },
+          },
+        });
+
+        const stock = await tx.stockItem.create({
+          data: {
+            businessId,
+            productId: product.id,
+            variantId: variant.id,
+            barcode,
+            sku,
+            title: `${itemName} (From ${localName})`,
+            metal: normalizedMetal as any,
+            purityKey: purity,
+            grossWeight: new Prisma.Decimal(grossWeight),
+            stoneWeight: new Prisma.Decimal(Math.max(0, grossWeight - netWeight)),
+            otherDeductions: new Prisma.Decimal(0),
+            netWeight: new Prisma.Decimal(netWeight),
+            fineGoldEq: new Prisma.Decimal(fineWeight),
+            makingType: "PERCENTAGE",
+            makingValue: new Prisma.Decimal(wastagePercent),
+            acquisitionCost: new Prisma.Decimal(totalCost),
+            trayLocation,
+            status: stockStatus as any,
+            supplierId: supplier.id,
+          },
+          include: { product: true, variant: true, supplier: true },
+        });
+
+        await tx.stockMovement.create({
+          data: {
+            stockItemId: stock.id,
+            fromStatus: "IN_SHOWCASE",
+            toStatus: stockStatus as any,
+            fromLocation: `LOCAL JEWELLER: ${localName}`,
+            toLocation: trayLocation,
+            reason: alreadySold
+              ? `Local wholesale inward & retail sale reconciliation (${purchaseInvNumber})`
+              : `Local wholesale inward to showcase (${purchaseInvNumber})`,
+            referenceType: "LOCAL_WHOLESALE_PURCHASE",
+            referenceId: purchaseInvNumber,
+          },
+        });
+
+        return stock;
+      });
+
+      return NextResponse.json(
+        { success: true, stockItem: mapDbStockItem(result) },
+        { status: 201 }
+      );
     }
 
     const items = Array.isArray(payload.items) ? payload.items : [];
@@ -158,7 +348,7 @@ export async function PATCH(request: Request) {
       );
     }
 
-    const { action, memoId, itemIds = [], invoiceNumber } = body;
+    const { action, memoId, itemIds = [], invoiceNumber, returnedWeight, returnedPieces, soldLines, notes } = body;
 
     if (!memoId) {
       return NextResponse.json({ error: "memoId is required." }, { status: 400 });
@@ -166,9 +356,199 @@ export async function PATCH(request: Request) {
 
     const existingMemo = await prisma.consignmentMemo.findFirst({
       where: { id: memoId, businessId },
+      include: { items: true },
     });
     if (!existingMemo) {
       return NextResponse.json({ error: "Wholesale memo not found." }, { status: 404 });
+    }
+
+    if (action === "settle_lenden") {
+      const parsedSoldLines: LenDenSoldLine[] = (Array.isArray(soldLines) ? soldLines : [])
+        .filter((l: any) => Number(l.weight) > 0)
+        .map((l: any, idx: number) => {
+          const w = Number(Number(l.weight).toFixed(3));
+          const tunch = Number(l.tunchPercent || 0);
+          const wastage = Number(l.wastagePercent || 0);
+          const fineGoldWeight = Number(((w * (tunch + wastage)) / 100).toFixed(3));
+          const ratePerGram = Number(l.ratePerGram || 0);
+          return {
+            id: `ldline-${Date.now()}-${idx}`,
+            itemName: String(l.itemName || "Assorted Gold Ornament").trim(),
+            pieces: Math.max(1, Number(l.pieces || 1)),
+            weight: w,
+            tunchPercent: tunch,
+            wastagePercent: wastage,
+            fineGoldWeight,
+            ratePerGram,
+            lineAmount: Math.round(fineGoldWeight * ratePerGram),
+          };
+        });
+
+      const retWt = Math.max(0, Number(Number(returnedWeight || 0).toFixed(3)));
+      const soldTotalWeight = Number(parsedSoldLines.reduce((s, l) => s + l.weight, 0).toFixed(3));
+      const soldTotalPieces = parsedSoldLines.reduce((s, l) => s + l.pieces, 0);
+      const totalFinePayable = Number(
+        parsedSoldLines.reduce((s, l) => s + l.fineGoldWeight, 0).toFixed(3)
+      );
+      const totalBillAmount = parsedSoldLines.reduce((s, l) => s + l.lineAmount, 0);
+      const genInvoiceNum =
+        invoiceNumber ||
+        (totalBillAmount > 0 ? `WH-LD-${Date.now().toString().slice(-4)}` : undefined);
+
+      const updated = await prisma.$transaction(async (tx) => {
+        const activeItems = existingMemo.items.filter((i) => i.status === "on_memo");
+        const activeWeight = activeItems.reduce((s, i) => s + Number(i.netWeight), 0);
+        const activeFine = activeItems.reduce((s, i) => s + Number(i.fineWeight), 0);
+        const activeValue = activeItems.reduce((s, i) => s + Number(i.totalValue), 0);
+        const avgMetal = activeItems[0]?.metal || "GOLD";
+        const avgPurity = activeItems[0]?.purity || "22K (916)";
+        const avgCategory = activeItems[0]?.category || "Assorted";
+        const avgRate = Number(activeItems[0]?.wholesaleRate || parsedSoldLines[0]?.ratePerGram || 11250);
+
+        const remainingWeight = Math.max(
+          0,
+          Number((activeWeight - retWt - soldTotalWeight).toFixed(3))
+        );
+
+        // Replace currently active on_memo items with settled + returned + remaining balance rows
+        if (activeItems.length > 0) {
+          await tx.consignmentMemoItem.deleteMany({
+            where: { memoId, id: { in: activeItems.map((i) => i.id) } },
+          });
+        }
+
+        const newRows: Prisma.ConsignmentMemoItemCreateManyInput[] = [];
+
+        if (retWt > 0) {
+          newRows.push({
+            memoId,
+            stockItemId: activeItems.length === 1 ? activeItems[0].stockItemId : null,
+            name: `Returned Weight from ${existingMemo.partnerName}${
+              returnedPieces ? ` (${returnedPieces} pcs)` : ""
+            }`,
+            category: avgCategory,
+            metal: avgMetal as any,
+            purity: avgPurity,
+            grossWeight: new Prisma.Decimal(retWt),
+            netWeight: new Prisma.Decimal(retWt),
+            fineWeight: new Prisma.Decimal(
+              activeWeight > 0 ? Number(((activeFine * retWt) / activeWeight).toFixed(3)) : retWt
+            ),
+            wholesaleRate: new Prisma.Decimal(avgRate),
+            totalValue: new Prisma.Decimal(
+              activeWeight > 0 ? Math.round((activeValue * retWt) / activeWeight) : 0
+            ),
+            status: "returned_to_stock",
+          });
+        }
+
+        for (const sl of parsedSoldLines) {
+          newRows.push({
+            memoId,
+            name: `${sl.itemName} (${sl.pieces} pc · ${sl.tunchPercent}%+${sl.wastagePercent}% Wastage)`,
+            category: "Wholesale Sold",
+            metal: avgMetal as any,
+            purity: `${sl.tunchPercent}%`,
+            grossWeight: new Prisma.Decimal(sl.weight),
+            netWeight: new Prisma.Decimal(sl.weight),
+            fineWeight: new Prisma.Decimal(sl.fineGoldWeight),
+            wholesaleRate: new Prisma.Decimal(sl.ratePerGram),
+            totalValue: new Prisma.Decimal(sl.lineAmount),
+            status: "sold_billed",
+          });
+        }
+
+        if (remainingWeight > 0.001) {
+          newRows.push({
+            memoId,
+            name: `Pending Dispatch Balance (${existingMemo.memoNumber})`,
+            category: avgCategory,
+            metal: avgMetal as any,
+            purity: avgPurity,
+            grossWeight: new Prisma.Decimal(remainingWeight),
+            netWeight: new Prisma.Decimal(remainingWeight),
+            fineWeight: new Prisma.Decimal(
+              activeWeight > 0
+                ? Number(((activeFine * remainingWeight) / activeWeight).toFixed(3))
+                : remainingWeight
+            ),
+            wholesaleRate: new Prisma.Decimal(avgRate),
+            totalValue: new Prisma.Decimal(
+              activeWeight > 0 ? Math.round((activeValue * remainingWeight) / activeWeight) : 0
+            ),
+            status: "on_memo",
+          });
+        }
+
+        if (newRows.length > 0) {
+          await tx.consignmentMemoItem.createMany({ data: newRows });
+        }
+
+        // Restore any linked StockItem if fully returned/settled and weight returned > 0
+        if (retWt > 0 && remainingWeight <= 0.001) {
+          for (const it of activeItems) {
+            if (it.stockItemId) {
+              await tx.stockItem
+                .update({
+                  where: { id: it.stockItemId },
+                  data: {
+                    status: parsedSoldLines.length > 0 && retWt === 0 ? "SOLD" : "IN_SHOWCASE",
+                  },
+                })
+                .catch(() => {});
+            }
+          }
+        }
+
+        const decoded = decodeMemoNotesWithLenDen(existingMemo.notes);
+        const settlementRecord: LenDenSettlementRecord = {
+          id: `lenden-${Date.now()}`,
+          settledAt: new Date().toISOString(),
+          returnedWeight: retWt,
+          returnedPieces: returnedPieces ? Number(returnedPieces) : undefined,
+          soldTotalWeight,
+          soldTotalPieces,
+          soldLines: parsedSoldLines,
+          totalFinePayable,
+          totalBillAmount,
+          invoiceNumber: genInvoiceNum,
+          notes: notes ? String(notes) : undefined,
+        };
+        const updatedNotes = encodeMemoNotesWithLenDen(decoded.notes, [
+          ...(decoded.lenDenSettlements || []),
+          settlementRecord,
+        ]);
+
+        const allAfter = await tx.consignmentMemoItem.findMany({ where: { memoId } });
+        const anySold = allAfter.some((i) => i.status === "sold_billed");
+        const memoStatus =
+          remainingWeight <= 0.001
+            ? anySold
+              ? "fully_converted_invoice"
+              : "fully_returned"
+            : "partially_settled";
+
+        if (totalBillAmount > 0 && existingMemo.b2bPartnerId) {
+          await tx.b2BPartner
+            .update({
+              where: { id: existingMemo.b2bPartnerId },
+              data: { totalPurchased: { increment: new Prisma.Decimal(totalBillAmount) } },
+            })
+            .catch(() => {});
+        }
+
+        return tx.consignmentMemo.update({
+          where: { id: memoId },
+          data: {
+            status: memoStatus,
+            notes: updatedNotes,
+            ...(genInvoiceNum ? { convertedInvoiceNumber: genInvoiceNum } : {}),
+          },
+          include: { items: true },
+        });
+      });
+
+      return NextResponse.json({ success: true, memo: mapDbMemo(updated) });
     }
 
     const updated = await prisma.$transaction(async (tx) => {

@@ -43,6 +43,12 @@ export interface StockItem {
   diamondCarats?: number;
   diamondPieces?: number;
   diamondClarity?: string; // e.g. "VVS-EF", "VS-GH"
+
+  // Bulk Lot & Local Source Specifics
+  stockMode?: "single" | "bulk_weight"; // Single serialized ornament vs bulk weight lot
+  pieceCount?: number; // Total pieces in lot (e.g. 5 rings = 20g; optional for uncounted nosepins)
+  isUncountedBulk?: boolean; // True when entered purely by weight (e.g. 1000g nosepins)
+  localSourceJeweller?: string; // Recorded when picked/purchased from another local jeweller
   
   // Commercial & Tray
   hsnCode?: string; // Standard "7113" for articles of jewellery
