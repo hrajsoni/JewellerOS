@@ -82,7 +82,12 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
   const [supOpeningBalance, setSupOpeningBalance] = useState("0");
 
   // New Purchase Invoice Form State
-  const [purSupplierId, setPurSupplierId] = useState("");
+  const [isSimpleParchaMode, setIsSimpleParchaMode] = useState(true);
+  const [parchaDesc, setParchaDesc] = useState("22K Wholesale Gold Lot");
+  const [parchaWeight, setParchaWeight] = useState("25.0");
+  const [parchaPurity, setParchaPurity] = useState<"22K" | "18K" | "24K" | "925">("22K");
+  const [parchaTotalAmount, setParchaTotalAmount] = useState("");
+  const [purSupplierId, setPurSupplierId] = useState(() => suppliers[0]?.id || "");
   const [purInvoiceNumber, setPurInvoiceNumber] = useState(
     () => `PUR-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`
   );
@@ -202,8 +207,20 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
   };
 
   // Compute purchase invoice totals
-  const purchaseSubtotal = purchaseItems.reduce((sum, i) => sum + i.subtotal, 0);
-  const purchaseTotalMaking = purchaseItems.reduce((sum, i) => sum + i.makingCharges, 0);
+  const parchaWtNum = parseFloat(parchaWeight) || 0;
+  const parchaEstTotal = Math.round(
+    parchaWtNum *
+      (parchaPurity === "24K" ? 1 : parchaPurity === "22K" ? 0.9167 : parchaPurity === "18K" ? 0.75 : 0.925) *
+      (gold24kRate / 10)
+  );
+  const parchaFinalTotal = parseFloat(parchaTotalAmount) || parchaEstTotal;
+
+  const purchaseSubtotal = isSimpleParchaMode
+    ? parchaFinalTotal
+    : purchaseItems.reduce((sum, i) => sum + i.subtotal, 0);
+  const purchaseTotalMaking = isSimpleParchaMode
+    ? 0
+    : purchaseItems.reduce((sum, i) => sum + i.makingCharges, 0);
   const purchaseGst = purApplyGst ? Math.round(purchaseSubtotal * 0.03) : 0;
   const purchaseGrandTotal = purchaseSubtotal + purchaseGst;
   const purchasePaid = parseFloat(purAmountPaid) || 0;
@@ -211,19 +228,49 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
 
   const handleSubmitPurchaseInvoice = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!purSupplierId) {
-      alert("Please select a registered supplier.");
+    const activeSupId = purSupplierId || suppliers[0]?.id;
+    if (!activeSupId) {
+      alert("Please add or select a supplier first.");
       return;
     }
-    const sup = suppliers.find((s) => s.id === purSupplierId);
+    const sup = suppliers.find((s) => s.id === activeSupId);
     if (!sup) return;
+
+    const finalItems: PurchaseItemInput[] = isSimpleParchaMode
+      ? [
+          {
+            description: parchaDesc.trim() || "Wholesale Purchase Lot",
+            category: "Chains",
+            metal: parchaPurity === "925" ? "silver" : "gold",
+            purity: parchaPurity,
+            purityDisplay: `${parchaPurity} Touch`,
+            grossWeight: parchaWtNum,
+            stoneWeight: 0,
+            netWeight: parchaWtNum,
+            fineWeight: Number(
+              (
+                parchaWtNum *
+                (parchaPurity === "24K" ? 1 : parchaPurity === "22K" ? 0.9167 : parchaPurity === "18K" ? 0.75 : 0.925)
+              ).toFixed(3)
+            ),
+            metalRate: gold24kRate,
+            metalValue: purchaseSubtotal,
+            makingType: "fixed",
+            makingRate: 0,
+            makingCharges: 0,
+            stoneValue: 0,
+            subtotal: purchaseSubtotal,
+            trayLocation: "Vault Safe #A",
+          },
+        ]
+      : purchaseItems;
 
     onRecordPurchase({
       invoiceNumber: purInvoiceNumber.trim(),
       supplierId: sup.id,
       supplierName: sup.name,
       invoiceDate: purDate,
-      items: purchaseItems,
+      items: finalItems,
       itemsSubtotal: purchaseSubtotal,
       totalMaking: purchaseTotalMaking,
       totalGst: purchaseGst,
@@ -236,7 +283,7 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
     });
 
     setIsNewPurchaseModalOpen(false);
-    setPurchaseItems([]);
+    setParchaTotalAmount("");
   };
 
   const handleCreateSupplier = (e: React.FormEvent) => {
@@ -694,20 +741,95 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
             />
           </div>
 
-          {/* Line Items Table */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-[#DFC488]">
-                Inward Ornaments ({purchaseItems.length})
-              </span>
+          {/* Entry Mode Toggle: Simple Parcha vs Detailed Item Breakdown */}
+          <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-[var(--surface-secondary)] border border-[var(--border-subtle)] text-xs">
+            <span className="font-semibold text-[var(--text-primary)]">
+              {isSimpleParchaMode
+                ? "Simple Parcha Mode (तेज बिल एंट्री — बिना झंझट)"
+                : "Detailed Item-by-Item Invoice"}
+            </span>
+            <div className="inline-flex p-0.5 rounded-lg bg-[var(--surface-primary)] border border-[var(--border-subtle)]">
               <button
                 type="button"
-                onClick={handleAddNewPurchaseItem}
-                className="text-xs text-[#DFC488] hover:underline flex items-center gap-1"
+                onClick={() => setIsSimpleParchaMode(true)}
+                className={`px-2.5 py-1 rounded text-[11px] font-medium ${
+                  isSimpleParchaMode
+                    ? "bg-[var(--accent-cta)] text-white"
+                    : "text-[var(--text-secondary)]"
+                }`}
               >
-                <Plus size={13} /> Add Another Ornament
+                Simple Parcha
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsSimpleParchaMode(false)}
+                className={`px-2.5 py-1 rounded text-[11px] font-medium ${
+                  !isSimpleParchaMode
+                    ? "bg-[var(--accent-cta)] text-white"
+                    : "text-[var(--text-secondary)]"
+                }`}
+              >
+                Detailed Items ({purchaseItems.length})
               </button>
             </div>
+          </div>
+
+          {isSimpleParchaMode ? (
+            <div className="p-3.5 rounded-xl bg-[var(--surface-secondary)] border border-[var(--border-subtle)] grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <GlassInput
+                label="Item / Lot Summary *"
+                placeholder="e.g. 22K Gold Bangles & Chains Lot"
+                value={parchaDesc}
+                onChange={(e) => setParchaDesc(e.target.value)}
+                required
+              />
+              <div>
+                <label className="text-[11px] font-medium text-[var(--text-secondary)] block mb-1">
+                  Purity / Tunch
+                </label>
+                <select
+                  value={parchaPurity}
+                  onChange={(e) => setParchaPurity(e.target.value as any)}
+                  className="w-full px-3 py-2 rounded-lg bg-[var(--surface-primary)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
+                >
+                  <option value="22K">22K Gold (916)</option>
+                  <option value="18K">18K Gold (750)</option>
+                  <option value="24K">24K Bullion (999)</option>
+                  <option value="925">925 Silver</option>
+                </select>
+              </div>
+              <GlassInput
+                label="Total Weight (g) *"
+                type="number"
+                step="0.001"
+                suffixSymbol="g"
+                value={parchaWeight}
+                onChange={(e) => setParchaWeight(e.target.value)}
+                required
+              />
+              <GlassInput
+                label={`Total Bill Amount ₹ (Est: ₹${parchaEstTotal.toLocaleString("en-IN")})`}
+                type="number"
+                prefixSymbol="₹"
+                placeholder={String(parchaEstTotal)}
+                value={parchaTotalAmount}
+                onChange={(e) => setParchaTotalAmount(e.target.value)}
+              />
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-[var(--accent-brand)]">
+                  Inward Ornaments ({purchaseItems.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={handleAddNewPurchaseItem}
+                  className="text-xs text-[var(--accent-brand)] hover:underline flex items-center gap-1"
+                >
+                  <Plus size={13} /> Add Another Ornament
+                </button>
+              </div>
 
             <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
               {purchaseItems.map((item, idx) => (
@@ -795,6 +917,7 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
               ))}
             </div>
           </div>
+          )}
 
           {/* Totals & Settlement */}
           <div className="p-3 rounded-lg bg-black/40 border border-white/[0.06] space-y-2 text-xs">

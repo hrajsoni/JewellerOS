@@ -115,16 +115,67 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
   const [expVoucher, setExpVoucher] = useState("");
   const [expNotes, setExpNotes] = useState("");
 
-  // Daily Cash Closing Form State
+  // Live Today Aggregates derived from actual shop activity (not hardcoded!)
   const todayStr = new Date().toISOString().split("T")[0];
+  const lastClosing = dailyClosings[0];
+
+  const todayCashSales = invoices
+    .filter((inv) => inv.invoiceDate.startsWith(todayStr))
+    .reduce(
+      (sum, inv) =>
+        sum +
+        (inv.payments || [])
+          .filter((p) => p.method === "Cash")
+          .reduce((ps, p) => ps + (Number(p.amount) || 0), 0),
+      0
+    );
+
+  const todayDigitalSales = invoices
+    .filter((inv) => inv.invoiceDate.startsWith(todayStr))
+    .reduce(
+      (sum, inv) =>
+        sum +
+        (inv.payments || [])
+          .filter((p) => p.method !== "Cash" && p.method !== "Customer Credit")
+          .reduce((ps, p) => ps + (Number(p.amount) || 0), 0),
+      0
+    );
+
+  const todaySupplierCash = supplierPayments
+    .filter((p) => p.date.startsWith(todayStr) && p.method === "Cash")
+    .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+
+  const todayKarigarCash = karigarTxns
+    .filter((t) => t.date.startsWith(todayStr) && t.type === "labour_payment")
+    .reduce((sum, t) => sum + Math.abs(Number(t.paymentAmount ?? t.labourAmount ?? 0)), 0);
+
+  const todayExpensesTotal = expenses
+    .filter((e) => e.date.startsWith(todayStr))
+    .reduce((sum, e) => sum + e.amount, 0);
+
+  const todayCashExpenses = expenses
+    .filter((e) => e.date.startsWith(todayStr) && e.paymentMode === "Cash")
+    .reduce((sum, e) => sum + e.amount, 0);
+
+  // Daily Cash Closing Form State (auto-populated from live day totals)
   const [closingDate, setClosingDate] = useState(todayStr);
-  const [openingCash, setOpeningCash] = useState("50000");
-  const [cashSales, setCashSales] = useState("45800");
-  const [cashAdvances, setCashAdvances] = useState("10000");
-  const [supplierCash, setSupplierCash] = useState("15000");
-  const [karigarCash, setKarigarCash] = useState("8500");
-  const [cashExpensesVal, setCashExpensesVal] = useState("1200");
+  const [openingCash, setOpeningCash] = useState(() =>
+    String(lastClosing?.physicalCash ?? 50000)
+  );
+  const [cashSales, setCashSales] = useState(() => String(todayCashSales));
+  const [cashAdvances, setCashAdvances] = useState("0");
+  const [supplierCash, setSupplierCash] = useState(() => String(todaySupplierCash));
+  const [karigarCash, setKarigarCash] = useState(() => String(todayKarigarCash));
+  const [cashExpensesVal, setCashExpensesVal] = useState(() => String(todayCashExpenses));
   const [closingNotes, setClosingNotes] = useState("");
+
+  const syncGallaFromTodayBills = () => {
+    setOpeningCash(String(lastClosing?.physicalCash ?? 50000));
+    setCashSales(String(todayCashSales));
+    setSupplierCash(String(todaySupplierCash));
+    setKarigarCash(String(todayKarigarCash));
+    setCashExpensesVal(String(todayCashExpenses));
+  };
 
   // Physical Denomination Counters
   const [denominations, setDenominations] = useState<CashDenominationBreakdown>({
@@ -163,12 +214,6 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
   const bankAccount = accounts.find((a) => a.code === "1020");
   const upiAccount = accounts.find((a) => a.code === "1030");
   const totalDigitalBank = (bankAccount?.balance || 0) + (upiAccount?.balance || 0);
-
-  const todayExpensesTotal = expenses
-    .filter((e) => e.date.startsWith(todayStr))
-    .reduce((sum, e) => sum + e.amount, 0);
-
-  const lastClosing = dailyClosings[0];
 
   // Action Handlers
   const handleExpenseSubmit = (e: React.FormEvent) => {
@@ -343,48 +388,87 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
         </div>
       </div>
 
+      {/* Plain-Language Owner Galla Strip (No Accounting Jargon) */}
+      <div className="p-4 rounded-xl bg-[var(--surface-primary)] border border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-4 sm:gap-6 text-xs">
+          <div>
+            <span className="text-[10px] uppercase tracking-wider text-[var(--text-tertiary)] block">
+              Today Cash Collected (नकद बिक्री)
+            </span>
+            <span className="text-sm font-bold font-mono text-emerald-600 dark:text-emerald-400">
+              +{formatINR(todayCashSales)}
+            </span>
+          </div>
+          <div>
+            <span className="text-[10px] uppercase tracking-wider text-[var(--text-tertiary)] block">
+              Today UPI / Bank Received
+            </span>
+            <span className="text-sm font-bold font-mono text-[var(--text-primary)]">
+              +{formatINR(todayDigitalSales)}
+            </span>
+          </div>
+          <div>
+            <span className="text-[10px] uppercase tracking-wider text-[var(--text-tertiary)] block">
+              Expected Cash in Galla (गल्ला शेष)
+            </span>
+            <span className="text-sm font-bold font-mono text-[var(--accent-brand)]">
+              {formatINR(expectedCash)}
+            </span>
+          </div>
+        </div>
+
+        <GlassButton
+          variant="secondary"
+          size="sm"
+          onClick={syncGallaFromTodayBills}
+          icon={<Zap size={13} />}
+        >
+          Auto-Fill from Today&apos;s Bills
+        </GlassButton>
+      </div>
+
       {/* Navigation Tabs */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-3 rounded-xl bg-[var(--surface-primary)] border border-white/[0.06]">
-        <div className="inline-flex p-1 rounded-lg bg-black/20 border border-white/[0.04] text-xs">
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-3 rounded-xl bg-[var(--surface-primary)] border border-[var(--border-subtle)]">
+        <div className="inline-flex flex-wrap p-1 rounded-lg bg-[var(--surface-secondary)] border border-[var(--border-subtle)] text-xs">
           <button
             onClick={() => setActiveTab("closing")}
             className={`px-3 py-1 rounded text-xs transition-colors ${
               activeTab === "closing"
-                ? "bg-[#C5A059]/20 text-[#DFC488] font-semibold"
+                ? "bg-[var(--accent-cta)] text-white font-semibold"
                 : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
-            Daily Cash Closing / रोकड़ मिलान
+            Galla Cash Tally (गल्ला मिलान)
           </button>
           <button
             onClick={() => setActiveTab("daybook")}
             className={`px-3 py-1 rounded text-xs transition-colors ${
               activeTab === "daybook"
-                ? "bg-[#C5A059]/20 text-[#DFC488] font-semibold"
+                ? "bg-[var(--accent-cta)] text-white font-semibold"
                 : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
-            Day Book / रोजनामचा
+            Today&apos;s Transactions (रोजनामचा)
           </button>
           <button
             onClick={() => setActiveTab("expenses")}
             className={`px-3 py-1 rounded text-xs transition-colors ${
               activeTab === "expenses"
-                ? "bg-[#C5A059]/20 text-[#DFC488] font-semibold"
+                ? "bg-[var(--accent-cta)] text-white font-semibold"
                 : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
-            Shop Expense Book (दुकान खर्च बही - {expenses.length})
+            Shop Expenses (दुकान खर्च · {expenses.length})
           </button>
           <button
             onClick={() => setActiveTab("chart")}
             className={`px-3 py-1 rounded text-xs transition-colors ${
               activeTab === "chart"
-                ? "bg-[#C5A059]/20 text-[#DFC488] font-semibold"
+                ? "bg-[var(--accent-cta)] text-white font-semibold"
                 : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
-            Chart of Accounts (खाता बही सूची - {accounts.length})
+            CA / Ledger Codes ({accounts.length})
           </button>
         </div>
 

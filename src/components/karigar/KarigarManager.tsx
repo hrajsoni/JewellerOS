@@ -440,106 +440,116 @@ export const KarigarManager: React.FC<KarigarManagerProps> = ({
         </div>
       </div>
 
-      {/* View 1: Karigar Directory */}
+      {/* View 1: Karigar Directory ("Chitthi Passbook" View) */}
       {activeTab === "directory" && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredKarigars.map((k) => (
-            <div
-              key={k.id}
-              className="p-5 rounded-xl bg-[var(--surface-primary)] border border-white/[0.06] hover:border-[#C5A059]/30 transition-all space-y-4"
-            >
-              <div className="flex justify-between items-start">
-                <div>
-                  <h3 className="font-semibold text-sm text-[var(--text-primary)]">
-                    {k.name}
-                  </h3>
-                  <div className="text-[11px] text-[#DFC488] font-medium mt-0.5">
-                    {k.specialty}
+        <div className="space-y-4">
+          <div className="p-3 rounded-xl bg-[var(--surface-secondary)] border border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-[var(--text-primary)]">
+              Chitthi Passbook (कारीगर चिट्ठी बही): Tap &quot;Sona Diya&quot; or &quot;Maal Aaya&quot; directly on any Karigar card.
+            </span>
+            <span className="text-[var(--text-tertiary)]">
+              {filteredKarigars.length} Artisans Listed
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {filteredKarigars.map((k) => (
+              <div
+                key={k.id}
+                className="p-5 rounded-xl bg-[var(--surface-primary)] border border-[var(--border-subtle)] hover:border-[var(--accent-brand)]/40 transition-all space-y-4"
+              >
+                <div className="flex justify-between items-start">
+                  <div>
+                    <h3 className="font-semibold text-sm text-[var(--text-primary)]">
+                      {k.name}
+                    </h3>
+                    <div className="text-[11px] text-[var(--accent-brand)] font-medium mt-0.5">
+                      {k.specialty}
+                    </div>
+                    <div className="text-[10px] text-[var(--text-tertiary)] flex items-center gap-1 mt-1">
+                      <MapPin size={10} /> {k.workshopCity} · <Phone size={10} /> {k.phone}
+                    </div>
                   </div>
-                  <div className="text-[10px] text-[var(--text-tertiary)] flex items-center gap-1 mt-1">
-                    <MapPin size={10} /> {k.workshopCity} · <Phone size={10} /> {k.phone}
+                  <GlassBadge variant={k.status === "active" ? "emerald" : "neutral"} size="sm">
+                    {k.status}
+                  </GlassBadge>
+                </div>
+
+                {/* Chitthi Balances Highlight */}
+                <div className="grid grid-cols-2 gap-2 p-3 rounded-lg bg-[var(--surface-secondary)] border border-[var(--border-subtle)]">
+                  <div>
+                    <span className="text-[10px] text-[var(--text-tertiary)] block">
+                      Sona Baki (शुद्ध सोना बाकी)
+                    </span>
+                    <div className="text-sm font-bold font-mono text-[var(--accent-brand)]">
+                      {formatGrams(k.pureGoldBalanceGrams)}
+                    </div>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-[var(--text-tertiary)] block">
+                      Majdoori Baki (मजदूरी)
+                    </span>
+                    <div className="text-sm font-bold font-mono text-[var(--accent-coral)]">
+                      {formatINR(k.labourBalanceDue)}
+                    </div>
                   </div>
                 </div>
-                <GlassBadge variant={k.status === "active" ? "emerald" : "neutral"} size="sm">
-                  {k.status}
-                </GlassBadge>
-              </div>
 
-              {/* Balances Highlight */}
-              <div className="grid grid-cols-2 gap-2 p-3 rounded-lg bg-black/40 border border-white/[0.04]">
-                <div>
-                  <span className="text-[10px] text-[var(--text-tertiary)] block">
-                    Gold with Karigar
-                  </span>
-                  <div className="text-sm font-bold font-mono text-[#DFC488]">
-                    {formatGrams(k.pureGoldBalanceGrams)}
-                  </div>
+                {/* Primary 1-Tap Passbook Actions */}
+                <div className="grid grid-cols-2 gap-1.5 pt-1">
+                  <GlassButton
+                    variant="primary"
+                    size="sm"
+                    className="text-[11px] py-1.5 px-2 font-semibold"
+                    onClick={() => {
+                      setSelectedKarigar(k);
+                      setIsIssueModalOpen(true);
+                    }}
+                    title="Issue raw gold bar or alloy to karigar"
+                  >
+                    Sona Diya (दिया)
+                  </GlassButton>
+                  <GlassButton
+                    variant="secondary"
+                    size="sm"
+                    className="text-[11px] py-1.5 px-2 font-semibold"
+                    onClick={() => {
+                      setSelectedKarigar(k);
+                      setIsReceiveModalOpen(true);
+                    }}
+                    title="Receive completed ornaments from karigar"
+                  >
+                    Maal Aaya (आया)
+                  </GlassButton>
                 </div>
-                <div>
-                  <span className="text-[10px] text-[var(--text-tertiary)] block">
-                    Labour Owed
-                  </span>
-                  <div className="text-sm font-bold font-mono text-[var(--accent-coral)]">
-                    {formatINR(k.labourBalanceDue)}
-                  </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <GlassButton
+                    variant="ghost"
+                    size="sm"
+                    className="text-[11px] py-1 px-1.5 font-medium text-emerald-600 dark:text-emerald-400"
+                    onClick={() => {
+                      setSelectedKarigar(k);
+                      setPayAmount(k.labourBalanceDue.toString());
+                      setIsPayLabourModalOpen(true);
+                    }}
+                    title="Pay making charges to karigar"
+                  >
+                    Pay Majdoori
+                  </GlassButton>
+                  <GlassButton
+                    variant="ghost"
+                    size="sm"
+                    icon={<MessageCircle size={13} className="text-[#25D366]" />}
+                    className="text-[11px] py-1 px-1.5 font-medium text-[#25D366] hover:bg-[#25D366]/10"
+                    onClick={() => dispatchWhatsAppStatement(k)}
+                    title="Send Karigar hisab statement on WhatsApp"
+                  >
+                    WhatsApp Hisab
+                  </GlassButton>
                 </div>
               </div>
-
-              {/* Action Buttons for this Karigar */}
-              <div className="grid grid-cols-2 gap-1.5 pt-1">
-                <GlassButton
-                  variant="gold-outline"
-                  size="sm"
-                  className="text-[11px] py-1 px-1.5 font-medium"
-                  onClick={() => {
-                    setSelectedKarigar(k);
-                    setIsIssueModalOpen(true);
-                  }}
-                  title="Issue raw gold bar or alloy to karigar"
-                >
-                  + Issue Gold
-                </GlassButton>
-                <GlassButton
-                  variant="secondary"
-                  size="sm"
-                  className="text-[11px] py-1 px-1.5 font-medium"
-                  onClick={() => {
-                    setSelectedKarigar(k);
-                    setIsReceiveModalOpen(true);
-                  }}
-                  title="Receive completed ornaments from karigar"
-                >
-                  + Receive
-                </GlassButton>
-              </div>
-
-              <div className="grid grid-cols-2 gap-1.5">
-                <GlassButton
-                  variant="ghost"
-                  size="sm"
-                  className="text-[11px] py-1 px-1.5 font-medium text-[var(--accent-emerald)] hover:bg-[var(--accent-emerald)]/10"
-                  onClick={() => {
-                    setSelectedKarigar(k);
-                    setPayAmount(k.labourBalanceDue.toString());
-                    setIsPayLabourModalOpen(true);
-                  }}
-                  title="Pay making charges to karigar"
-                >
-                  Pay Labour
-                </GlassButton>
-                <GlassButton
-                  variant="ghost"
-                  size="sm"
-                  icon={<MessageCircle size={13} className="text-[#25D366]" />}
-                  className="text-[11px] py-1 px-1.5 font-medium text-[#25D366] hover:bg-[#25D366]/10"
-                  onClick={() => dispatchWhatsAppStatement(k)}
-                  title="Send Karigar hisab statement on WhatsApp"
-                >
-                  WhatsApp
-                </GlassButton>
-              </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       )}
 

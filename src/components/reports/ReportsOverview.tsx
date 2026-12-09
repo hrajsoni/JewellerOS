@@ -34,6 +34,8 @@ import {
   Hammer,
   Package,
   Users,
+  MessageCircle,
+  Download,
 } from "lucide-react";
 
 export type ReportTab = "sales" | "gst" | "stock" | "pnl" | "karigar";
@@ -238,13 +240,81 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
           </div>
 
           <GlassButton
+            variant="secondary"
+            size="sm"
+            onClick={() => downloadGstr1JsonFile(displayInvoices, gstin, new Date().toISOString().slice(0, 7))}
+            icon={<Download size={14} />}
+          >
+            CA & GST Pack (GSTR-1)
+          </GlassButton>
+
+          <GlassButton
             variant="ghost"
             size="sm"
             onClick={() => window.print()}
             icon={<Printer size={14} />}
           >
-            Print Audit Pack
+            Print
           </GlassButton>
+        </div>
+      </div>
+
+      {/* Aaj Ka Hisab — Owner Evening 1-Page Summary */}
+      <div className="p-4 sm:p-5 rounded-xl bg-[var(--surface-primary)] border border-[var(--border-subtle)] space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-subtle)]">
+          <div>
+            <span className="text-xs font-bold uppercase tracking-wider text-[var(--accent-brand)]">
+              Aaj Ka Hisab (1-Page Evening Summary)
+            </span>
+            <p className="text-[11px] text-[var(--text-tertiary)]">
+              Plain summary for {timeRange === "today" ? "today" : `selected ${timeRange} period`} — ready for WhatsApp closing report
+            </p>
+          </div>
+          <GlassButton
+            variant="primary"
+            size="sm"
+            icon={<MessageCircle size={13} />}
+            onClick={() => {
+              const summaryLines = [
+                `📊 *${shopName} — Evening Hisab Summary*`,
+                `📅 Period: ${timeRange.toUpperCase()} (${new Date().toLocaleDateString("en-IN")})`,
+                `💰 Total Sales: ${formatINR(totalSales)} (${displayInvoices.length} bills)`,
+                `⚖️ Gold Sold (24ct Eq): ${formatGrams(totalGoldFineGrams)}`,
+                `♻️ Old Gold Taken: ${formatGrams(totalOldGoldWeight)} (${formatINR(totalOldGoldCredit)})`,
+                `💵 Cash: ${formatINR(paymentBreakdown.Cash)} | 📱 UPI/Bank: ${formatINR(paymentBreakdown.UPI + paymentBreakdown.Card + paymentBreakdown.RTGS)} | 📝 Udhar: ${formatINR(paymentBreakdown.Credit)}`,
+                `🧾 Shop Expenses: ${formatINR(totalShopExpenses)}`,
+              ];
+              window.open(
+                `https://api.whatsapp.com/send?text=${encodeURIComponent(summaryLines.join("\n"))}`,
+                "_blank"
+              );
+            }}
+          >
+            WhatsApp Evening Summary
+          </GlassButton>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+          <div className="p-2.5 rounded-lg bg-[var(--surface-secondary)] border border-[var(--border-subtle)]">
+            <span className="text-[10px] text-[var(--text-tertiary)] block">Total Sales</span>
+            <span className="font-bold font-mono text-[var(--accent-brand)]">{formatINR(totalSales)}</span>
+          </div>
+          <div className="p-2.5 rounded-lg bg-[var(--surface-secondary)] border border-[var(--border-subtle)]">
+            <span className="text-[10px] text-[var(--text-tertiary)] block">Cash Received</span>
+            <span className="font-bold font-mono text-emerald-600 dark:text-emerald-400">{formatINR(paymentBreakdown.Cash)}</span>
+          </div>
+          <div className="p-2.5 rounded-lg bg-[var(--surface-secondary)] border border-[var(--border-subtle)]">
+            <span className="text-[10px] text-[var(--text-tertiary)] block">UPI / Bank</span>
+            <span className="font-bold font-mono text-[var(--text-primary)]">{formatINR(paymentBreakdown.UPI + paymentBreakdown.Card + paymentBreakdown.RTGS)}</span>
+          </div>
+          <div className="p-2.5 rounded-lg bg-[var(--surface-secondary)] border border-[var(--border-subtle)]">
+            <span className="text-[10px] text-[var(--text-tertiary)] block">Pending Udhar</span>
+            <span className="font-bold font-mono text-[var(--accent-coral)]">{formatINR(paymentBreakdown.Credit)}</span>
+          </div>
+          <div className="p-2.5 rounded-lg bg-[var(--surface-secondary)] border border-[var(--border-subtle)]">
+            <span className="text-[10px] text-[var(--text-tertiary)] block">Shop Expenses</span>
+            <span className="font-bold font-mono text-[var(--text-primary)]">{formatINR(totalShopExpenses)}</span>
+          </div>
         </div>
       </div>
 

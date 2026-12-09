@@ -69,7 +69,7 @@ export interface CounterCalculatorProps {
   onAddToCart?: (item: InvoiceLineItem) => void;
   onRemoveCartItem?: (id: string) => void;
   onClearCart?: () => void;
-  onQuickCashBill?: (applyGst: boolean) => void;
+  onQuickCashBill?: (applyGst: boolean, singleItem?: InvoiceLineItem) => void;
   onBillWithCustomer?: (
     customer: CustomerProfile,
     applyGst: boolean,
@@ -119,6 +119,18 @@ export const CounterCalculator: React.FC<CounterCalculatorProps> = ({
   // Stones & Discount
   const [stoneValue, setStoneValue] = useState<string>("0");
   const [discount, setDiscount] = useState<string>("0");
+  const [bargainTargetPrice, setBargainTargetPrice] = useState<string>("");
+
+  const applyBargainTarget = () => {
+    const target = parseFloat(bargainTargetPrice);
+    if (Number.isNaN(target) || target <= 0) return;
+    const subtotalBeforeDisc =
+      calculationResult.subtotalBeforeTax.toNumber() +
+      calculationResult.discountValue.toNumber();
+    const targetPreTax = applyGst ? target / (1 + gstRate / 100) : target;
+    const neededDiscount = Math.max(0, Math.round(subtotalBeforeDisc - targetPreTax));
+    setDiscount(String(neededDiscount));
+  };
 
   // Sync preloaded item when selected from inventory
   React.useEffect(() => {
@@ -244,19 +256,14 @@ Fine Gold Eq (24ct): ${formatGrams(calculationResult.fineWeight)} = ${formatINR(
 
   const isSoldItem = preloadedItem?.status === "sold";
 
-  const handleAddToCartClick = () => {
-    if (isSoldItem) {
-      alert("This serialized ornament is already sold and locked in the inventory vault. Cannot add to cart.");
-      return;
-    }
-
+  const buildLineItem = (): InvoiceLineItem => {
     const currentPurityKey = metal === "gold" ? goldPurity : silverPurity;
     const currentPurityDisplay =
       metal === "gold"
         ? `${goldPurity} (${calculationResult.basePurityPercentage.toNumber()}%)`
         : `${silverPurity} Fineness`;
 
-    const newItem: InvoiceLineItem = {
+    return {
       id: `item-${Date.now()}`,
       stockItemId: preloadedItem?.stockItemId,
       sku: preloadedItem?.sku,
@@ -281,7 +288,16 @@ Fine Gold Eq (24ct): ${formatGrams(calculationResult.fineWeight)} = ${formatINR(
       fineGoldValue24k: calculationResult.fineGoldValue24k.toNumber(),
       wastagePercentage: calculationResult.wastagePercentage.toNumber(),
     };
+  };
 
+  const handleAddToCartClick = () => {
+    if (isSoldItem) {
+      setAddedToast("🔒 Item is already SOLD and locked in inventory.");
+      setTimeout(() => setAddedToast(null), 4000);
+      return;
+    }
+
+    const newItem = buildLineItem();
     onAddToCart?.(newItem);
     setAddedToast(`Added ${newItem.name} (${formatGrams(newItem.grossWeight)}) to Counter Cart!`);
     setTimeout(() => setAddedToast(null), 4000);
@@ -340,39 +356,41 @@ Fine Gold Eq (24ct): ${formatGrams(calculationResult.fineWeight)} = ${formatINR(
         </div>
 
         {/* Quiet Quick Presets */}
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="text-[var(--text-tertiary)]">Presets from Harshit&apos;s Notebook:</span>
-          <button
-            onClick={() => {
-              setMetal("gold");
-              setGoldPurity("18K");
-              setGrossWeight("10");
-              setStoneDeduction("0");
-              setGoldRate("150000");
-              setMakingType("percentage");
-              setMakingValue("18");
-              setProdWastage("6");
-            }}
-            className="text-[11px] text-[#DFC488] hover:underline"
-          >
-            10g 18K (18% Making) → ₹1,32,750
-          </button>
-          <span className="text-white/20">·</span>
-          <button
-            onClick={() => {
-              setMetal("gold");
-              setGoldPurity("22K");
-              setGrossWeight("10");
-              setStoneDeduction("0");
-              setGoldRate("150000");
-              setMakingType("percentage");
-              setMakingValue("18");
-              setProdWastage("6");
-            }}
-            className="text-[11px] text-[#DFC488] hover:underline"
-          >
-            10g 22K (18% Making) → ₹1,62,250
-          </button>
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="text-[var(--text-tertiary)] mr-1">Quick Tap:</span>
+          {[
+            { label: "Ring", metal: "gold" as const, purity: "22K" as GoldPurityKey, name: "22K Gold Ring" },
+            { label: "Chain", metal: "gold" as const, purity: "22K" as GoldPurityKey, name: "22K Gold Chain" },
+            { label: "Earring", metal: "gold" as const, purity: "22K" as GoldPurityKey, name: "22K Gold Earrings" },
+            { label: "Nosepin", metal: "gold" as const, purity: "22K" as GoldPurityKey, name: "22K Gold Nosepin" },
+            { label: "Bangle", metal: "gold" as const, purity: "22K" as GoldPurityKey, name: "22K Gold Bangle" },
+            { label: "Payal", metal: "silver" as const, purity: "925" as any, name: "925 Silver Payal" },
+          ].map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              onClick={() => {
+                setMetal(preset.metal);
+                setProductName(preset.name);
+                if (preset.metal === "gold") {
+                  setGoldPurity(preset.purity as GoldPurityKey);
+                  setMakingType("percentage");
+                  setMakingValue("16");
+                } else {
+                  setSilverPurity("925");
+                  setMakingType("per_gram");
+                  setMakingValue("25");
+                }
+              }}
+              className={`px-2.5 py-1 rounded-md text-[11px] font-medium border transition-colors ${
+                productName === preset.name
+                  ? "bg-[var(--accent-cta)] text-white border-transparent"
+                  : "bg-[var(--surface-secondary)] text-[var(--text-secondary)] border-[var(--border-subtle)] hover:border-[var(--accent-brand)]/40 hover:text-[var(--text-primary)]"
+              }`}
+            >
+              {preset.label}
+            </button>
+          ))}
         </div>
 
         {/* Privacy Screen Mode Toggle (Customer vs Sethji Owner Mode) */}
@@ -831,24 +849,44 @@ Fine Gold Eq (24ct): ${formatGrams(calculationResult.fineWeight)} = ${formatINR(
                 if (options.length === 0) return null;
 
                 return (
-                  <div className="flex flex-wrap items-center justify-center gap-1.5 pt-2">
-                    <span className="text-[10px] text-[var(--text-tertiary)]">Round-off (छूट):</span>
-                    {options.slice(0, 3).map((target) => {
-                      const diff = currentPrice - target;
-                      return (
-                        <button
-                          key={target}
-                          type="button"
-                          onClick={() => {
-                            const currentDisc = parseFloat(discount) || 0;
-                            setDiscount((currentDisc + diff).toString());
-                          }}
-                          className="px-2 py-0.5 rounded bg-white/[0.04] hover:bg-[#C5A059]/20 border border-white/[0.06] hover:border-[#C5A059]/40 text-[10px] font-mono text-[#DFC488] transition-colors"
-                        >
-                          ₹{target.toLocaleString("en-IN")} (−₹{diff})
-                        </button>
-                      );
-                    })}
+                  <div className="space-y-2.5 pt-2">
+                    <div className="flex flex-wrap items-center justify-center gap-1.5">
+                      <span className="text-[10px] text-[var(--text-tertiary)]">Round-off (छूट):</span>
+                      {options.slice(0, 3).map((target) => {
+                        const diff = currentPrice - target;
+                        return (
+                          <button
+                            key={target}
+                            type="button"
+                            onClick={() => {
+                              const currentDisc = parseFloat(discount) || 0;
+                              setDiscount((currentDisc + diff).toString());
+                            }}
+                            className="px-2 py-0.5 rounded bg-[var(--surface-secondary)] hover:bg-[var(--accent-brand)]/20 border border-[var(--border-subtle)] hover:border-[var(--accent-brand)]/40 text-[10px] font-mono text-[var(--accent-brand)] transition-colors"
+                          >
+                            ₹{target.toLocaleString("en-IN")} (−₹{diff})
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Customer Bargain Final Price Reverse Calculator */}
+                    <div className="flex items-center gap-1.5 max-w-xs mx-auto pt-1">
+                      <input
+                        type="number"
+                        placeholder="Customer final ₹ (e.g. 48000)"
+                        value={bargainTargetPrice}
+                        onChange={(e) => setBargainTargetPrice(e.target.value)}
+                        className="flex-1 px-2.5 py-1.5 rounded-lg bg-[var(--surface-secondary)] border border-[var(--border-subtle)] text-[11px] font-mono text-[var(--text-primary)] placeholder-[var(--text-tertiary)] focus:outline-none focus:border-[var(--accent-brand)]"
+                      />
+                      <button
+                        type="button"
+                        onClick={applyBargainTarget}
+                        className="px-2.5 py-1.5 rounded-lg bg-[var(--accent-cta)] text-white text-[11px] font-semibold hover:opacity-90 shrink-0"
+                      >
+                        Set Final ₹
+                      </button>
+                    </div>
                   </div>
                 );
               })()}
@@ -996,12 +1034,12 @@ Fine Gold Eq (24ct): ${formatGrams(calculationResult.fineWeight)} = ${formatINR(
                   }
                   disabled={isSoldItem && cartItems.length === 0}
                   onClick={() => {
-                    // If cart has items, bill all cart items; otherwise bill this current single item
+                    // If cart has items, bill all cart items; otherwise pass built item directly
                     if (cartItems.length > 0) {
                       onQuickCashBill(applyGst);
                     } else if (!isSoldItem) {
-                      handleAddToCartClick();
-                      onQuickCashBill(applyGst);
+                      const single = buildLineItem();
+                      onQuickCashBill(applyGst, single);
                     }
                   }}
                   className="font-medium"

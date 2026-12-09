@@ -43,6 +43,53 @@ function PosContent() {
     setDraftItems([]);
   };
 
+  const handleQuickCashBill = (applyGst: boolean, singleItem?: InvoiceLineItem) => {
+    const itemsToBill = singleItem && draftItems.length === 0 ? [singleItem] : draftItems;
+    if (itemsToBill.length === 0) return;
+    const subtotal = itemsToBill.reduce((s, it) => s + it.totalBeforeTax, 0);
+    const gstAmount = applyGst ? Math.round(subtotal * 0.03) : 0;
+    const cgst = Math.round((gstAmount / 2) * 100) / 100;
+    const sgst = Math.round((gstAmount / 2) * 100) / 100;
+    const grandTotal = subtotal + gstAmount;
+    const now = new Date();
+
+    const quickInvoice: FinalizedInvoice = {
+      id: `inv-cash-${Date.now()}`,
+      invoiceNumber: `INV-${now.getFullYear()}-${String(Math.floor(1000 + Math.random() * 9000))}`,
+      invoiceDate: now.toISOString().split("T")[0],
+      createdAt: now.toISOString(),
+      customer: {
+        id: `walkin-${Date.now()}`,
+        name: "Walk-in Cash Customer",
+        phone: "",
+        city: "Local",
+        gstin: "URP (Retail Consumer)",
+      },
+      items: itemsToBill,
+      itemsSubtotal: subtotal,
+      oldGoldTotalCredit: 0,
+      discountTotal: 0,
+      taxableAmount: subtotal,
+      gstPercentage: applyGst ? 3 : 0,
+      cgstAmount: cgst,
+      sgstAmount: sgst,
+      totalGst: gstAmount,
+      roundoff: 0,
+      grandTotal,
+      payments: [{ method: "Cash", amount: grandTotal, transactionRef: "Counter Quick Cash" }],
+      totalPaid: grandTotal,
+      balanceDue: 0,
+      status: "paid",
+      shopSnapshot: {
+        name: activeTenant.businessName,
+        address: activeTenant.address,
+        phone: activeTenant.phone,
+        gstin: activeTenant.gstin,
+      },
+    };
+    handleFinalizeInvoice(quickInvoice);
+  };
+
   return (
     <div className="space-y-6">
       {/* Header and Sub-Tab Switcher */}
@@ -94,6 +141,11 @@ function PosContent() {
           onAddToCart={handleAddToCart}
           onRemoveCartItem={handleRemoveItem}
           onClearCart={() => setDraftItems([])}
+          onQuickCashBill={handleQuickCashBill}
+          onBillWithCustomer={(customer) => {
+            setSelectedCustomer(customer);
+            setActiveView("billing");
+          }}
           preloadedItem={preloadedItem}
           customers={customers}
           shopName={activeTenant.businessName}

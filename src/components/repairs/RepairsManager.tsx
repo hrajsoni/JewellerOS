@@ -658,6 +658,31 @@ export const RepairsManager: React.FC<RepairsManagerProps> = ({
           maxWidth="md"
         >
           <form onSubmit={handleRepairSubmit} className="space-y-4 text-xs">
+            {/* Quick 1-Tap Repair Presets */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-medium text-[var(--text-tertiary)] mr-1">Quick Tap:</span>
+              {[
+                { label: "Polish / Safai", type: "rhodium_polish" as RepairType, cond: "Cleaning & rhodium shine polish", charge: "250" },
+                { label: "Kadi / Solder", type: "solder_joint" as RepairType, cond: "Broken clasp / solder joint", charge: "350" },
+                { label: "Ring Resize", type: "resizing" as RepairType, cond: "Ring size adjustment", charge: "400" },
+                { label: "Stone Fix", type: "stone_setting" as RepairType, cond: "Tighten / reset missing stone", charge: "500" },
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => {
+                    setRepType(preset.type);
+                    setRepCondition(preset.cond);
+                    setRepCharges(preset.charge);
+                    if (!repDesc.trim()) setRepDesc(preset.label);
+                  }}
+                  className="px-2.5 py-1 rounded-md bg-[var(--surface-secondary)] border border-[var(--border-subtle)] text-[11px] font-medium hover:border-[var(--accent-brand)]"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+
             <div className="grid grid-cols-2 gap-3">
               <GlassInput
                 label="Customer Name *"

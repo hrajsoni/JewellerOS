@@ -36,6 +36,7 @@ export interface GirviManagerProps {
   onAddLoan: (input: NewGirviInput) => void;
   onReleaseLoan: (loanId: string) => void;
   shopName: string;
+  defaultMonthlyRate?: number;
 }
 
 export const GirviManager: React.FC<GirviManagerProps> = ({
@@ -43,6 +44,7 @@ export const GirviManager: React.FC<GirviManagerProps> = ({
   onAddLoan,
   onReleaseLoan,
   shopName,
+  defaultMonthlyRate = 1.5,
 }) => {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "released">("all");
@@ -66,7 +68,7 @@ export const GirviManager: React.FC<GirviManagerProps> = ({
   const [grossWeight, setGrossWeight] = useState("15.0");
   const [netWeight, setNetWeight] = useState("15.0");
   const [principal, setPrincipal] = useState("100000");
-  const [interestRate, setInterestRate] = useState("1.5");
+  const [interestRate, setInterestRate] = useState(() => String(defaultMonthlyRate || 1.5));
   const [interestType, setInterestType] = useState<"simple" | "compound">("simple");
   const [durationMonths, setDurationMonths] = useState("6");
   const [packetNumber, setPacketNumber] = useState(() => `PKT-${Math.floor(100 + Math.random() * 900)}`);
@@ -735,18 +737,37 @@ export const GirviManager: React.FC<GirviManagerProps> = ({
           maxWidth="xl"
         >
           <form onSubmit={handleCreateSubmit} className="space-y-4 text-xs">
-            {/* Express Entry Toggle */}
-            <div className="flex items-center justify-between p-2.5 rounded-lg bg-[#C5A059]/15 border border-[#C5A059]/30">
-              <span className="flex items-center gap-1.5 text-xs font-semibold text-[#DFC488]">
-                <Zap size={14} />
-                15-Second Express Entry for Counter (फास्ट काउंटर मोड)
-              </span>
+            {/* Express Entry Toggle & Quick Interest Presets */}
+            <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-[var(--surface-secondary)] border border-[var(--border-subtle)]">
+              <div className="flex items-center gap-2">
+                <Zap size={14} className="text-[var(--accent-brand)]" />
+                <span className="text-xs font-semibold text-[var(--text-primary)]">
+                  Quick Girvi Entry
+                </span>
+                <div className="flex items-center gap-1 ml-2">
+                  <span className="text-[10px] text-[var(--text-tertiary)]">Byaj %:</span>
+                  {["1.5", "2.0", "2.5", "3.0"].map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setInterestRate(r)}
+                      className={`px-2 py-0.5 rounded text-[10px] font-mono border ${
+                        interestRate === r
+                          ? "bg-[var(--accent-cta)] text-white border-transparent font-semibold"
+                          : "bg-[var(--surface-primary)] border-[var(--border-subtle)] text-[var(--text-secondary)]"
+                      }`}
+                    >
+                      {r}%
+                    </button>
+                  ))}
+                </div>
+              </div>
               <button
                 type="button"
                 onClick={() => setIsExpressMode(!isExpressMode)}
-                className="text-[11px] font-bold underline text-[#DFC488]"
+                className="text-[11px] font-semibold underline text-[var(--accent-brand)]"
               >
-                {isExpressMode ? "Switch to Full Form (विस्तृत फॉर्म)" : "Switch to Express Mode (फास्ट मोड)"}
+                {isExpressMode ? "Full Form (Aadhaar/Address)" : "Express Mode (Fast)"}
               </button>
             </div>
 

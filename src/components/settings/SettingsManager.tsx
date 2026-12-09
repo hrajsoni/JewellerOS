@@ -250,6 +250,45 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
               value={settings.email}
               onChange={(e) => setSettings({ ...settings, email: e.target.value })}
             />
+            <div className="pt-2 border-t border-[var(--border-subtle)] grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <GlassInput
+                label="Default Making %"
+                type="number"
+                step="0.5"
+                suffixSymbol="%"
+                value={String(settings.defaultMakingPercentage ?? 16)}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    defaultMakingPercentage: parseFloat(e.target.value) || 0,
+                  })
+                }
+              />
+              <GlassInput
+                label="Default 24K Rate ₹/10g"
+                type="number"
+                prefixSymbol="₹"
+                value={String(settings.defaultGoldRate24k ?? 150000)}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    defaultGoldRate24k: parseFloat(e.target.value) || 0,
+                  })
+                }
+              />
+              <GlassInput
+                label="Default Silver ₹/kg"
+                type="number"
+                prefixSymbol="₹"
+                value={String(settings.defaultSilverRateKg ?? 95000)}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    defaultSilverRateKg: parseFloat(e.target.value) || 0,
+                  })
+                }
+              />
+            </div>
           </div>
 
           <div className="p-6 rounded-2xl bg-[var(--surface-primary)] border border-white/[0.06] space-y-4">

@@ -67,12 +67,20 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
   shopDetails,
   selectedCustomer,
 }) => {
-  // Customer details
-  const [customerName, setCustomerName] = useState("Rameshwar Sharma");
-  const [customerPhone, setCustomerPhone] = useState("+91 98290 12345");
-  const [customerCity, setCustomerCity] = useState("Jaipur");
+  // Customer details (Default Walk-in Cash so phone is optional for fast counter bills)
+  const [customerName, setCustomerName] = useState("Walk-in Cash Customer");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [customerCity, setCustomerCity] = useState("Local");
   const [customerGstin, setCustomerGstin] = useState("URP (Retail Consumer)");
   const [isReturnModalOpen, setIsReturnModalOpen] = useState(false);
+
+  // Quick Unbarcoded Item Entry inside Billing (e.g. Ring / Chain / Nosepin / Payal)
+  const [quickItemName, setQuickItemName] = useState("22K Gold Ring");
+  const [quickItemMetal, setQuickItemMetal] = useState<"gold" | "silver">("gold");
+  const [quickItemPurity, setQuickItemPurity] = useState<GoldPurityKey | SilverPurityKey>("22K");
+  const [quickItemWeight, setQuickItemWeight] = useState("");
+  const [quickItemMaking, setQuickItemMaking] = useState("15");
+  const [bargainTargetBill, setBargainTargetBill] = useState("");
 
   // Fast Barcode / SKU Scanner State
   const [scanCode, setScanCode] = useState("");
@@ -423,21 +431,35 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
         {/* Left: Customer + Cart Items + Old Gold (7 cols) */}
         <div className="lg:col-span-7 space-y-6">
           {/* Card 1: Customer Profile */}
-          <div className="rounded-xl p-5 sm:p-6 bg-[var(--surface-primary)] border border-white/[0.06] space-y-4">
-            <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-tertiary)] block pb-2 border-b border-white/[0.05]">
-              Customer Details
-            </span>
+          <div className="rounded-xl p-5 sm:p-6 bg-[var(--surface-primary)] border border-[var(--border-subtle)] space-y-4">
+            <div className="flex items-center justify-between pb-2 border-b border-[var(--border-subtle)]">
+              <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">
+                Customer Details (Phone Optional)
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setCustomerName("Walk-in Cash Customer");
+                  setCustomerPhone("");
+                  setCustomerCity("Local");
+                  setCustomerGstin("URP (Retail Consumer)");
+                }}
+                className="text-[11px] font-medium px-2.5 py-1 rounded-md bg-[var(--surface-secondary)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              >
+                Walk-in Cash (No Phone)
+              </button>
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <GlassInput
-                label="Customer Full Name"
-                placeholder="Name or Walk-in"
+                label="Customer Name"
+                placeholder="Walk-in Cash Customer"
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
               />
               <GlassInput
-                label="Mobile Number"
-                placeholder="+91..."
+                label="Mobile Number (Optional)"
+                placeholder="Optional (for WhatsApp bill)"
                 value={customerPhone}
                 onChange={(e) => setCustomerPhone(e.target.value)}
               />
@@ -493,13 +515,130 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
                 {scanStatus && (
                   <p
                     className={`text-[11px] font-medium ${
-                      scanStatus.ok ? "text-emerald-400" : "text-amber-400"
+                      scanStatus.ok ? "text-emerald-500" : "text-amber-500"
                     }`}
                   >
                     {scanStatus.msg}
                   </p>
                 )}
               </form>
+            )}
+
+            {/* Quick Unbarcoded Counter Item Entry (No Barcode Tag Needed) */}
+            {onAddScannedItem && (
+              <div className="p-3 rounded-xl bg-[var(--surface-secondary)] border border-[var(--border-subtle)] space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                    Quick Add Unbarcoded Item (बिना बारकोड आइटम जोड़ें)
+                  </span>
+                  <div className="flex flex-wrap gap-1">
+                    {[
+                      { label: "Ring", metal: "gold" as const, purity: "22K" as GoldPurityKey, name: "22K Gold Ring" },
+                      { label: "Chain", metal: "gold" as const, purity: "22K" as GoldPurityKey, name: "22K Gold Chain" },
+                      { label: "Nosepin", metal: "gold" as const, purity: "22K" as GoldPurityKey, name: "22K Gold Nosepin" },
+                      { label: "Payal", metal: "silver" as const, purity: "925" as SilverPurityKey, name: "925 Silver Payal" },
+                    ].map((p) => (
+                      <button
+                        key={p.label}
+                        type="button"
+                        onClick={() => {
+                          setQuickItemName(p.name);
+                          setQuickItemMetal(p.metal);
+                          setQuickItemPurity(p.purity);
+                          setQuickItemMaking(p.metal === "silver" ? "12" : "15");
+                        }}
+                        className="px-2 py-0.5 rounded bg-[var(--surface-primary)] border border-[var(--border-subtle)] text-[10px] font-medium hover:border-[var(--accent-brand)]"
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 items-end">
+                  <div className="col-span-2">
+                    <GlassInput
+                      label="Item Name"
+                      value={quickItemName}
+                      onChange={(e) => setQuickItemName(e.target.value)}
+                    />
+                  </div>
+                  <GlassInput
+                    label="Weight (g)"
+                    type="number"
+                    step="0.001"
+                    placeholder="e.g. 4.5"
+                    value={quickItemWeight}
+                    onChange={(e) => setQuickItemWeight(e.target.value)}
+                  />
+                  <GlassInput
+                    label="Making %"
+                    type="number"
+                    step="0.5"
+                    value={quickItemMaking}
+                    onChange={(e) => setQuickItemMaking(e.target.value)}
+                  />
+                  <GlassButton
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    onClick={() => {
+                      const wt = parseFloat(quickItemWeight);
+                      if (!wt || wt <= 0) return;
+                      const mVal = parseFloat(quickItemMaking) || 0;
+                      const calc =
+                        quickItemMetal === "silver"
+                          ? calculateSilverPricing({
+                              metal: "silver",
+                              productName: quickItemName.trim() || "Silver Item",
+                              grossWeight: wt,
+                              stoneDeduction: 0,
+                              purityKey: (quickItemPurity === "999" ? "999" : "925") as SilverPurityKey,
+                              silverRate,
+                              rateUnit: "per_kg",
+                              makingType: "percentage",
+                              makingValue: mVal,
+                            })
+                          : calculateGoldPricing({
+                              metal: "gold",
+                              productName: quickItemName.trim() || "Gold Ornament",
+                              grossWeight: wt,
+                              stoneDeduction: 0,
+                              purityKey: (["24K", "22K", "18K", "14K"].includes(quickItemPurity)
+                                ? quickItemPurity
+                                : "22K") as GoldPurityKey,
+                              rate24kPer10g: gold24kRate,
+                              makingType: "percentage",
+                              makingValue: mVal,
+                            });
+                      onAddScannedItem({
+                        id: `quick-${Date.now()}`,
+                        name: quickItemName.trim() || "Ornament",
+                        metal: quickItemMetal,
+                        purity: quickItemPurity,
+                        purityDisplay: quickItemPurity,
+                        grossWeight: wt,
+                        stoneWeight: 0,
+                        netWeight: wt,
+                        metalRate: quickItemMetal === "gold" ? gold24kRate : silverRate,
+                        effectiveRatePerGram: calc.effectiveRatePerGram.toNumber(),
+                        metalValue: calc.metalValue.toNumber(),
+                        makingType: "percentage",
+                        makingRate: mVal,
+                        makingCharges: calc.makingCharges.toNumber(),
+                        stoneValue: 0,
+                        discount: 0,
+                        totalBeforeTax: calc.subtotalBeforeTax.toNumber(),
+                        fineWeight: calc.fineWeight.toNumber(),
+                        fineGoldValue24k: calc.fineGoldValue24k.toNumber(),
+                        wastagePercentage: calc.wastagePercentage.toNumber(),
+                      });
+                      setQuickItemWeight("");
+                    }}
+                  >
+                    + Add
+                  </GlassButton>
+                </div>
+              </div>
             )}
 
             {draftItems.length === 0 ? (
@@ -661,7 +800,7 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
             </div>
 
             {/* Final Grand Total Amount */}
-            <div className="py-4 text-center border-b border-white/[0.06] space-y-1">
+            <div className="py-4 text-center border-b border-[var(--border-subtle)] space-y-2">
               <span className="text-[11px] font-medium tracking-wide uppercase text-[var(--text-secondary)]">
                 Net Payable Amount
               </span>
@@ -671,6 +810,33 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
               <span className="text-[11px] text-[var(--text-tertiary)] block">
                 {applyGst ? "Inclusive of 3% GST" : "Before GST / Counter Bill"}
               </span>
+
+              {/* Customer Bargain Reverse Discount Box */}
+              {itemsSubtotal > 0 && (
+                <div className="flex items-center gap-1.5 max-w-xs mx-auto pt-1">
+                  <input
+                    type="number"
+                    placeholder="Bargain final ₹ (e.g. 48000)"
+                    value={bargainTargetBill}
+                    onChange={(e) => setBargainTargetBill(e.target.value)}
+                    className="flex-1 px-2.5 py-1.5 rounded-lg bg-[var(--surface-secondary)] border border-[var(--border-subtle)] text-[11px] font-mono text-[var(--text-primary)] placeholder-[var(--text-tertiary)] focus:outline-none focus:border-[var(--accent-brand)]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = parseFloat(bargainTargetBill);
+                      if (Number.isNaN(target) || target <= 0) return;
+                      const grossTarget = target + oldGoldTotalCredit;
+                      const preTaxTarget = applyGst ? grossTarget / 1.03 : grossTarget;
+                      const neededDisc = Math.max(0, Math.round(itemsSubtotal - preTaxTarget));
+                      setDiscountTotal(String(neededDisc));
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-[var(--accent-cta)] text-white text-[11px] font-semibold hover:opacity-90 shrink-0"
+                  >
+                    Set Final ₹
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Financial Details Table */}
