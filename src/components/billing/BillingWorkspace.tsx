@@ -251,10 +251,14 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
   const gstAmount = applyGst ? Math.round(taxableAmount * 0.03) : 0;
   const invoiceGrossTotal = taxableAmount + gstAmount;
 
-  // Inter-state IGST vs Intra-state CGST + SGST
+  // Inter-state IGST vs Intra-state CGST + SGST (only treat GSTINs starting with valid 2-digit state codes as GSTINs; ignore "URP")
+  const normalizedCustGstin = customerGstin.trim().toUpperCase();
+  const normalizedShopGstin = (shopDetails?.gstin || "").trim().toUpperCase();
+  const hasValidCustGstin = /^\d{2}[A-Z0-9]{13}$/.test(normalizedCustGstin);
+  const hasValidShopGstin = /^\d{2}[A-Z0-9]{13}$/.test(normalizedShopGstin);
   const isInterState =
     Boolean(customerState && shopDetails?.state && customerState.trim().toLowerCase() !== shopDetails.state.trim().toLowerCase()) ||
-    Boolean(customerGstin && shopDetails?.gstin && customerGstin.slice(0, 2) !== shopDetails.gstin.slice(0, 2));
+    (hasValidCustGstin && hasValidShopGstin && normalizedCustGstin.slice(0, 2) !== normalizedShopGstin.slice(0, 2));
 
   const cgstAmount = isInterState ? 0 : (applyGst ? Math.round((gstAmount / 2) * 100) / 100 : 0);
   const sgstAmount = isInterState ? 0 : (applyGst ? Math.round((gstAmount / 2) * 100) / 100 : 0);
@@ -382,7 +386,12 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
       invoiceDate,
       createdAt: new Date().toISOString(),
       customer: {
-        id: `cust-${Date.now()}`,
+        id:
+          selectedCustomer?.id &&
+          customerName === selectedCustomer.name &&
+          customerPhone === (selectedCustomer.phone || "")
+            ? selectedCustomer.id
+            : "",
         name: customerName,
         phone: customerPhone,
         city: customerCity,

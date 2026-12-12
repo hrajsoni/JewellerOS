@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { mapDbCustomer } from "@/lib/prismaMappers";
-import { ensureBusinessRecord, adjustAccountBalance } from "@/lib/prismaBusinessHelper";
-import { resolveRequestBusinessId } from "@/lib/authSessionHelper";
+import { ensureBusinessRecord, adjustAccountBalance, normalizeGstin } from "@/lib/prismaBusinessHelper";
+import { resolveRequestBusinessId, authErrorResponse } from "@/lib/authSessionHelper";
+import { checkFeatureAccess } from "@/lib/entitlements/service";
 
 export async function GET(request: Request) {
   try {
@@ -21,6 +22,8 @@ export async function GET(request: Request) {
       customers: customers.map(mapDbCustomer),
     });
   } catch (error) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
     return NextResponse.json(
       { error: "Failed to fetch customers.", details: String(error) },
       { status: 500 }
@@ -43,6 +46,11 @@ export async function POST(request: Request) {
       panNumber,
     } = body;
 
+    const access = await checkFeatureAccess(businessId, "module.customers");
+    if (!access.allowed) {
+      return NextResponse.json({ error: access.reason || "Customers module restricted." }, { status: 403 });
+    }
+
     if (!name || !phone) {
       return NextResponse.json({ error: "Customer name and phone are required." }, { status: 400 });
     }
@@ -57,27 +65,29 @@ export async function POST(request: Request) {
         },
       },
       update: {
-        name,
+        name: String(name).trim().slice(0, 100),
         email: email || undefined,
-        city,
+        city: city ? String(city).trim().slice(0, 50) : undefined,
         address: address || undefined,
-        gstin: gstin || undefined,
+        gstin: normalizeGstin(gstin),
         panNumber: panNumber || undefined,
       },
       create: {
         businessId,
-        name,
-        phone: String(phone).trim(),
+        name: String(name).trim().slice(0, 100),
+        phone: String(phone).trim().slice(0, 20),
         email: email || undefined,
-        city,
+        city: city ? String(city).trim().slice(0, 50) : undefined,
         address: address || undefined,
-        gstin: gstin || undefined,
+        gstin: normalizeGstin(gstin),
         panNumber: panNumber || undefined,
       },
     });
 
     return NextResponse.json({ success: true, customer: mapDbCustomer(customer) }, { status: 201 });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     return NextResponse.json(
       { error: "Failed to save customer.", details: String(error) },
       { status: 500 }
@@ -99,6 +109,11 @@ export async function PATCH(request: Request) {
       method = "Cash",
     } = body;
 
+    const access = await checkFeatureAccess(businessId, "module.customers");
+    if (!access.allowed) {
+      return NextResponse.json({ error: access.reason || "Customers module restricted." }, { status: 403 });
+    }
+
     const amt = Number(paymentAmount);
     if ((!customerId && !customerPhone) || !amt || amt <= 0) {
       return NextResponse.json(
@@ -110,9 +125,13 @@ export async function PATCH(request: Request) {
     await ensureBusinessRecord(businessId);
 
     const updated = await prisma.$transaction(async (tx) => {
-      let existing = customerId
-        ? await tx.customer.findUnique({ where: { id: customerId } })
-        : null;
+      let existing = null;
+      if (customerId) {
+        existing = await tx.customer.findFirst({ where: { id: customerId, businessId } });
+        if (!existing) {
+          throw new Error("Security Exception: Customer record does not belong to your showroom.");
+        }
+      }
 
       if (!existing && customerPhone) {
         existing = await tx.customer.findUnique({
@@ -171,6 +190,8 @@ export async function PATCH(request: Request) {
 
     return NextResponse.json({ success: true, customer: mapDbCustomer(updated) });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     return NextResponse.json(
       { error: "Failed to update customer balance.", details: String(error) },
       { status: 500 }

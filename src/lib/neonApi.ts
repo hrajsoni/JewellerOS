@@ -283,7 +283,10 @@ export const neonApi = {
       businessId,
       invoiceNumber: inv.invoiceNumber,
       type: inv.gstPercentage > 0 ? "RETAIL_GST" : "CASH_MEMO",
-      customerId: inv.customer.id,
+      customerId:
+        inv.customer.id && !inv.customer.id.startsWith("cust-")
+          ? inv.customer.id
+          : undefined,
       customerName: inv.customer.name,
       customerPhone: inv.customer.phone,
       customerCity: inv.customer.city,
@@ -294,8 +297,9 @@ export const neonApi = {
       taxableAmount: inv.taxableAmount,
       cgstAmount: inv.cgstAmount,
       sgstAmount: inv.sgstAmount,
+      igstAmount: inv.igstAmount ?? 0,
       roundOff: inv.roundoff,
-      grandTotal: inv.grandTotal,
+      grandTotal: inv.invoiceGrossTotal ?? inv.grandTotal,
       oldGoldDeduction: inv.oldGoldTotalCredit,
       netPayable: inv.grandTotal,
       totalPaid: inv.totalPaid,

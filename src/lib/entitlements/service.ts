@@ -200,7 +200,7 @@ export async function checkUsageLimit(
     };
   }
 
-  if (sub?.status === SubscriptionStatus.EXPIRED) {
+  if (sub?.status === SubscriptionStatus.EXPIRED || sub?.status === SubscriptionStatus.CANCELLED) {
     return {
       allowed: false,
       metricKey,
@@ -208,7 +208,7 @@ export async function checkUsageLimit(
       limit: 0,
       remaining: 0,
       unit,
-      reason: "Subscription has expired. Resource creation blocked.",
+      reason: "Subscription has expired or been cancelled. Resource creation blocked.",
     };
   }
 
@@ -293,12 +293,20 @@ export async function getBusinessEntitlementSummary(
   businessId: string,
   dbClient: Prisma.TransactionClient | PrismaClient = prisma
 ): Promise<BusinessEntitlementSummary> {
-  const biz = await dbClient.business.findUnique({
-    where: { id: businessId },
-    select: { id: true, name: true },
-  });
-
-  const sub = await getBusinessSubscription(businessId, dbClient);
+  const [biz, sub, activeOverrides] = await Promise.all([
+    dbClient.business.findUnique({
+      where: { id: businessId },
+      select: { id: true, name: true },
+    }),
+    getBusinessSubscription(businessId, dbClient),
+    dbClient.entitlementOverride.findMany({
+      where: {
+        businessId,
+        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+      },
+      orderBy: { createdAt: "desc" },
+    }),
+  ]);
 
   const now = new Date();
   let daysRemaining = 0;
@@ -314,7 +322,7 @@ export async function getBusinessEntitlementSummary(
     );
   }
 
-  // Evaluate common features
+  // Evaluate common features in memory from fetched sub + activeOverrides (0 extra DB roundtrips)
   const commonFeatures = [
     "module.pos",
     "module.inventory",
@@ -330,13 +338,61 @@ export async function getBusinessEntitlementSummary(
     "module.multi_branch",
   ];
 
-  const features: Record<string, boolean> = {};
-  for (const f of commonFeatures) {
-    const res = await checkFeatureAccess(businessId, f, dbClient);
-    features[f] = res.allowed;
+  const isSubBlocked =
+    !sub ||
+    sub.status === SubscriptionStatus.SUSPENDED ||
+    sub.status === SubscriptionStatus.EXPIRED ||
+    sub.status === SubscriptionStatus.CANCELLED;
+
+  const overrideMap = new Map<string, typeof activeOverrides[number]>();
+  for (const ov of activeOverrides) {
+    if (!overrideMap.has(ov.featureKey)) {
+      overrideMap.set(ov.featureKey, ov);
+    }
   }
 
-  // Evaluate common limits
+  const entMap = new Map<string, { enabled: boolean; limitValue: number | null; unit: string | null }>();
+  if (sub?.plan?.entitlements) {
+    for (const ent of sub.plan.entitlements) {
+      entMap.set(ent.featureKey, ent);
+    }
+  }
+
+  const features: Record<string, boolean> = {};
+  for (const f of commonFeatures) {
+    if (isSubBlocked) {
+      features[f] = false;
+      continue;
+    }
+    const ov = overrideMap.get(f);
+    if (ov && ov.enabled !== null) {
+      features[f] = Boolean(ov.enabled);
+      continue;
+    }
+    const ent = entMap.get(f);
+    features[f] = Boolean(ent?.enabled);
+  }
+
+  // Evaluate all 5 usage counts concurrently in a single parallel batch
+  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+  const [userCount, staffCount, branchesCount, stockCount, storageAgg, monthlyInvoicesCount] =
+    await Promise.all([
+      dbClient.user.count({ where: { businessId, isActive: true } }),
+      dbClient.staffMember.count({ where: { businessId, status: "active" } }),
+      dbClient.branch.count({ where: { businessId } }),
+      dbClient.stockItem.count({ where: { businessId, status: { not: "SOLD" } } }),
+      dbClient.mediaAsset.aggregate({ where: { businessId }, _sum: { fileSize: true } }),
+      dbClient.invoice.count({ where: { businessId, createdAt: { gte: startOfMonth } } }),
+    ]);
+
+  const currentMap: Record<string, number> = {
+    "limit.staff_seats": Math.max(userCount, staffCount),
+    "limit.branches": branchesCount,
+    "limit.stock_items": stockCount,
+    "limit.storage_mb": Math.ceil(Number(storageAgg._sum.fileSize || 0) / (1024 * 1024)),
+    "limit.monthly_invoices": monthlyInvoicesCount,
+  };
+
   const commonLimits = [
     "limit.staff_seats",
     "limit.branches",
@@ -347,23 +403,24 @@ export async function getBusinessEntitlementSummary(
 
   const limits: BusinessEntitlementSummary["limits"] = {};
   for (const m of commonLimits) {
-    const res = await checkUsageLimit(businessId, m, 0, dbClient);
-    const percentage = res.limit > 0 ? Math.min(100, Math.round((res.current / res.limit) * 100)) : 0;
-    limits[m] = {
-      current: res.current,
-      limit: res.limit,
-      remaining: res.remaining,
-      unit: res.unit,
-      percentage,
-    };
+    const planEnt = entMap.get(m);
+    const ov = overrideMap.get(m);
+    let limit = isSubBlocked ? 0 : (ov?.limitValue ?? planEnt?.limitValue ?? 0);
+    if (!isSubBlocked && sub?.addons) {
+      for (const addon of sub.addons) {
+        if (m === "limit.staff_seats" && addon.addonType === "EXTRA_STAFF") limit += addon.quantity;
+        else if (m === "limit.branches" && addon.addonType === "EXTRA_BRANCH") limit += addon.quantity;
+        else if (m === "limit.storage_mb" && addon.addonType === "EXTRA_STORAGE") limit += addon.quantity * 1024;
+      }
+    }
+    const unit = planEnt?.unit || "units";
+    const current = isSubBlocked ? 0 : (currentMap[m] ?? 0);
+    const remaining = Math.max(0, limit - current);
+    const percentage = limit > 0 ? Math.min(100, Math.round((current / limit) * 100)) : 0;
+    limits[m] = { current, limit, remaining, unit, percentage };
   }
 
-  const overridesCount = await dbClient.entitlementOverride.count({
-    where: {
-      businessId,
-      OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
-    },
-  });
+  const overridesCount = activeOverrides.length;
 
   return {
     businessId,

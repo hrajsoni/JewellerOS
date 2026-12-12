@@ -3,8 +3,8 @@ import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { mapDbKarigar, mapDbKarigarTxn, mapDbJobCard } from "@/lib/prismaMappers";
 import { ensureBusinessRecord, adjustAccountBalance } from "@/lib/prismaBusinessHelper";
-import { resolveRequestBusinessId, requireMerchantBusinessId } from "@/lib/authSessionHelper";
-import { checkFeatureAccess } from "@/lib/entitlements/service";
+import { resolveRequestBusinessId, requireMerchantBusinessId, authErrorResponse } from "@/lib/authSessionHelper";
+import { checkFeatureAccess, checkUsageLimit } from "@/lib/entitlements/service";
 
 export async function GET(request: Request) {
   try {
@@ -28,6 +28,8 @@ export async function GET(request: Request) {
       jobCards: jobCards.map(mapDbJobCard),
     });
   } catch (error) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
     return NextResponse.json(
       { error: "Failed to fetch Karigar records.", details: String(error) },
       { status: 500 }
@@ -39,7 +41,14 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const resolvedBusinessId = await resolveRequestBusinessId(request, body);
-    const { action, businessId = resolvedBusinessId, payload = {} } = body;
+    if (body?.businessId && body.businessId !== resolvedBusinessId) {
+      return NextResponse.json(
+        { error: "Cross-tenant businessId mismatch is strictly forbidden." },
+        { status: 403 }
+      );
+    }
+    const businessId = resolvedBusinessId;
+    const { action, payload = {} } = body;
 
     const access = await checkFeatureAccess(businessId, "module.karigar");
     if (!access.allowed) {
@@ -50,6 +59,30 @@ export async function POST(request: Request) {
     }
 
     await ensureBusinessRecord(businessId);
+
+    const effectiveKarigarId = payload?.karigarId || body?.karigarId;
+    if (
+      action === "issue_metal" ||
+      action === "receive_ornament" ||
+      action === "pay_labour" ||
+      action === "create_job_card"
+    ) {
+      if (!effectiveKarigarId) {
+        return NextResponse.json({ error: "karigarId is required for this Karigar operation." }, { status: 400 });
+      }
+      const ownedKarigar = await prisma.karigar.findFirst({
+        where: { id: String(effectiveKarigarId), businessId },
+      });
+      if (!ownedKarigar) {
+        return NextResponse.json(
+          { error: "Security Exception: Karigar record not found in your showroom." },
+          { status: 403 }
+        );
+      }
+      if (!payload.karigarId) {
+        payload.karigarId = ownedKarigar.id;
+      }
+    }
 
     if (action === "add_karigar") {
       const created = await prisma.karigar.create({
@@ -69,8 +102,15 @@ export async function POST(request: Request) {
       const fine = Number(payload.fineWeight || 0);
 
       const res = await prisma.$transaction(async (tx) => {
+        const ownedKarigar = await tx.karigar.findFirst({
+          where: { id: payload.karigarId, businessId },
+          select: { id: true },
+        });
+        if (!ownedKarigar) {
+          throw new Error("Security Exception: Karigar does not belong to this showroom.");
+        }
         const karigar = await tx.karigar.update({
-          where: { id: payload.karigarId },
+          where: { id: ownedKarigar.id },
           data:
             metalType === "SILVER"
               ? { pureSilverBalance: { increment: new Prisma.Decimal(fine) } }
@@ -102,6 +142,15 @@ export async function POST(request: Request) {
     }
 
     if (action === "receive_ornament") {
+      if (payload.inwardToStock || payload.ornamentName) {
+        const stockQuota = await checkUsageLimit(businessId, "limit.stock_items", 1);
+        if (!stockQuota.allowed) {
+          return NextResponse.json(
+            { error: stockQuota.reason || "Stock inventory allowance reached for your plan tier." },
+            { status: 403 }
+          );
+        }
+      }
       const metalType = String(payload.metal || "gold").toUpperCase() === "SILVER" ? "SILVER" : "GOLD";
       let fineReturned = Number(payload.fineReturned || 0);
       const netWeight = Number(payload.netWeight || payload.grossWeight || 0);
@@ -124,8 +173,15 @@ export async function POST(request: Request) {
       const labourDue = Number(payload.labourCharges || 0);
 
       const res = await prisma.$transaction(async (tx) => {
+        const ownedKarigar = await tx.karigar.findFirst({
+          where: { id: payload.karigarId, businessId },
+          select: { id: true },
+        });
+        if (!ownedKarigar) {
+          throw new Error("Security Exception: Karigar does not belong to this showroom.");
+        }
         const karigar = await tx.karigar.update({
-          where: { id: payload.karigarId },
+          where: { id: ownedKarigar.id },
           data: {
             ...(metalType === "SILVER"
               ? { pureSilverBalance: { decrement: new Prisma.Decimal(fineReturned) } }
@@ -208,8 +264,15 @@ export async function POST(request: Request) {
     if (action === "pay_labour") {
       const amount = Number(payload.amount || 0);
       const res = await prisma.$transaction(async (tx) => {
+        const ownedKarigar = await tx.karigar.findFirst({
+          where: { id: payload.karigarId, businessId },
+          select: { id: true },
+        });
+        if (!ownedKarigar) {
+          throw new Error("Security Exception: Karigar does not belong to this showroom.");
+        }
         const karigar = await tx.karigar.update({
-          where: { id: payload.karigarId },
+          where: { id: ownedKarigar.id },
           data: { labourBalanceDue: { decrement: new Prisma.Decimal(amount) } },
         });
         const txn = await tx.karigarTransaction.create({
@@ -270,7 +333,12 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json({ error: "Unsupported Karigar action" }, { status: 400 });
-  } catch (error) {
+  } catch (error: any) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
+    if (String(error?.message || error).includes("allowance reached")) {
+      return NextResponse.json({ error: error?.message || "Plan quota reached." }, { status: 403 });
+    }
     return NextResponse.json(
       { error: "Failed to persist Karigar action.", details: String(error) },
       { status: 500 }
@@ -311,6 +379,8 @@ export async function PATCH(request: Request) {
     });
     return NextResponse.json({ success: true, jobCard: mapDbJobCard(updated) });
   } catch (error) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
     return NextResponse.json(
       { error: "Failed to update Job Card status.", details: String(error) },
       { status: 500 }

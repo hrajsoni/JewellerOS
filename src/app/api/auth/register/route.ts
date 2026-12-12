@@ -201,7 +201,7 @@ export async function POST(request: Request) {
       });
 
       return { user: createdUser, business: bizRecord };
-    });
+    }, { maxWait: 10000, timeout: 20000 });
 
     const session = {
       id: userRecord.user.id,

@@ -230,9 +230,14 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setDbSyncStatus("syncing");
     const res = await neonApi.addStockItem(activeTenant.id, item);
     if (res && res.item?.id) {
-      setStockItems((prev) =>
-        prev.map((s) => (s.id === item.id ? { ...s, id: res.item.id } : s))
-      );
+      const persistedItem: StockItem = { ...item, id: res.item.id };
+      setStockItems((prev) => {
+        const hasTarget = prev.some((s) => s.id === item.id || s.id === res.item.id);
+        if (hasTarget) {
+          return prev.map((s) => (s.id === item.id ? persistedItem : s));
+        }
+        return [persistedItem, ...prev];
+      });
     }
     setDbSyncStatus(res ? "connected" : "offline");
   }, [activeTenant.id]);

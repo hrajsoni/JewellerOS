@@ -24,7 +24,7 @@ import {
   mapDbStaffPayment,
   mapDbSettings,
 } from "@/lib/prismaMappers";
-import { resolveRequestBusinessId } from "@/lib/authSessionHelper";
+import { resolveRequestBusinessId, authErrorResponse } from "@/lib/authSessionHelper";
 
 export async function GET(request: Request) {
   try {
@@ -194,6 +194,8 @@ export async function GET(request: Request) {
       settings: mapDbSettings(settingsRaw, tenantId),
     });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     return NextResponse.json(
       { error: "Failed to bootstrap workspace from Neon PostgreSQL.", details: String(error) },
       { status: 500 }

@@ -4,8 +4,8 @@ import { Prisma } from "@prisma/client";
 import { mapDbMemo, mapDbB2BPartner, mapDbStockItem } from "@/lib/prismaMappers";
 import { encodeMemoNotesWithLenDen, decodeMemoNotesWithLenDen, LenDenSoldLine, LenDenSettlementRecord } from "@/modules/wholesale/types";
 import { ensureBusinessRecord, postBalancedJournalEntry } from "@/lib/prismaBusinessHelper";
-import { resolveRequestBusinessId, requireMerchantBusinessId } from "@/lib/authSessionHelper";
-import { checkFeatureAccess } from "@/lib/entitlements/service";
+import { resolveRequestBusinessId, requireMerchantBusinessId, authErrorResponse } from "@/lib/authSessionHelper";
+import { checkFeatureAccess, checkUsageLimit } from "@/lib/entitlements/service";
 
 export async function GET(request: Request) {
   try {
@@ -31,6 +31,8 @@ export async function GET(request: Request) {
       partners: partners.map(mapDbB2BPartner),
     });
   } catch (error) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
     return NextResponse.json(
       { error: "Failed to fetch wholesale memos.", details: String(error) },
       { status: 500 }
@@ -42,7 +44,14 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const resolvedBusinessId = await resolveRequestBusinessId(request, body);
-    const { action, businessId = resolvedBusinessId, payload = {} } = body;
+    if (body?.businessId && body.businessId !== resolvedBusinessId) {
+      return NextResponse.json(
+        { error: "Cross-tenant businessId mismatch is strictly forbidden." },
+        { status: 403 }
+      );
+    }
+    const businessId = resolvedBusinessId;
+    const { action, payload = {} } = body;
 
     const access = await checkFeatureAccess(businessId, "module.consignment");
     if (!access.allowed) {
@@ -97,6 +106,13 @@ export async function POST(request: Request) {
         : String(payload.trayLocation || `Local Purchase · ${localName}`);
 
       const result = await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT id FROM businesses WHERE id = ${businessId} FOR UPDATE`;
+
+        const stockQuota = await checkUsageLimit(businessId, "limit.stock_items", 1, tx);
+        if (!stockQuota.allowed) {
+          throw new Error(stockQuota.reason || "Stock inventory allowance reached for your plan tier.");
+        }
+
         let supplier = await tx.supplier.findFirst({
           where: { businessId, name: { equals: localName, mode: "insensitive" } },
         });
@@ -258,7 +274,15 @@ export async function POST(request: Request) {
       );
     }
 
-    const items = Array.isArray(payload.items) ? payload.items : [];
+    const partnerName = payload.jewellerPartnerName || body.jewellerPartnerName;
+    const items = Array.isArray(payload.items) ? payload.items : Array.isArray(body.items) ? body.items : [];
+    if (!partnerName || !items.length) {
+      return NextResponse.json(
+        { error: "jewellerPartnerName and at least one consignment item are required." },
+        { status: 400 }
+      );
+    }
+
     const issueDate = new Date();
     const validUntil = new Date(issueDate);
     validUntil.setDate(validUntil.getDate() + Number(payload.validDays || 15));
@@ -273,11 +297,24 @@ export async function POST(request: Request) {
       payload.memoNumber || `MEMO-${issueDate.getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
 
     const memo = await prisma.$transaction(async (tx) => {
+      // Strictly verify any linked stockItemId belongs to this showroom before creating memo
+      for (const it of items) {
+        if (it.stockItemId) {
+          const ownedStock = await tx.stockItem.findFirst({
+            where: { id: String(it.stockItemId), businessId },
+            select: { id: true },
+          });
+          if (!ownedStock) {
+            throw new Error("Security Exception: Stock item not found in your showroom.");
+          }
+        }
+      }
+
       const created = await tx.consignmentMemo.create({
         data: {
           businessId,
           memoNumber,
-          partnerName: payload.jewellerPartnerName,
+          partnerName,
           partnerPhone: payload.jewellerPhone || "",
           partnerCity: payload.jewellerCity || "Jaipur",
           partnerGstin: payload.jewellerGstin || undefined,
@@ -311,12 +348,12 @@ export async function POST(request: Request) {
         include: { items: true },
       });
 
-      // Mark referenced stock items as ON_MEMO
+      // Mark referenced stock items as ON_MEMO (strictly scoped to businessId)
       for (const it of items) {
         if (it.stockItemId) {
           await tx.stockItem
-            .update({
-              where: { id: it.stockItemId },
+            .updateMany({
+              where: { id: it.stockItemId, businessId },
               data: { status: "ON_MEMO" },
             })
             .catch(() => {});
@@ -327,7 +364,12 @@ export async function POST(request: Request) {
     });
 
     return NextResponse.json({ success: true, memo: mapDbMemo(memo) }, { status: 201 });
-  } catch (error) {
+  } catch (error: any) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
+    if (String(error?.message || error).includes("allowance reached")) {
+      return NextResponse.json({ error: error?.message || "Plan quota reached." }, { status: 403 });
+    }
     return NextResponse.json(
       { error: "Failed to create wholesale memo.", details: String(error) },
       { status: 500 }
@@ -489,8 +531,8 @@ export async function PATCH(request: Request) {
           for (const it of activeItems) {
             if (it.stockItemId) {
               await tx.stockItem
-                .update({
-                  where: { id: it.stockItemId },
+                .updateMany({
+                  where: { id: it.stockItemId, businessId },
                   data: {
                     status: parsedSoldLines.length > 0 && retWt === 0 ? "SOLD" : "IN_SHOWCASE",
                   },
@@ -539,6 +581,12 @@ export async function PATCH(request: Request) {
 
         // Persist B2B Len-Den sale into Invoices & Accounts Ledger so Reports/Accounts reflect it
         if (totalBillAmount > 0 && parsedSoldLines.length > 0 && genInvoiceNum) {
+          await tx.$executeRaw`SELECT id FROM businesses WHERE id = ${businessId} FOR UPDATE`;
+          const invoiceQuota = await checkUsageLimit(businessId, "limit.monthly_invoices", 1, tx);
+          if (!invoiceQuota.allowed) {
+            throw new Error(invoiceQuota.reason || "Monthly invoice quota reached for your plan tier.");
+          }
+
           const gstPct = existingMemo.partnerGstin ? 0.03 : 0;
           const totalGst = Math.round(totalBillAmount * gstPct);
           const cgst = Math.round((totalGst / 2) * 100) / 100;
@@ -642,7 +690,7 @@ export async function PATCH(request: Request) {
         for (const it of affectedItems) {
           if (it.stockItemId) {
             await tx.stockItem
-              .update({ where: { id: it.stockItemId }, data: { status: stockStatus } })
+              .updateMany({ where: { id: it.stockItemId, businessId }, data: { status: stockStatus } })
               .catch(() => {});
           }
         }
@@ -670,7 +718,12 @@ export async function PATCH(request: Request) {
     });
 
     return NextResponse.json({ success: true, memo: mapDbMemo(updated) });
-  } catch (error) {
+  } catch (error: any) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
+    if (String(error?.message || error).includes("quota reached") || String(error?.message || error).includes("allowance reached")) {
+      return NextResponse.json({ error: error?.message || "Plan quota reached." }, { status: 403 });
+    }
     return NextResponse.json(
       { error: "Failed to update wholesale memo.", details: String(error) },
       { status: 500 }

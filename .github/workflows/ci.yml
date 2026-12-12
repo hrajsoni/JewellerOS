@@ -8,17 +8,32 @@ on:
 
 jobs:
   verify:
-    name: Build, Lint & Automated Test Suite
+    name: TypeScript, Lint, Unit Tests, Smoke Browser & Production Build
     runs-on: ubuntu-latest
 
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci_ephemeral_password
+          POSTGRES_DB: jewelbill_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
     env:
-      DATABASE_URL: "postgresql://neondb_owner:npg_gY5rVq8kGhzc@ep-patient-lake-bdbixfly.c-8.us-east-2.aws.neon.tech:5432/neondb?sslmode=require"
-      ADMIN_SESSION_SECRET: "ci_pipeline_test_admin_session_secret_key_32bytes_minimum_length_2026"
-      SESSION_SECRET: "ci_pipeline_test_merchant_session_secret_key_32bytes_minimum_length_2026"
-      PAYMENT_WEBHOOK_SECRET: "whsec_test_jewelbill_webhook_secret_2026"
-      CRON_SECRET: "ci_cron_secret_jewelbill_2026"
-      RAZORPAY_KEY_ID: "rzp_test_U5rc4zjPtIoLQR"
-      RAZORPAY_KEY_SECRET: "2gl3yGcvkyaeV7w3iIhTILuj"
+      DATABASE_URL: postgresql://ci_user:ci_ephemeral_password@localhost:5432/jewelbill_ci?schema=public
+      ADMIN_SESSION_SECRET: ci_ephemeral_admin_session_secret_key_32bytes_minimum_2026
+      SESSION_SECRET: ci_ephemeral_merchant_session_secret_key_32bytes_minimum_2026
+      PAYMENT_WEBHOOK_SECRET: whsec_ci_ephemeral_webhook_secret_2026
+      CRON_SECRET: ci_ephemeral_cron_secret_2026
+      RAZORPAY_KEY_ID: ${{ secrets.RAZORPAY_TEST_KEY_ID }}
+      RAZORPAY_KEY_SECRET: ${{ secrets.RAZORPAY_TEST_KEY_SECRET }}
 
     steps:
       - name: Check out repository
@@ -33,11 +48,14 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Generate Prisma Client
-        run: npx prisma generate
+      - name: Generate Prisma Client & Sync Ephemeral CI Schema
+        run: npx prisma generate && npx prisma db push
 
       - name: Typecheck TypeScript Codebase
         run: npx tsc --noEmit
+
+      - name: Run ESLint Check
+        run: npm run lint
 
       - name: Run JewelBill Automated Test Suite
         run: npm test

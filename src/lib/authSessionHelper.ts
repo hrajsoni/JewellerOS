@@ -152,23 +152,32 @@ export async function requireMerchantSession(
 
   // If session carries user ID, re-verify active status and role in database
   if (session.id) {
-    try {
-      const dbUser = await prisma.user.findUnique({
-        where: { id: session.id },
-        select: { id: true, isActive: true, role: true, businessId: true },
-      });
-      if (dbUser) {
-        if (!dbUser.isActive) {
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const dbUser = await prisma.user.findUnique({
+          where: { id: session.id },
+          select: { id: true, isActive: true, role: true, businessId: true },
+        });
+        if (!dbUser || !dbUser.isActive) {
           throw new Error("Security Exception: User account is deactivated or deleted.");
         }
         if (dbUser.businessId !== authTenant) {
           throw new Error("Security Exception: Tenant mismatch between user session and database.");
         }
         session.role = dbUser.role;
+        lastError = undefined;
+        break;
+      } catch (e: any) {
+        if (e.message?.startsWith("Security Exception:")) throw e;
+        lastError = e;
+        if (attempt === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        }
       }
-    } catch (e: any) {
-      if (e.message?.startsWith("Security Exception:")) throw e;
-      // In disconnected/test environments without DB, proceed with verified token payload
+    }
+    if (lastError && process.env.NODE_ENV === "production") {
+      throw new Error("Authentication Required: Unable to verify active merchant user session.");
     }
   }
 
@@ -274,5 +283,17 @@ export async function resolveRequestBusinessId(
     return explicitFallback.trim();
   }
 
+  // Never fall back to arbitrary tenants when unauthenticated or untrusted
   throw new Error("Authentication Required: Valid cryptographically signed merchant session is required. Unauthenticated access is forbidden.");
+}
+
+export function authErrorResponse(error: unknown): NextResponse | null {
+  const msg = error instanceof Error ? error.message : String(error || "");
+  if (msg.startsWith("Authentication Required:")) {
+    return NextResponse.json({ error: msg }, { status: 401 });
+  }
+  if (msg.startsWith("Security Exception:")) {
+    return NextResponse.json({ error: msg }, { status: 403 });
+  }
+  return null;
 }

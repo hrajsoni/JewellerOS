@@ -67,8 +67,36 @@ describe("JewelBill Security Hardening & Payment Integrity Tests", () => {
     });
 
     it("strictly blocks cross-tenant parameter spoofing", async () => {
+      await prisma.business.upsert({
+        where: { id: testBusinessId },
+        update: {},
+        create: {
+          id: testBusinessId,
+          name: "Sandhya Jewellers Jaipur",
+          phone: "+91 94140 12345",
+          address: "142 Sarafa Bazar",
+          city: "Jaipur",
+          state: "Rajasthan",
+          pincode: "302001",
+        },
+      });
+      const dbUser = await prisma.user.upsert({
+        where: { email: "usr_test_123@jewelbill.com" },
+        update: { businessId: testBusinessId, isActive: true, role: "OWNER" },
+        create: {
+          id: "usr_test_123",
+          businessId: testBusinessId,
+          fullName: "Sandhya Soni",
+          email: "usr_test_123@jewelbill.com",
+          phone: "+91 94140 12345",
+          passwordHash: "$2a$10$abcdefghijklmnopqrstuvwxyz1234567890",
+          role: "OWNER",
+          isActive: true,
+          emailVerified: true,
+        },
+      });
       const session = {
-        id: "usr_test_123",
+        id: dbUser.id,
         businessId: testBusinessId,
         role: "OWNER",
         fullName: "Sandhya Soni",

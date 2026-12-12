@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { mapDbSettings } from "@/lib/prismaMappers";
 import { ensureBusinessRecord } from "@/lib/prismaBusinessHelper";
-import { resolveRequestBusinessId } from "@/lib/authSessionHelper";
+import { resolveRequestBusinessId, authErrorResponse } from "@/lib/authSessionHelper";
+import { checkFeatureAccess } from "@/lib/entitlements/service";
 
 export async function GET(request: Request) {
   try {
@@ -17,6 +18,8 @@ export async function GET(request: Request) {
       settings: mapDbSettings(settings, tenantId),
     });
   } catch (error) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
     return NextResponse.json(
       { error: "Failed to fetch showroom settings.", details: String(error) },
       { status: 500 }
@@ -28,8 +31,14 @@ export async function PATCH(request: Request) {
   try {
     const body = await request.json();
     const resolvedTenantId = await resolveRequestBusinessId(request, body);
+    if ((body?.tenantId && body.tenantId !== resolvedTenantId) || (body?.businessId && body.businessId !== resolvedTenantId)) {
+      return NextResponse.json(
+        { error: "Cross-tenant settings modification is strictly forbidden." },
+        { status: 403 }
+      );
+    }
+    const tenantId = resolvedTenantId;
     const {
-      tenantId = resolvedTenantId,
       businessName,
       tagline,
       address,
@@ -40,6 +49,14 @@ export async function PATCH(request: Request) {
       gstin,
       bisLicenseNumber,
     } = body;
+
+    const access = await checkFeatureAccess(tenantId, "module.pos");
+    if (!access.allowed) {
+      return NextResponse.json(
+        { error: access.reason || "Showroom settings update disabled for current plan status." },
+        { status: 403 }
+      );
+    }
 
     await ensureBusinessRecord(tenantId, businessName);
 
@@ -77,6 +94,8 @@ export async function PATCH(request: Request) {
       settings: mapDbSettings(updated, tenantId),
     });
   } catch (error) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
     return NextResponse.json(
       { error: "Failed to persist showroom settings.", details: String(error) },
       { status: 500 }

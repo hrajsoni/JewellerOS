@@ -9,10 +9,26 @@ export async function GET(request: Request) {
   }
 
   try {
-    const business = await prisma.business.findUnique({
-      where: { id: auth.session.businessId },
-      select: { id: true, name: true },
-    });
+    const [business, teamUsers] = await Promise.all([
+      prisma.business.findUnique({
+        where: { id: auth.session.businessId },
+        select: { id: true, name: true },
+      }),
+      prisma.user.findMany({
+        where: { businessId: auth.session.businessId, isActive: true },
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          phone: true,
+          role: true,
+          businessId: true,
+          isActive: true,
+          createdAt: true,
+        },
+        orderBy: { createdAt: "asc" },
+      }),
+    ]);
 
     if (!business) {
       return NextResponse.json(
@@ -27,6 +43,13 @@ export async function GET(request: Request) {
         ...auth.session,
         businessName: business.name,
       },
+      teamUsers: teamUsers.map((u) => ({
+        ...u,
+        email: u.email || "",
+        phone: u.phone || "",
+        advanceBalance: 0,
+        createdAt: u.createdAt.toISOString(),
+      })),
     });
   } catch {
     return NextResponse.json({

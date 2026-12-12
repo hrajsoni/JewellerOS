@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
-import { resolveRequestBusinessId, requireMerchantBusinessId } from "@/lib/authSessionHelper";
-import { checkUsageLimit } from "@/lib/entitlements/service";
+import { resolveRequestBusinessId, requireMerchantBusinessId, authErrorResponse } from "@/lib/authSessionHelper";
+import { checkFeatureAccess, checkUsageLimit } from "@/lib/entitlements/service";
 
 export async function GET(request: Request) {
   try {
@@ -32,6 +32,8 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ success: true, count: items.length, items });
   } catch (error) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
     return NextResponse.json(
       { error: "Failed to query stock items from database.", details: String(error) },
       { status: 500 }
@@ -71,6 +73,21 @@ export async function POST(request: Request) {
       localSourceJeweller,
       notes,
     } = body;
+
+    if (businessId && businessId !== resolvedBusinessId) {
+      return NextResponse.json(
+        { error: "Cross-tenant businessId mismatch is strictly forbidden." },
+        { status: 403 }
+      );
+    }
+
+    const access = await checkFeatureAccess(resolvedBusinessId, "module.inventory");
+    if (!access.allowed) {
+      return NextResponse.json(
+        { error: access.reason || "Inventory module disabled for your current subscription plan." },
+        { status: 403 }
+      );
+    }
 
     if (!barcode || !sku || !title || !grossWeight || !netWeight) {
       return NextResponse.json(
@@ -161,6 +178,15 @@ export async function POST(request: Request) {
         variantId = variant.id;
       }
 
+      const existingBarcode = await tx.stockItem.findUnique({
+        where: { businessId_barcode: { businessId, barcode } },
+      });
+      if (existingBarcode && existingBarcode.title !== title) {
+        throw new Error(
+          `BARCODE_CONFLICT: Barcode '${barcode}' is already assigned to '${existingBarcode.title}'.`
+        );
+      }
+
       // Create StockItem
       const stock = await tx.stockItem.upsert({
         where: { businessId_barcode: { businessId, barcode } },
@@ -208,10 +234,24 @@ export async function POST(request: Request) {
       });
 
       return stock;
-    });
+    }, { maxWait: 15000, timeout: 30000 });
 
     return NextResponse.json({ success: true, item: created }, { status: 201 });
-  } catch (error) {
+  } catch (error: any) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
+    if (String(error?.message || error).includes("allowance reached")) {
+      return NextResponse.json(
+        { error: error?.message || "Stock item allowance reached for your plan tier." },
+        { status: 403 }
+      );
+    }
+    if (String(error?.message || error).includes("BARCODE_CONFLICT")) {
+      return NextResponse.json(
+        { error: error?.message || "Duplicate barcode conflict." },
+        { status: 409 }
+      );
+    }
     return NextResponse.json(
       { error: "Failed to inward stock item.", details: String(error) },
       { status: 500 }
@@ -265,6 +305,14 @@ export async function PATCH(request: Request) {
 
     if (!existing) {
       return NextResponse.json({ error: "Stock item not found" }, { status: 404 });
+    }
+
+    const access = await checkFeatureAccess(businessId, "module.inventory");
+    if (!access.allowed) {
+      return NextResponse.json(
+        { error: access.reason || "Inventory module disabled for your current subscription plan." },
+        { status: 403 }
+      );
     }
 
     if (action === "edit_item") {
@@ -366,6 +414,8 @@ export async function PATCH(request: Request) {
 
     return NextResponse.json({ success: true, item: updated });
   } catch (error) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
     return NextResponse.json(
       { error: "Failed to update stock item.", details: String(error) },
       { status: 500 }

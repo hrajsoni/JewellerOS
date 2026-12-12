@@ -59,6 +59,32 @@ export async function POST(request: Request) {
       );
     }
 
+    // Verify optional foreign keys belong to session.businessId
+    if (productId) {
+      const ownedProd = await prisma.product.findFirst({
+        where: { id: productId, businessId: session.businessId },
+        select: { id: true },
+      });
+      if (!ownedProd) {
+        return NextResponse.json(
+          { error: "Forbidden: Product does not belong to your business." },
+          { status: 403 }
+        );
+      }
+    }
+    if (stockItemId) {
+      const ownedStock = await prisma.stockItem.findFirst({
+        where: { id: stockItemId, businessId: session.businessId },
+        select: { id: true },
+      });
+      if (!ownedStock) {
+        return NextResponse.json(
+          { error: "Forbidden: Stock item does not belong to your business." },
+          { status: 403 }
+        );
+      }
+    }
+
     // Ensure business record exists in database
     await ensureBusinessRecord(session.businessId);
 
@@ -124,11 +150,22 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const session = extractSessionFromRequest(request);
-    const businessId =
-      session?.businessId ||
-      searchParams.get("businessId") ||
-      searchParams.get("tenantId") ||
-      "tenant-sandhya-jaipur";
+    if (!session?.businessId) {
+      return NextResponse.json(
+        { error: "Authentication Required: Valid merchant session required to list media." },
+        { status: 401 }
+      );
+    }
+
+    const qBusinessId = searchParams.get("businessId") || searchParams.get("tenantId");
+    if (qBusinessId && qBusinessId.trim() !== session.businessId) {
+      return NextResponse.json(
+        { error: "Forbidden: Cross-tenant media listing is prohibited." },
+        { status: 403 }
+      );
+    }
+
+    const businessId = session.businessId;
     const productId = searchParams.get("productId");
     const stockItemId = searchParams.get("stockItemId");
     const mediaType = searchParams.get("mediaType");

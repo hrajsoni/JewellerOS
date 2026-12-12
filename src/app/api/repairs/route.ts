@@ -3,7 +3,8 @@ import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { mapDbRepair, mapDbBooking } from "@/lib/prismaMappers";
 import { ensureBusinessRecord } from "@/lib/prismaBusinessHelper";
-import { resolveRequestBusinessId, requireMerchantBusinessId } from "@/lib/authSessionHelper";
+import { resolveRequestBusinessId, requireMerchantBusinessId, authErrorResponse } from "@/lib/authSessionHelper";
+import { checkFeatureAccess } from "@/lib/entitlements/service";
 
 export async function GET(request: Request) {
   try {
@@ -23,6 +24,8 @@ export async function GET(request: Request) {
       bookings: bookings.map(mapDbBooking),
     });
   } catch (error) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
     return NextResponse.json(
       { error: "Failed to fetch repairs & bookings.", details: String(error) },
       { status: 500 }
@@ -34,7 +37,23 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const resolvedBusinessId = await resolveRequestBusinessId(request, body);
-    const { action, businessId = resolvedBusinessId, payload = {} } = body;
+    if (body?.businessId && body.businessId !== resolvedBusinessId) {
+      return NextResponse.json(
+        { error: "Cross-tenant businessId mismatch is strictly forbidden." },
+        { status: 403 }
+      );
+    }
+    const businessId = resolvedBusinessId;
+    const { action, payload = {} } = body;
+
+    const access = await checkFeatureAccess(businessId, "module.pos");
+    if (!access.allowed) {
+      return NextResponse.json(
+        { error: access.reason || "Repairs & custom orders disabled for your current plan." },
+        { status: 403 }
+      );
+    }
+
     await ensureBusinessRecord(businessId);
 
     if (action === "create_booking") {
@@ -79,6 +98,8 @@ export async function POST(request: Request) {
     });
     return NextResponse.json({ success: true, repair: mapDbRepair(created) }, { status: 201 });
   } catch (error) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
     return NextResponse.json(
       { error: "Failed to save repair/booking record.", details: String(error) },
       { status: 500 }
@@ -90,6 +111,13 @@ export async function PATCH(request: Request) {
   try {
     const body = await request.json();
     const businessId = await requireMerchantBusinessId(request, body);
+    const access = await checkFeatureAccess(businessId, "module.pos");
+    if (!access.allowed) {
+      return NextResponse.json(
+        { error: access.reason || "Repairs & custom orders disabled for your current plan." },
+        { status: 403 }
+      );
+    }
     const { action, id, status, finalCharges } = body;
 
     if (!id) {
@@ -127,6 +155,8 @@ export async function PATCH(request: Request) {
     });
     return NextResponse.json({ success: true, repair: mapDbRepair(updated) });
   } catch (error) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
     return NextResponse.json(
       { error: "Failed to update repair/booking status.", details: String(error) },
       { status: 500 }

@@ -3,7 +3,7 @@ import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { mapDbGirviLoan } from "@/lib/prismaMappers";
 import { ensureBusinessRecord, adjustAccountBalance } from "@/lib/prismaBusinessHelper";
-import { resolveRequestBusinessId } from "@/lib/authSessionHelper";
+import { resolveRequestBusinessId, authErrorResponse } from "@/lib/authSessionHelper";
 import { checkFeatureAccess } from "@/lib/entitlements/service";
 
 export async function GET(request: Request) {
@@ -22,6 +22,8 @@ export async function GET(request: Request) {
       loans: loans.map(mapDbGirviLoan),
     });
   } catch (error) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
     return NextResponse.json(
       { error: "Failed to fetch Girvi loans.", details: String(error) },
       { status: 500 }
@@ -33,8 +35,14 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const resolvedBusinessId = await resolveRequestBusinessId(request, body);
+    if (body?.businessId && body.businessId !== resolvedBusinessId) {
+      return NextResponse.json(
+        { error: "Cross-tenant businessId mismatch is strictly forbidden." },
+        { status: 403 }
+      );
+    }
+    const businessId = resolvedBusinessId;
     const {
-      businessId = resolvedBusinessId,
       loanNumber,
       packetNumber,
       safeLocation = "Vault Tijori #1",
@@ -53,18 +61,18 @@ export async function POST(request: Request) {
       notes,
     } = body;
 
-    if (!customerName || !customerPhone || !ornamentName || !principalAmount) {
-      return NextResponse.json(
-        { error: "customerName, customerPhone, ornamentName, and principalAmount are required." },
-        { status: 400 }
-      );
-    }
-
     const access = await checkFeatureAccess(businessId, "module.girvi");
     if (!access.allowed) {
       return NextResponse.json(
         { error: access.reason || "Girvi module requires Growth or Enterprise plan." },
         { status: 403 }
+      );
+    }
+
+    if (!customerName || !customerPhone || !ornamentName || !principalAmount) {
+      return NextResponse.json(
+        { error: "customerName, customerPhone, ornamentName, and principalAmount are required." },
+        { status: 400 }
       );
     }
 
@@ -119,6 +127,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ success: true, loan: mapDbGirviLoan(created) }, { status: 201 });
   } catch (error) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
     return NextResponse.json(
       { error: "Failed to create Girvi loan.", details: String(error) },
       { status: 500 }
@@ -153,11 +163,11 @@ export async function PATCH(request: Request) {
 
     const updated = await prisma.$transaction(async (tx) => {
       const existing = loanId
-        ? await tx.girviLoan.findUnique({ where: { id: loanId } })
+        ? await tx.girviLoan.findFirst({ where: { id: loanId, businessId } })
         : await tx.girviLoan.findFirst({ where: { businessId, loanNumber } });
 
       if (!existing) {
-        throw new Error("Girvi loan not found");
+        throw new Error("Security Exception: Girvi loan not found in your showroom.");
       }
 
       if (action === "release") {
@@ -206,6 +216,8 @@ export async function PATCH(request: Request) {
 
     return NextResponse.json({ success: true, loan: mapDbGirviLoan(updated) });
   } catch (error) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
     return NextResponse.json(
       { error: "Failed to update Girvi loan.", details: String(error) },
       { status: 500 }

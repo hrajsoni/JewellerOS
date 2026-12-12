@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
-import { resolveRequestBusinessId } from "@/lib/authSessionHelper";
+import { resolveRequestBusinessId, authErrorResponse } from "@/lib/authSessionHelper";
+import { checkFeatureAccess } from "@/lib/entitlements/service";
 
 export async function GET(request: Request) {
   try {
@@ -15,6 +16,8 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ success: true, rates });
   } catch (error) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
     return NextResponse.json(
       { error: "Failed to fetch metal rates from database.", details: String(error) },
       { status: 500 }
@@ -26,13 +29,27 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const resolvedBusinessId = await resolveRequestBusinessId(request, body);
+    if (body?.businessId && body.businessId !== resolvedBusinessId) {
+      return NextResponse.json(
+        { error: "Cross-tenant businessId mismatch is strictly forbidden." },
+        { status: 403 }
+      );
+    }
+    const businessId = resolvedBusinessId;
     const {
-      businessId = resolvedBusinessId,
       rates = [],
       updatedById,
       source = "MANUAL",
       notes,
     } = body;
+
+    const access = await checkFeatureAccess(businessId, "module.metal_rates");
+    if (!access.allowed) {
+      return NextResponse.json(
+        { error: access.reason || "Metal rates module disabled for current subscription status." },
+        { status: 403 }
+      );
+    }
 
     if (!Array.isArray(rates) || rates.length === 0) {
       return NextResponse.json(
@@ -76,6 +93,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ success: true, count: createdRates.length, rates: createdRates }, { status: 201 });
   } catch (error) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
     return NextResponse.json(
       { error: "Failed to persist metal rates.", details: String(error) },
       { status: 500 }

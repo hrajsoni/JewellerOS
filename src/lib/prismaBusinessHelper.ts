@@ -45,19 +45,16 @@ export async function seedDefaultAccountsForBusiness(
     { code: "4030", name: "Presentation Boxes & Packaging", type: AccountType.EXPENSE, balance: 0 },
   ];
 
-  for (const acc of defaults) {
-    await tx.account.upsert({
-      where: { businessId_code: { businessId, code: acc.code } },
-      update: {},
-      create: {
-        businessId,
-        code: acc.code,
-        name: acc.name,
-        type: acc.type,
-        currentBalance: acc.balance,
-      },
-    });
-  }
+  await tx.account.createMany({
+    data: defaults.map((acc) => ({
+      businessId,
+      code: acc.code,
+      name: acc.name,
+      type: acc.type,
+      currentBalance: acc.balance,
+    })),
+    skipDuplicates: true,
+  });
 }
 
 export async function seedDefaultRatesForBusiness(
@@ -73,20 +70,18 @@ export async function seedDefaultRatesForBusiness(
     { metal: MetalType.SILVER, purityKey: "925", purityPercent: new Prisma.Decimal(0.925), sellingRate: new Prisma.Decimal(88000), purchaseRate: new Prisma.Decimal(83000) },
   ];
 
-  for (const rate of defaultRates) {
-    await tx.metalRate.create({
-      data: {
-        businessId,
-        metal: rate.metal,
-        purityKey: rate.purityKey,
-        purityPercent: rate.purityPercent,
-        sellingRate: rate.sellingRate,
-        purchaseRate: rate.purchaseRate,
-        source: "MARKET_DEFAULT",
-        notes: "Baseline market rate seed",
-      },
-    });
-  }
+  await tx.metalRate.createMany({
+    data: defaultRates.map((rate) => ({
+      businessId,
+      metal: rate.metal,
+      purityKey: rate.purityKey,
+      purityPercent: rate.purityPercent,
+      sellingRate: rate.sellingRate,
+      purchaseRate: rate.purchaseRate,
+      source: "MARKET_DEFAULT",
+      notes: "Baseline market rate seed",
+    })),
+  });
 }
 
 export async function seedDefaultSettingsForBusiness(
@@ -181,10 +176,24 @@ export async function postBalancedJournalEntry(
 
   const resolvedLines: Array<{ accountId: string; debitAmount: Prisma.Decimal; creditAmount: Prisma.Decimal }> = [];
 
-  for (const line of activeLines) {
-    let account = await tx.account.findUnique({
-      where: { businessId_code: { businessId, code: line.accountCode } },
+  // Pre-fetch referenced accounts in a single round-trip when TransactionClient supports findMany
+  const accountMap = new Map<string, any>();
+  const uniqueCodes = Array.from(new Set(activeLines.map((l) => l.accountCode)));
+  if (typeof (tx.account as any).findMany === "function" && uniqueCodes.length > 0) {
+    const prefetched = await tx.account.findMany({
+      where: { businessId, code: { in: uniqueCodes } },
     });
+    for (const acc of prefetched) {
+      accountMap.set(acc.code, acc);
+    }
+  }
+
+  for (const line of activeLines) {
+    let account =
+      accountMap.get(line.accountCode) ??
+      (await tx.account.findUnique({
+        where: { businessId_code: { businessId, code: line.accountCode } },
+      }));
 
     if (!account) {
       await seedDefaultAccountsForBusiness(tx, businessId);
@@ -195,6 +204,7 @@ export async function postBalancedJournalEntry(
         throw new Error(`Chart of Accounts Error: Account code '${line.accountCode}' does not exist.`);
       }
     }
+    accountMap.set(line.accountCode, account);
 
     // GAAP & Ind-AS Normal Balances:
     // ASSET / EXPENSE: Debit increases (+), Credit decreases (-)
@@ -234,4 +244,16 @@ export async function postBalancedJournalEntry(
   });
 
   return entry;
+}
+
+/**
+ * Normalizes GSTIN inputs (including UI walk-in placeholders such as
+ * "URP (Retail Consumer)") to fit PostgreSQL's VarChar(15) column bound cleanly.
+ */
+export function normalizeGstin(rawGstin?: string | null): string | undefined {
+  if (typeof rawGstin !== "string") return undefined;
+  const trimmed = rawGstin.trim();
+  if (!trimmed) return undefined;
+  if (/^urp\b/i.test(trimmed)) return "URP";
+  return trimmed.slice(0, 15);
 }

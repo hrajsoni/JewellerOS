@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { requireMerchantBusinessId } from "@/lib/authSessionHelper";
-import { checkUsageLimit } from "@/lib/entitlements/service";
+import { requireMerchantBusinessId, authErrorResponse } from "@/lib/authSessionHelper";
+import { checkFeatureAccess, checkUsageLimit } from "@/lib/entitlements/service";
 
 export async function GET(request: Request) {
   try {
@@ -12,6 +12,8 @@ export async function GET(request: Request) {
     });
     return NextResponse.json({ success: true, branches });
   } catch (error: any) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
     return NextResponse.json(
       { error: error?.message || "Failed to fetch showroom branches." },
       { status: 401 }
@@ -23,6 +25,15 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const businessId = await requireMerchantBusinessId(request, body);
+
+    const access = await checkFeatureAccess(businessId, "module.multi_branch");
+    if (!access.allowed) {
+      return NextResponse.json(
+        { error: access.reason || "Multi-branch management requires Growth or Enterprise plan." },
+        { status: 403 }
+      );
+    }
+
     const { name, code, phone, address, isMainVault = false } = body;
 
     if (!name || !code) {
@@ -53,6 +64,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ success: true, branch }, { status: 201 });
   } catch (error: any) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
     const status = error?.message?.includes("allowance reached") ? 403 : 400;
     return NextResponse.json(
       { error: error?.message || "Failed to create branch." },

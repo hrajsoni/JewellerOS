@@ -3,8 +3,8 @@ import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { mapDbStaffMember, mapDbStaffPayment } from "@/lib/prismaMappers";
 import { ensureBusinessRecord, adjustAccountBalance } from "@/lib/prismaBusinessHelper";
-import { resolveRequestBusinessId } from "@/lib/authSessionHelper";
-import { checkUsageLimit } from "@/lib/entitlements/service";
+import { resolveRequestBusinessId, authErrorResponse } from "@/lib/authSessionHelper";
+import { checkFeatureAccess, checkUsageLimit } from "@/lib/entitlements/service";
 
 export async function GET(request: Request) {
   try {
@@ -26,6 +26,8 @@ export async function GET(request: Request) {
       payments: payments.map(mapDbStaffPayment),
     });
   } catch (error) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
     return NextResponse.json(
       { error: "Failed to fetch staff records.", details: String(error) },
       { status: 500 }
@@ -37,7 +39,23 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const resolvedBusinessId = await resolveRequestBusinessId(request, body);
-    const { action, businessId = resolvedBusinessId, payload = {} } = body;
+    if (body?.businessId && body.businessId !== resolvedBusinessId) {
+      return NextResponse.json(
+        { error: "Cross-tenant businessId mismatch is strictly forbidden." },
+        { status: 403 }
+      );
+    }
+    const businessId = resolvedBusinessId;
+    const { action, payload = {} } = body;
+
+    const access = await checkFeatureAccess(businessId, "module.pos");
+    if (!access.allowed) {
+      return NextResponse.json(
+        { error: access.reason || "Staff management disabled for current plan status." },
+        { status: 403 }
+      );
+    }
+
     await ensureBusinessRecord(businessId);
 
     if (action === "add_staff") {
@@ -66,10 +84,13 @@ export async function POST(request: Request) {
     }
 
     if (action === "issue_advance") {
+      if (!payload.staffId) {
+        return NextResponse.json({ error: "staffId is required." }, { status: 400 });
+      }
       const amount = Number(payload.amount || 0);
       const res = await prisma.$transaction(async (tx) => {
         const existingStaff = await tx.staffMember.findFirst({
-          where: { id: payload.staffId, businessId },
+          where: { id: String(payload.staffId), businessId },
         });
         if (!existingStaff) {
           throw new Error("Staff member not found.");
@@ -105,11 +126,14 @@ export async function POST(request: Request) {
     }
 
     if (action === "pay_salary") {
+      if (!payload.staffId) {
+        return NextResponse.json({ error: "staffId is required." }, { status: 400 });
+      }
       const netPaid = Number(payload.netPaid || 0);
       const deductAdvance = Number(payload.deductAdvance || 0);
       const res = await prisma.$transaction(async (tx) => {
         const existingStaff = await tx.staffMember.findFirst({
-          where: { id: payload.staffId, businessId },
+          where: { id: String(payload.staffId), businessId },
         });
         if (!existingStaff) {
           throw new Error("Staff member not found.");
@@ -146,7 +170,16 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json({ error: "Unsupported staff action" }, { status: 400 });
-  } catch (error) {
+  } catch (error: any) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
+    const msg = String(error?.message || error);
+    if (msg.includes("limit reached") || msg.includes("allowance reached")) {
+      return NextResponse.json({ error: msg }, { status: 403 });
+    }
+    if (msg.includes("not found")) {
+      return NextResponse.json({ error: msg }, { status: 404 });
+    }
     return NextResponse.json(
       { error: "Failed to persist staff action.", details: String(error) },
       { status: 500 }

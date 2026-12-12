@@ -277,7 +277,7 @@ describe("JewelleryOS Milestone 10: Authentication, Unique Salted PINs & Strict 
 
   it("Business Resolution: Fails closed for unauthenticated requests and permits explicit programmatic fallback", async () => {
     // 1. Authenticated signed request resolves businessId
-    const token = signUserSession({ id: "user-101", businessId: "biz_verified_tenant", role: "OWNER" });
+    const token = signUserSession({ businessId: "biz_verified_tenant", role: "OWNER" });
     const authReq = new Request("http://localhost:3000/api/stock", {
       headers: { authorization: `Bearer ${token}` },
     });

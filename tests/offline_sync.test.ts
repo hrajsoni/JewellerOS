@@ -39,6 +39,7 @@ function createMockPrisma() {
       findFirst: async ({ where }: any) => {
         return (
           Array.from(stockItems.values()).find((s) => {
+            if (where.id && s.id !== where.id) return false;
             if (where.barcode && s.barcode !== where.barcode) return false;
             if (where.businessId && s.businessId !== where.businessId) return false;
             return true;
@@ -50,6 +51,37 @@ function createMockPrisma() {
         if (item) Object.assign(item, data);
         return item;
       },
+      updateMany: async ({ where, data }: any) => {
+        let count = 0;
+        for (const s of stockItems.values()) {
+          if (where.id && s.id !== where.id) continue;
+          if (where.businessId && s.businessId !== where.businessId) continue;
+          Object.assign(s, data);
+          count++;
+        }
+        return { count };
+      },
+    },
+    businessSubscription: {
+      findFirst: async ({ where }: any) => ({
+        id: 'mock-sub-growth',
+        businessId: where?.businessId || 'tenant-sandhya-jaipur',
+        status: 'ACTIVE',
+        trialEndsAt: null,
+        currentPeriodEnd: new Date(Date.now() + 30 * 86400000),
+        plan: {
+          id: 'plan-growth',
+          slug: 'growth',
+          name: 'Growth',
+          entitlements: [
+            { featureKey: 'module.pos', enabled: true, limitValue: null, unit: null },
+            { featureKey: 'limit.monthly_invoices', enabled: true, limitValue: 5000, unit: 'invoices' },
+          ],
+        },
+      }),
+    },
+    entitlementOverride: {
+      findFirst: async () => null,
     },
     invoice: {
       count: async ({ where }: any) => {
@@ -67,6 +99,15 @@ function createMockPrisma() {
       },
     },
     customer: {
+      findFirst: async ({ where }: any) => {
+        return (
+          Array.from(customers.values()).find((c) => {
+            if (where.id && c.id !== where.id) return false;
+            if (where.businessId && c.businessId !== where.businessId) return false;
+            return true;
+          }) || null
+        );
+      },
       upsert: async ({ create }: any) => {
         const id = `cust-${customers.size + 1}`;
         const record = { id, ...create };

@@ -25,6 +25,7 @@ import { SubscriptionStatus, BillingInterval } from "@prisma/client";
 describe("Milestone 9: Production Readiness & End-to-End SaaS Acceptance", () => {
   const tenantA = `biz_m9_alpha_${Date.now().toString(36)}`;
   const tenantB = `biz_m9_beta_${Date.now().toString(36)}`;
+  const userAlphaId = `usr_m9_alpha_${Date.now().toString(36)}`;
   let starterPlanId: string;
   let growthPlanId: string;
   let enterprisePlanId: string;
@@ -43,7 +44,7 @@ describe("Milestone 9: Production Readiness & End-to-End SaaS Acceptance", () =>
     growthPlanId = growth.id;
     enterprisePlanId = enterprise.id;
 
-    // 2. Provision Isolated Tenant A
+    // 2. Provision Isolated Tenant A + Active Owner User
     await prisma.business.create({
       data: {
         id: tenantA,
@@ -53,6 +54,19 @@ describe("Milestone 9: Production Readiness & End-to-End SaaS Acceptance", () =>
         city: "Jaipur",
         state: "Rajasthan",
         pincode: "302001",
+      },
+    });
+    await prisma.user.create({
+      data: {
+        id: userAlphaId,
+        businessId: tenantA,
+        fullName: "Alpha Owner",
+        email: `${userAlphaId}@jewelbill.qa`,
+        phone: "+91 94140 11111",
+        passwordHash: "$2a$10$abcdefghijklmnopqrstuvwxyz1234567890",
+        role: "OWNER",
+        isActive: true,
+        emailVerified: true,
       },
     });
 
@@ -133,6 +147,9 @@ describe("Milestone 9: Production Readiness & End-to-End SaaS Acceptance", () =>
     await prisma.platformOutboxEvent.deleteMany({
       where: { businessId: { in: [tenantA, tenantB] } },
     });
+    await prisma.user.deleteMany({
+      where: { businessId: { in: [tenantA, tenantB] } },
+    });
     await prisma.business.deleteMany({
       where: { id: { in: [tenantA, tenantB] } },
     });
@@ -143,7 +160,7 @@ describe("Milestone 9: Production Readiness & End-to-End SaaS Acceptance", () =>
   // =========================================================================
   it("1. Merchant A cannot access Merchant B using cookies, query params, body fields or headers", async () => {
     const tokenA = signUserSession({
-      id: "usr_alpha_1",
+      id: userAlphaId,
       businessId: tenantA,
       role: "OWNER",
       fullName: "Alpha Owner",
@@ -187,7 +204,7 @@ describe("Milestone 9: Production Readiness & End-to-End SaaS Acceptance", () =>
   it("2. A forged or expired merchant session is rejected", () => {
     // Valid session payload tampered with fake signature
     const validToken = signUserSession({
-      id: "usr_alpha_1",
+      id: userAlphaId,
       businessId: tenantA,
       role: "OWNER",
     });
@@ -201,7 +218,7 @@ describe("Milestone 9: Production Readiness & End-to-End SaaS Acceptance", () =>
     // Expired session (issued 31 days ago, maxAge 30 days)
     const expiredPayload = Buffer.from(
       JSON.stringify({
-        id: "usr_alpha_1",
+        id: userAlphaId,
         businessId: tenantA,
         role: "OWNER",
         iat: Math.floor(Date.now() / 1000) - 31 * 86400,

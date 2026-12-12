@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireMerchantBusinessId } from "@/lib/authSessionHelper";
+import { requireMerchantBusinessId, authErrorResponse } from "@/lib/authSessionHelper";
 import {
   createPaymentOrder,
   submitManualPaymentForReview,
@@ -51,6 +51,7 @@ export async function POST(request: Request) {
         gatewayOrderId: razorpayOrderId,
         gatewayPaymentId: razorpayPaymentId,
         gatewaySignature: razorpaySignature,
+        expectedBusinessId: businessId,
       });
 
       return NextResponse.json({
@@ -105,6 +106,8 @@ export async function POST(request: Request) {
       order,
     });
   } catch (error: any) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
     return NextResponse.json(
       { error: error?.message || "Failed to process plan upgrade.", details: String(error) },
       { status: 400 }

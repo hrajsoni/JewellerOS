@@ -45,3 +45,13 @@ next-env.d.ts
 /bin
 *.exe
 *.zip
+
+# JewelBill QA Engine (auth sessions, traces, videos, screenshots, local QA env)
+.env.qa
+/qa/.auth/
+/qa/reports/raw/
+/qa/visual/diff/
+/playwright-report/
+/test-results/
+/UI-UX-AUDIT/QA-REPORTS/traces/
+/UI-UX-AUDIT/QA-REPORTS/videos/

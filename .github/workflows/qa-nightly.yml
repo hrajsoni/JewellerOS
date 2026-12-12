@@ -1,0 +1,74 @@
+name: JewelBill Nightly Autonomous QA & SaaS Readiness Suite
+
+on:
+  schedule:
+    - cron: '0 21 * * *'
+  workflow_dispatch:
+
+jobs:
+  qa-engine:
+    name: Full Playwright QA, Security, A11y & Financial Integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: qa_user
+          POSTGRES_PASSWORD: qa_ephemeral_password
+          POSTGRES_DB: jewelbill_qa
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      QA_DATABASE_URL: postgresql://qa_user:qa_ephemeral_password@localhost:5432/jewelbill_qa?schema=public
+      DATABASE_URL: postgresql://qa_user:qa_ephemeral_password@localhost:5432/jewelbill_qa?schema=public
+      SESSION_SECRET: ${{ secrets.QA_SESSION_SECRET || 'ci_ephemeral_session_secret_minimum_64_chars_jewelbill_qa_2026_safe' }}
+      ADMIN_SESSION_SECRET: ${{ secrets.QA_ADMIN_SECRET || 'ci_ephemeral_admin_secret_minimum_64_chars_jewelbill_qa_2026_safe' }}
+      PAYMENT_WEBHOOK_SECRET: ${{ secrets.QA_WEBHOOK_SECRET || 'whsec_ci_ephemeral_webhook_secret_2026' }}
+      CRON_SECRET: ${{ secrets.QA_CRON_SECRET || 'ci_ephemeral_cron_secret_2026' }}
+      QA_EXTERNAL_PROVIDERS_MODE: mock
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Push schema & generate Prisma Client
+        run: npx prisma generate && npx prisma db push
+
+      - name: Seed QA environment
+        run: npm run qa:setup
+
+      - name: Build production app
+        run: npm run build
+
+      - name: Install Playwright Chromium
+        run: npx playwright install chromium
+
+      - name: Run JewelBill Full QA Engine
+        run: npm run qa:full
+
+      - name: Upload Playwright Report & Audit Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jewelbill-qa-reports
+          path: |
+            UI-UX-AUDIT/QA-REPORTS/
+            playwright-report/
+            test-results/

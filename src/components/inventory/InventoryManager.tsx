@@ -319,9 +319,18 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
         ? parsedPieces
         : undefined;
 
-    const assignedSku =
-      sku.trim() || generateSkuForCategory(category, purity, stockItems.length + 1);
-    const assignedBarcode = generateBarcodeForIndex(stockItems.length + 10);
+    const usedSkus = new Set(stockItems.map((i) => i.sku));
+    let skuIdx = stockItems.length + 1;
+    while (usedSkus.has(generateSkuForCategory(category, purity, skuIdx))) skuIdx++;
+    const assignedSku = sku.trim() || generateSkuForCategory(category, purity, skuIdx);
+
+    const usedBarcodes = new Set(stockItems.map((i) => i.barcode));
+    let bcIdx = stockItems.length + 10;
+    while (usedBarcodes.has(generateBarcodeForIndex(bcIdx))) bcIdx++;
+    const assignedBarcode =
+      stockItems.length > 0
+        ? generateBarcodeForIndex(bcIdx)
+        : `890${Date.now().toString().slice(-7)}`;
 
     const cleanName =
       name.trim() ||

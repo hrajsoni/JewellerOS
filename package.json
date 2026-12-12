@@ -9,7 +9,18 @@
     "start": "next start",
     "lint": "eslint",
     "test": "tsx --test tests/**/*.test.ts tests/*.test.ts",
-    "db:seed": "tsx prisma/seed.ts"
+    "db:seed": "tsx prisma/seed.ts",
+    "qa:setup": "tsx qa/database/setup.ts",
+    "qa:cleanup": "tsx qa/database/cleanup.ts",
+    "qa:smoke": "playwright test -c qa/config/playwright.config.ts --project=chromium-desktop --grep \"\\[smoke\\]\"",
+    "qa:ui": "playwright test -c qa/config/playwright.config.ts --project=chromium-desktop qa/journeys qa/exploratory",
+    "qa:workflows": "playwright test -c qa/config/playwright.config.ts --project=chromium-desktop qa/workflows qa/database/backup-restore.spec.ts",
+    "qa:security": "playwright test -c qa/config/playwright.config.ts --project=chromium-desktop qa/security qa/database/financial-integrity.spec.ts",
+    "qa:accessibility": "playwright test -c qa/config/playwright.config.ts --project=chromium-desktop qa/accessibility",
+    "qa:visual": "playwright test -c qa/config/playwright.config.ts --project=chromium-desktop qa/visual",
+    "qa:performance": "playwright test -c qa/config/playwright.config.ts --project=chromium-desktop qa/performance",
+    "qa:report": "tsx qa/reports/generateReport.ts",
+    "qa:full": "tsx qa/utils/runFullQa.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1178.0",
@@ -34,6 +45,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/postcss": "^4",
     "@types/bcryptjs": "^2.4.6",
     "@types/bwip-js": "^3.2.3",

@@ -105,7 +105,7 @@ export async function POST(request: Request) {
       });
 
       return b;
-    });
+    }, { maxWait: 10000, timeout: 20000 });
 
     return NextResponse.json(
       { success: true, tenant: mapDbBusinessToTenant(created, defaultGoldRate, defaultSilverRate) },

@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { MetalType, MakingType, Prisma } from "@prisma/client";
-import { resolveRequestBusinessId, requireMerchantBusinessId } from "@/lib/authSessionHelper";
+import { resolveRequestBusinessId, requireMerchantBusinessId, authErrorResponse } from "@/lib/authSessionHelper";
+import { checkFeatureAccess } from "@/lib/entitlements/service";
 
 export async function GET(request: Request) {
   try {
@@ -62,6 +63,8 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ success: true, products: mapped });
   } catch (error) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
     return NextResponse.json(
       { error: "Failed to fetch product catalogue.", details: String(error) },
       { status: 500 }
@@ -73,6 +76,14 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const businessId = await requireMerchantBusinessId(request, body);
+
+    const access = await checkFeatureAccess(businessId, "module.inventory");
+    if (!access.allowed) {
+      return NextResponse.json(
+        { error: access.reason || "Catalogue & inventory module disabled for your plan status." },
+        { status: 403 }
+      );
+    }
 
     const {
       productCode,
@@ -144,6 +155,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ success: true, product }, { status: 201 });
   } catch (error) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
     return NextResponse.json(
       { error: "Failed to create product design.", details: String(error) },
       { status: 500 }

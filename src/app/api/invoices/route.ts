@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
-import { resolveRequestBusinessId } from "@/lib/authSessionHelper";
+import { resolveRequestBusinessId, authErrorResponse } from "@/lib/authSessionHelper";
 
 export async function GET(request: Request) {
   try {
@@ -20,6 +20,8 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ success: true, invoices });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     return NextResponse.json(
       { error: "Failed to fetch invoices from database.", details: String(error) },
       { status: 500 }
@@ -28,8 +30,13 @@ export async function GET(request: Request) {
 }
 
 import { mapPaymentMethodToDb } from "@/lib/prismaMappers";
-import { ensureBusinessRecord, adjustAccountBalance, postBalancedJournalEntry } from "@/lib/prismaBusinessHelper";
-import { checkUsageLimit } from "@/lib/entitlements/service";
+import {
+  ensureBusinessRecord,
+  adjustAccountBalance,
+  postBalancedJournalEntry,
+  normalizeGstin,
+} from "@/lib/prismaBusinessHelper";
+import { checkFeatureAccess, checkUsageLimit } from "@/lib/entitlements/service";
 
 export async function POST(request: Request) {
   try {
@@ -63,9 +70,46 @@ export async function POST(request: Request) {
       payments = [],
     } = body;
 
+    // Check subscription status BEFORE input validation so suspended/expired tenants fail closed cleanly (403)
+    const posAccess = await checkFeatureAccess(businessId, "module.pos");
+    if (!posAccess.allowed) {
+      return NextResponse.json(
+        { error: posAccess.reason || "Subscription does not permit invoice creation." },
+        { status: 403 }
+      );
+    }
+
     if (!customerName || !items.length) {
       return NextResponse.json(
         { error: "Invalid invoice payload: customerName and items are required." },
+        { status: 400 }
+      );
+    }
+
+    // Authoritative Server-Side Invoice Arithmetic Verification
+    const computedItemsSubtotal = items.reduce((sum: number, item: any) => {
+      const lineTotal = Number(item.itemSubtotal ?? item.totalBeforeTax ?? item.totalPrice ?? 0);
+      if (lineTotal < 0) {
+        throw new Error("Validation Error: Negative line item subtotal is prohibited.");
+      }
+      return sum + lineTotal;
+    }, 0);
+    const numDiscount = Math.max(0, Number(discountTotal || 0));
+    const numTaxable = Number(taxableAmount ?? Math.max(0, computedItemsSubtotal - numDiscount));
+    const numGst = Number(cgstAmount || 0) + Number(sgstAmount || 0) + Number(igstAmount || 0);
+    const numRoundOff = Number(roundOff || 0);
+    const expectedGrandTotal = Math.max(0, numTaxable + numGst + numRoundOff);
+    const clientGrandTotal = Number(grandTotal ?? expectedGrandTotal);
+
+    if (
+      clientGrandTotal < 0 ||
+      Math.abs(clientGrandTotal - expectedGrandTotal) > 5 ||
+      (computedItemsSubtotal > 0 && clientGrandTotal + numDiscount < computedItemsSubtotal - 5)
+    ) {
+      return NextResponse.json(
+        {
+          error: `Validation Error: Invoice total mismatch. Expected ≈ ${expectedGrandTotal.toFixed(2)}, received ${clientGrandTotal.toFixed(2)}.`,
+        },
         { status: 400 }
       );
     }
@@ -83,11 +127,16 @@ export async function POST(request: Request) {
         throw new Error(invoiceQuota.reason || "Monthly invoice limit exceeded for your plan tier.");
       }
 
-      // Resolve or upsert customer safely by phone if present
+      // Resolve or upsert customer safely by phone if present (strictly scoped to businessId)
       let resolvedCustomerId: string | undefined = undefined;
       if (customerId) {
-        const byId = await tx.customer.findUnique({ where: { id: customerId } });
-        if (byId) resolvedCustomerId = byId.id;
+        const byId = await tx.customer.findFirst({
+          where: { id: customerId, businessId },
+        });
+        if (!byId) {
+          throw new Error("Security Exception: Customer ID does not belong to your showroom.");
+        }
+        resolvedCustomerId = byId.id;
       }
       if (!resolvedCustomerId && customerPhone && String(customerPhone).trim().length >= 5) {
         const cleanPhone = String(customerPhone).trim();
@@ -102,10 +151,10 @@ export async function POST(request: Request) {
           },
           create: {
             businessId,
-            name: customerName,
-            phone: cleanPhone,
-            city: customerCity,
-            gstin: customerGstin || undefined,
+            name: String(customerName || "Walk-in Customer").trim().slice(0, 100),
+            phone: cleanPhone.slice(0, 20),
+            city: String(customerCity || "Jaipur").trim().slice(0, 50),
+            gstin: normalizeGstin(customerGstin),
             totalPurchased: new Prisma.Decimal(grandTotal || 0),
             outstandingDue: new Prisma.Decimal(Math.max(0, Number(balanceDue || 0))),
           },
@@ -161,6 +210,9 @@ export async function POST(request: Request) {
             where: { id: it.stockItemId, businessId },
             include: { variant: true },
           });
+          if (!stockItem) {
+            throw new Error(`Security Exception: Stock item '${it.stockItemId}' does not belong to your showroom.`);
+          }
         } else if (it.barcode) {
           stockItem = await tx.stockItem.findUnique({
             where: { businessId_barcode: { businessId, barcode: it.barcode } },
@@ -191,10 +243,10 @@ export async function POST(request: Request) {
           type,
           status: "FINALIZED",
           customerId: resolvedCustomerId,
-          customerName,
-          customerPhone: customerPhone || "",
-          customerCity,
-          customerGstin: customerGstin || undefined,
+          customerName: String(customerName || "Walk-in Customer").trim().slice(0, 100),
+          customerPhone: String(customerPhone || "").trim().slice(0, 20),
+          customerCity: customerCity ? String(customerCity).trim().slice(0, 50) : undefined,
+          customerGstin: normalizeGstin(customerGstin),
           subtotal: new Prisma.Decimal(subtotal || 0),
           makingTotal: new Prisma.Decimal(makingTotal || 0),
           discountTotal: new Prisma.Decimal(discountTotal || 0),
@@ -212,9 +264,9 @@ export async function POST(request: Request) {
           items: {
             create: items.map((item: any, idx: number) => ({
               stockItemId: resolvedStockMap.get(idx)?.stockItem.id || undefined,
-              description: item.description || item.name || "Jewellery Ornament",
+              description: String(item.description || item.name || "Jewellery Ornament").slice(0, 150),
               metal: String(item.metal || "GOLD").toUpperCase() === "SILVER" ? "SILVER" : "GOLD",
-              purityKey: item.purityKey || item.purity || "22K",
+              purityKey: String(item.purityKey || item.purity || "22K").slice(0, 10),
               grossWeight: new Prisma.Decimal(item.grossWeight || 0),
               netWeight: new Prisma.Decimal(item.netWeight || 0),
               metalRate: new Prisma.Decimal(item.metalRate || 0),
@@ -231,7 +283,9 @@ export async function POST(request: Request) {
             create: payments.map((p: any) => ({
               method: mapPaymentMethodToDb(p.method || "CASH"),
               amount: new Prisma.Decimal(p.amount || 0),
-              referenceNo: p.referenceNo || p.transactionRef || undefined,
+              referenceNo: p.referenceNo || p.transactionRef
+                ? String(p.referenceNo || p.transactionRef).slice(0, 100)
+                : undefined,
             })),
           },
         },
@@ -367,10 +421,22 @@ export async function POST(request: Request) {
       }
 
       return invoice;
-    });
+    }, { maxWait: 20000, timeout: 90000 });
 
     return NextResponse.json({ success: true, invoice: result }, { status: 201 });
-  } catch (error) {
+  } catch (error: any) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
+    const msg = error?.message || "";
+    if (msg.includes("Double-Selling Conflict:")) {
+      return NextResponse.json({ error: msg }, { status: 409 });
+    }
+    if (msg.includes("limit exceeded") || msg.includes("suspended") || msg.includes("expired")) {
+      return NextResponse.json({ error: msg }, { status: 403 });
+    }
+    if (msg.startsWith("Validation Error:")) {
+      return NextResponse.json({ error: msg }, { status: 400 });
+    }
     return NextResponse.json(
       { error: "Failed to persist invoice transaction.", details: String(error) },
       { status: 500 }
@@ -485,10 +551,12 @@ export async function PATCH(request: Request) {
       }
 
       return { restockedIds };
-    });
+    }, { maxWait: 15000, timeout: 60000 });
 
     return NextResponse.json({ success: true, ...summary });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     return NextResponse.json(
       { error: "Failed to persist sales return.", details: String(error) },
       { status: 500 }

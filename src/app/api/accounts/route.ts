@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
-import { resolveRequestBusinessId } from "@/lib/authSessionHelper";
+import { resolveRequestBusinessId, authErrorResponse } from "@/lib/authSessionHelper";
+import { checkFeatureAccess } from "@/lib/entitlements/service";
 
 export async function GET(request: Request) {
   try {
@@ -36,6 +37,8 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ success: true, accounts, recentVouchers });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     return NextResponse.json(
       { error: "Failed to fetch accounts ledger from database.", details: String(error) },
       { status: 500 }
@@ -58,6 +61,11 @@ export async function POST(request: Request) {
       lines = [],
       payload = {},
     } = body;
+
+    const accAccess = await checkFeatureAccess(businessId, "module.accounts");
+    if (!accAccess.allowed) {
+      return NextResponse.json({ error: accAccess.reason || "Accounts module blocked." }, { status: 403 });
+    }
 
     await ensureBusinessRecord(businessId);
 
@@ -145,6 +153,12 @@ export async function POST(request: Request) {
     let totalDebit = 0;
     let totalCredit = 0;
     for (const line of lines) {
+      if (!line?.accountId) {
+        return NextResponse.json(
+          { error: "Each journal line must specify a valid accountId." },
+          { status: 400 }
+        );
+      }
       totalDebit += Number(line.debitAmount || 0);
       totalCredit += Number(line.creditAmount || 0);
     }
@@ -177,24 +191,27 @@ export async function POST(request: Request) {
         },
       });
 
-      // Synchronize account.currentBalance for all affected accounts according to GAAP
+      // Synchronize account.currentBalance for all affected accounts according to GAAP (strictly scoped to businessId)
       for (const line of lines) {
-        const account = await tx.account.findUnique({ where: { id: line.accountId } });
-        if (account) {
-          const debit = Number(line.debitAmount || 0);
-          const credit = Number(line.creditAmount || 0);
-          let delta = 0;
-          if (account.type === "ASSET" || account.type === "EXPENSE") {
-            delta = debit - credit;
-          } else {
-            delta = credit - debit;
-          }
-          if (delta !== 0) {
-            await tx.account.update({
-              where: { id: account.id },
-              data: { currentBalance: { increment: new Prisma.Decimal(delta) } },
-            });
-          }
+        const account = await tx.account.findFirst({
+          where: { id: line.accountId, businessId },
+        });
+        if (!account) {
+          throw new Error(`Security Exception: Account '${line.accountId}' does not belong to this showroom.`);
+        }
+        const debit = Number(line.debitAmount || 0);
+        const credit = Number(line.creditAmount || 0);
+        let delta = 0;
+        if (account.type === "ASSET" || account.type === "EXPENSE") {
+          delta = debit - credit;
+        } else {
+          delta = credit - debit;
+        }
+        if (delta !== 0) {
+          await tx.account.update({
+            where: { id: account.id },
+            data: { currentBalance: { increment: new Prisma.Decimal(delta) } },
+          });
         }
       }
 
@@ -203,6 +220,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ success: true, entry }, { status: 201 });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     return NextResponse.json(
       { error: "Failed to record journal voucher.", details: String(error) },
       { status: 500 }

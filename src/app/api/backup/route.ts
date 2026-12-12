@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
+import prisma from "@/lib/prisma";
 import { requireMerchantSession, requirePermission } from "@/lib/authSessionHelper";
 
 export async function GET(req: NextRequest) {
@@ -94,6 +95,26 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    const payloadBytes = Buffer.byteLength(snapshotString, "utf8");
+
+    await prisma.auditLog.create({
+      data: {
+        action: "BACKUP_SNAPSHOT_CREATED",
+        entityType: "BusinessBackup",
+        entityId: tenantId,
+        newData: {
+          backupId,
+          provider: provider || "aws_s3",
+          targetBucket: targetBucket || "sarafa-vault",
+          sha256,
+          checksumSha256: sha256,
+          payloadBytes,
+          recordCounts,
+          timestamp,
+        },
+      },
+    });
+
     return NextResponse.json({
       success: true,
       message: `Database backup snapshot successfully archived to ${provider || "aws_s3"} vault`,
@@ -102,7 +123,8 @@ export async function POST(req: NextRequest) {
       provider: provider || "aws_s3",
       targetBucket: targetBucket || "sarafa-vault",
       sha256,
-      payloadBytes: Buffer.byteLength(snapshotString, "utf8"),
+      checksumSha256: sha256,
+      payloadBytes,
       recordCounts,
       timestamp,
     });

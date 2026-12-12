@@ -276,8 +276,17 @@ export async function completePaymentAndActivateSubscription(params: {
   verifiedByAdminId?: string;
   expectedAmountPaise?: number;
   expectedCurrency?: string;
+  expectedBusinessId?: string;
 }) {
-  const { gatewayOrderId, gatewayPaymentId, gatewaySignature, verifiedByAdminId, expectedAmountPaise, expectedCurrency } = params;
+  const {
+    gatewayOrderId,
+    gatewayPaymentId,
+    gatewaySignature,
+    verifiedByAdminId,
+    expectedAmountPaise,
+    expectedCurrency,
+    expectedBusinessId,
+  } = params;
 
   return await prisma.$transaction(
     async (tx) => {
@@ -293,6 +302,10 @@ export async function completePaymentAndActivateSubscription(params: {
 
       if (!payment) {
         throw new Error(`Payment order '${gatewayOrderId}' not found.`);
+      }
+
+      if (expectedBusinessId && payment.subscription.businessId !== expectedBusinessId) {
+        throw new Error("Order ownership violation: payment order belongs to a different business.");
       }
 
       if (payment.status === "COMPLETED") {
@@ -335,18 +348,21 @@ export async function completePaymentAndActivateSubscription(params: {
           : `${String(year - 1).slice(-2)}${String(year).slice(-2)}`;
       const prefix = `JB-${fyCode}-`;
 
-      const lastPayment = await tx.subscriptionPayment.findFirst({
+      // Serialize sequential GST invoice number generation across concurrent webhook activations
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(998314)`;
+
+      const existingInvoices = await tx.subscriptionPayment.findMany({
         where: { invoiceNumber: { startsWith: prefix } },
-        orderBy: { invoiceNumber: "desc" },
         select: { invoiceNumber: true },
       });
 
       let nextSeq = 1;
-      if (lastPayment?.invoiceNumber) {
-        const parts = lastPayment.invoiceNumber.split("-");
-        const lastNum = parseInt(parts[parts.length - 1], 10);
-        if (!isNaN(lastNum)) {
-          nextSeq = lastNum + 1;
+      for (const row of existingInvoices) {
+        if (!row.invoiceNumber) continue;
+        const parts = row.invoiceNumber.split("-");
+        const parsed = parseInt(parts[parts.length - 1], 10);
+        if (!isNaN(parsed) && parsed >= nextSeq) {
+          nextSeq = parsed + 1;
         }
       }
       const invoiceNumber = `${prefix}${String(nextSeq).padStart(4, "0")}`;

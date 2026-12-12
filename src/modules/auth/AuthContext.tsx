@@ -132,7 +132,16 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           setCurrentSession(verifiedSession);
           setUser(verifiedSession);
           setIsAuthenticated(true);
-          refreshUsers(verifiedSession.businessId);
+          if (Array.isArray(data.teamUsers) && data.teamUsers.length > 0) {
+            setAllUsers(
+              data.teamUsers.map((u: any) => ({
+                ...u,
+                pin: "",
+              }))
+            );
+          } else {
+            refreshUsers(verifiedSession.businessId);
+          }
         } else if (active) {
           setIsAuthenticated(false);
         }
@@ -160,6 +169,14 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       setIsAuthenticated(true);
       refreshUsers(session.businessId);
       setIsLoginModalOpen(false);
+      fetch("/api/auth/me")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((meData) => {
+          if (Array.isArray(meData?.teamUsers) && meData.teamUsers.length > 0) {
+            setAllUsers(meData.teamUsers.map((u: any) => ({ ...u, pin: "" })));
+          }
+        })
+        .catch(() => {});
     },
     [refreshUsers]
   );

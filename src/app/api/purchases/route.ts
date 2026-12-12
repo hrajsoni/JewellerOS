@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
-import { resolveRequestBusinessId } from "@/lib/authSessionHelper";
+import { resolveRequestBusinessId, authErrorResponse } from "@/lib/authSessionHelper";
+import { checkFeatureAccess, checkUsageLimit } from "@/lib/entitlements/service";
 
 export async function GET(request: Request) {
   try {
@@ -19,6 +20,8 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ success: true, purchases });
   } catch (error) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
     return NextResponse.json(
       { error: "Failed to fetch purchases from database.", details: String(error) },
       { status: 500 }
@@ -30,8 +33,14 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const resolvedBusinessId = await resolveRequestBusinessId(request, body);
+    if (body?.businessId && body.businessId !== resolvedBusinessId) {
+      return NextResponse.json(
+        { error: "Cross-tenant businessId mismatch is strictly forbidden." },
+        { status: 403 }
+      );
+    }
+    const businessId = resolvedBusinessId;
     const {
-      businessId = resolvedBusinessId,
       supplierId,
       invoiceNumber,
       supplierName,
@@ -45,6 +54,14 @@ export async function POST(request: Request) {
       items = [],
     } = body;
 
+    const access = await checkFeatureAccess(businessId, "module.inventory");
+    if (!access.allowed) {
+      return NextResponse.json(
+        { error: access.reason || "Purchase & stock inwarding disabled for your current plan." },
+        { status: 403 }
+      );
+    }
+
     if (!supplierId || !invoiceNumber || !supplierName || !items.length) {
       return NextResponse.json(
         { error: "Supplier ID, invoiceNumber, supplierName, and items are required." },
@@ -53,6 +70,20 @@ export async function POST(request: Request) {
     }
 
     const purchase = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT id FROM businesses WHERE id = ${businessId} FOR UPDATE`;
+
+      const existingSupplier = await tx.supplier.findFirst({
+        where: { id: supplierId, businessId },
+      });
+      if (!existingSupplier) {
+        throw new Error("SUPPLIER_NOT_FOUND");
+      }
+
+      const stockQuota = await checkUsageLimit(businessId, "limit.stock_items", items.length, tx);
+      if (!stockQuota.allowed) {
+        throw new Error(stockQuota.reason || "Stock inventory allowance reached for your plan tier.");
+      }
+
       // 1. Create PurchaseInvoice with Items
       const createdInvoice = await tx.purchaseInvoice.create({
         data: {
@@ -160,10 +191,19 @@ export async function POST(request: Request) {
       }
 
       return createdInvoice;
-    });
+    }, { maxWait: 10000, timeout: 20000 });
 
     return NextResponse.json({ success: true, purchase }, { status: 201 });
-  } catch (error) {
+  } catch (error: any) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
+    const msg = String(error?.message || error);
+    if (msg.includes("SUPPLIER_NOT_FOUND")) {
+      return NextResponse.json({ error: "Supplier not found for this business." }, { status: 404 });
+    }
+    if (msg.includes("allowance reached")) {
+      return NextResponse.json({ error: error?.message || "Stock quota reached." }, { status: 403 });
+    }
     return NextResponse.json(
       { error: "Failed to inward wholesale purchase.", details: String(error) },
       { status: 500 }

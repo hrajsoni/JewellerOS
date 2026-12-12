@@ -3,7 +3,8 @@ import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { mapDbSupplier, mapDbSupplierPayment } from "@/lib/prismaMappers";
 import { ensureBusinessRecord, adjustAccountBalance } from "@/lib/prismaBusinessHelper";
-import { resolveRequestBusinessId } from "@/lib/authSessionHelper";
+import { resolveRequestBusinessId, authErrorResponse } from "@/lib/authSessionHelper";
+import { checkFeatureAccess } from "@/lib/entitlements/service";
 
 export async function GET(request: Request) {
   try {
@@ -25,6 +26,8 @@ export async function GET(request: Request) {
       payments: payments.map(mapDbSupplierPayment),
     });
   } catch (error) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
     return NextResponse.json(
       { error: "Failed to fetch suppliers.", details: String(error) },
       { status: 500 }
@@ -36,14 +39,40 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const resolvedBusinessId = await resolveRequestBusinessId(request, body);
-    const { action, businessId = resolvedBusinessId, payload = {} } = body;
+    if (body?.businessId && body.businessId !== resolvedBusinessId) {
+      return NextResponse.json(
+        { error: "Cross-tenant businessId mismatch is strictly forbidden." },
+        { status: 403 }
+      );
+    }
+    const businessId = resolvedBusinessId;
+    const { action, payload = {} } = body;
+
+    const access = await checkFeatureAccess(businessId, "module.inventory");
+    if (!access.allowed) {
+      return NextResponse.json(
+        { error: access.reason || "Supplier operations disabled for current plan." },
+        { status: 403 }
+      );
+    }
+
     await ensureBusinessRecord(businessId);
 
     if (action === "record_payment") {
+      const targetSupplierId = payload.supplierId || body.supplierId;
+      if (!targetSupplierId) {
+        return NextResponse.json({ error: "supplierId is required to record payment." }, { status: 400 });
+      }
       const amount = Number(payload.amount || 0);
       const res = await prisma.$transaction(async (tx) => {
+        const existingSupplier = await tx.supplier.findFirst({
+          where: { id: String(targetSupplierId), businessId },
+        });
+        if (!existingSupplier) {
+          throw new Error("SUPPLIER_NOT_FOUND");
+        }
         const supplier = await tx.supplier.update({
-          where: { id: payload.supplierId },
+          where: { id: existingSupplier.id },
           data: { outstandingDue: { decrement: new Prisma.Decimal(amount) } },
         });
         const payment = await tx.supplierPayment.create({
@@ -73,10 +102,16 @@ export async function POST(request: Request) {
       });
     }
 
+    if (action && action !== "add_supplier") {
+      return NextResponse.json({ error: `Unsupported supplier action: ${action}` }, { status: 400 });
+    }
+    if (!payload.name && !body.name) {
+      return NextResponse.json({ error: "Supplier name is required." }, { status: 400 });
+    }
     const supplier = await prisma.supplier.create({
       data: {
         businessId,
-        name: payload.name,
+        name: payload.name || body.name,
         contactPerson: payload.contactPerson || undefined,
         phone: payload.phone || "",
         city: payload.city || "Jaipur",
@@ -85,7 +120,12 @@ export async function POST(request: Request) {
       },
     });
     return NextResponse.json({ success: true, supplier: mapDbSupplier(supplier) }, { status: 201 });
-  } catch (error) {
+  } catch (error: any) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
+    if (String(error?.message || error).includes("SUPPLIER_NOT_FOUND")) {
+      return NextResponse.json({ error: "Supplier not found for this business." }, { status: 404 });
+    }
     return NextResponse.json(
       { error: "Failed to save supplier operation.", details: String(error) },
       { status: 500 }

@@ -1,6 +1,8 @@
 import prisma from '@/lib/prisma';
 import { Prisma } from '@prisma/client';
 import { mapPaymentMethodToDb } from '@/lib/prismaMappers';
+import { normalizeGstin } from '@/lib/prismaBusinessHelper';
+import { checkFeatureAccess, checkUsageLimit } from '@/lib/entitlements/service';
 
 export interface ServerSyncMutationInput {
   id?: string;
@@ -42,7 +44,11 @@ export async function processServerOutboxBatch(
 }> {
   const db = options?.prismaClient || prisma;
   const session = options?.session;
-  const fallbackBusinessId = options?.businessId || session?.businessId || 'tenant-sandhya-jaipur';
+  const authoritativeBusinessId = session?.businessId || options?.businessId;
+
+  if (!authoritativeBusinessId) {
+    throw new Error('Authentication Required: Verified businessId is required for outbox sync.');
+  }
 
   const results: SyncMutationResult[] = [];
   let syncedCount = 0;
@@ -58,7 +64,26 @@ export async function processServerOutboxBatch(
       continue;
     }
 
-    const targetBusinessId = mutation.businessId || fallbackBusinessId;
+    if (mutation.businessId && mutation.businessId !== authoritativeBusinessId) {
+      results.push({
+        idempotencyKey,
+        status: 'FAILED',
+        error: `Security Exception: Cross-tenant sync mutation rejected for '${mutation.businessId}'.`,
+      });
+      continue;
+    }
+
+    const targetBusinessId = authoritativeBusinessId;
+
+    const featureGate = await checkFeatureAccess(targetBusinessId, 'module.pos', db);
+    if (!featureGate.allowed) {
+      results.push({
+        idempotencyKey,
+        status: 'FAILED',
+        error: featureGate.reason || 'Subscription does not permit POS invoice sync.',
+      });
+      continue;
+    }
 
     // 1. Idempotency Check:
     // If mutation with idempotencyKey was already processed, return existing result immediately.
@@ -121,9 +146,12 @@ export async function processServerOutboxBatch(
           let stockItem: any = null;
 
           if (item.stockItemId) {
-            stockItem = await tx.stockItem.findUnique({
-              where: { id: item.stockItemId },
+            stockItem = await tx.stockItem.findFirst({
+              where: { id: item.stockItemId, businessId: targetBusinessId },
             });
+            if (!stockItem) {
+              throw new Error(`Security Exception: Stock item '${item.stockItemId}' does not belong to this showroom.`);
+            }
           } else if (item.barcode) {
             stockItem = await tx.stockItem.findFirst({
               where: { barcode: item.barcode, businessId: targetBusinessId },
@@ -159,15 +187,30 @@ export async function processServerOutboxBatch(
           }
         }
 
-        // B. Generate official server invoice number
+        // B. Enforce monthly invoice quota & generate invoice number
+        const quota = await checkUsageLimit(targetBusinessId, 'limit.monthly_invoices', 1, tx);
+        if (!quota.allowed) {
+          throw new Error(quota.reason || 'Monthly invoice limit reached.');
+        }
+
         const invoiceCount = await tx.invoice.count({
           where: { businessId: targetBusinessId },
         });
         const currentYear = new Date().getFullYear();
         const officialInvoiceNumber = `INV-${currentYear}-${String(invoiceCount + 1).padStart(4, '0')}`;
 
-        // C. Customer upsert / resolution
-        let resolvedCustomerId: string | undefined = payload.customerId || undefined;
+        // C. Customer upsert / resolution (strictly scoped to targetBusinessId)
+        let resolvedCustomerId: string | undefined = undefined;
+        if (payload.customerId) {
+          const ownedCust = await tx.customer.findFirst({
+            where: { id: payload.customerId, businessId: targetBusinessId },
+            select: { id: true },
+          });
+          if (!ownedCust) {
+            throw new Error(`Security Exception: Customer '${payload.customerId}' does not belong to this showroom.`);
+          }
+          resolvedCustomerId = ownedCust.id;
+        }
         const cleanPhone = String(payload.customerPhone || '').trim();
         if (!resolvedCustomerId && cleanPhone.length >= 5) {
           const upsertedCustomer = await tx.customer.upsert({
@@ -186,10 +229,10 @@ export async function processServerOutboxBatch(
             },
             create: {
               businessId: targetBusinessId,
-              name: payload.customerName || 'Customer',
-              phone: cleanPhone,
-              city: payload.customerCity || 'Jaipur',
-              gstin: payload.customerGstin || undefined,
+              name: String(payload.customerName || 'Customer').trim().slice(0, 100),
+              phone: cleanPhone.slice(0, 20),
+              city: String(payload.customerCity || 'Jaipur').trim().slice(0, 50),
+              gstin: normalizeGstin(payload.customerGstin),
               totalPurchased: new Prisma.Decimal(payload.grandTotal || 0),
               outstandingDue: new Prisma.Decimal(Math.max(0, Number(payload.balanceDue || 0))),
             },
@@ -206,10 +249,10 @@ export async function processServerOutboxBatch(
             type: payload.type || 'RETAIL_GST',
             status: 'FINALIZED',
             customerId: resolvedCustomerId,
-            customerName: payload.customerName || 'Walk-in Customer',
-            customerPhone: cleanPhone,
-            customerCity: payload.customerCity || 'Jaipur',
-            customerGstin: payload.customerGstin || undefined,
+            customerName: String(payload.customerName || 'Walk-in Customer').trim().slice(0, 100),
+            customerPhone: cleanPhone.slice(0, 20),
+            customerCity: String(payload.customerCity || 'Jaipur').trim().slice(0, 50),
+            customerGstin: normalizeGstin(payload.customerGstin),
             subtotal: new Prisma.Decimal(payload.subtotal || 0),
             makingTotal: new Prisma.Decimal(payload.makingTotal || 0),
             discountTotal: new Prisma.Decimal(payload.discountTotal || 0),
