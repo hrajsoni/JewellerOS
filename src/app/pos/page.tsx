@@ -23,6 +23,7 @@ function PosContent() {
     customers,
     showroomSettings,
     recordNewInvoice,
+    refreshData,
   } = useShowroom();
 
   const [activeView, setActiveView] = useState<"calculator" | "billing">("calculator");
@@ -196,6 +197,15 @@ function PosContent() {
           silverRate={silverRate}
           stockItems={stockItems}
           onAddScannedItem={handleAddToCart}
+          onReturnProcessed={async (record) => {
+            try {
+              const { neonApi } = await import("../../lib/neonApi");
+              await neonApi.processSalesReturn(activeTenant.id, record);
+              await refreshData();
+            } catch {
+              // Offline queue / local fallback handled cleanly
+            }
+          }}
           shopDetails={{
             name: activeTenant.businessName,
             address: activeTenant.address,

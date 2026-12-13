@@ -62,13 +62,14 @@ export async function POST(req: NextRequest) {
     };
 
     // Safe server-controlled webhook dispatch (SSRF eliminated: caller cannot supply arbitrary endpointUrl)
+    let webhookDispatched = false;
     const configuredWebhook = process.env.BACKUP_NOTIFICATION_WEBHOOK_URL;
     if (configuredWebhook && configuredWebhook.startsWith("https://")) {
       try {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 5000);
 
-        await fetch(configuredWebhook, {
+        const res = await fetch(configuredWebhook, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -88,13 +89,18 @@ export async function POST(req: NextRequest) {
           signal: controller.signal,
         }).catch((err) => {
           console.warn("External backup webhook notification timeout:", err.message);
+          return null;
         });
+        if (res && res.ok) webhookDispatched = true;
         clearTimeout(timeout);
       } catch (e: any) {
         console.warn("Webhook dispatch error:", e?.message);
       }
     }
 
+    const archiveMode = webhookDispatched
+      ? "WEBHOOK_METADATA_DISPATCHED"
+      : "METADATA_LOGGED_DOWNLOAD_LOCAL";
     const payloadBytes = Buffer.byteLength(snapshotString, "utf8");
 
     await prisma.auditLog.create({
@@ -104,8 +110,9 @@ export async function POST(req: NextRequest) {
         entityId: tenantId,
         newData: {
           backupId,
-          provider: provider || "aws_s3",
-          targetBucket: targetBucket || "sarafa-vault",
+          archiveMode,
+          provider: provider || "local_json_vault",
+          targetBucket: targetBucket || "local-download",
           sha256,
           checksumSha256: sha256,
           payloadBytes,
@@ -117,11 +124,14 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: `Database backup snapshot successfully archived to ${provider || "aws_s3"} vault`,
+      archiveMode,
+      message: webhookDispatched
+        ? "Backup snapshot checksum & metadata logged and dispatched to configured webhook. Use local JSON download for full file retention."
+        : "Backup snapshot checksum & metadata logged in audit trail. Download the JSON snapshot locally for disaster recovery (remote S3 bucket upload is not configured).",
       backupId,
       tenantId,
-      provider: provider || "aws_s3",
-      targetBucket: targetBucket || "sarafa-vault",
+      provider: provider || "local_json_vault",
+      targetBucket: targetBucket || "local-download",
       sha256,
       checksumSha256: sha256,
       payloadBytes,

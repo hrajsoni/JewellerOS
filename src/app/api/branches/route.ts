@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { requireMerchantBusinessId, authErrorResponse } from "@/lib/authSessionHelper";
+import { requireMerchantBusinessId, requirePermission, authErrorResponse } from "@/lib/authSessionHelper";
 import { checkFeatureAccess, checkUsageLimit } from "@/lib/entitlements/service";
 
 export async function GET(request: Request) {
@@ -24,7 +24,8 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const businessId = await requireMerchantBusinessId(request, body);
+    const session = await requirePermission(request, "MANAGE_EMPLOYEES", body);
+    const businessId = session.businessId;
 
     const access = await checkFeatureAccess(businessId, "module.multi_branch");
     if (!access.allowed) {

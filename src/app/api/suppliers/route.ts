@@ -3,7 +3,7 @@ import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { mapDbSupplier, mapDbSupplierPayment } from "@/lib/prismaMappers";
 import { ensureBusinessRecord, adjustAccountBalance } from "@/lib/prismaBusinessHelper";
-import { resolveRequestBusinessId, authErrorResponse } from "@/lib/authSessionHelper";
+import { resolveRequestBusinessId, requirePermission, authErrorResponse } from "@/lib/authSessionHelper";
 import { checkFeatureAccess } from "@/lib/entitlements/service";
 
 export async function GET(request: Request) {
@@ -38,14 +38,14 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const resolvedBusinessId = await resolveRequestBusinessId(request, body);
-    if (body?.businessId && body.businessId !== resolvedBusinessId) {
+    const session = await requirePermission(request, "VIEW_PURCHASE_COSTS", body);
+    const businessId = session.businessId;
+    if (body?.businessId && body.businessId !== businessId) {
       return NextResponse.json(
         { error: "Cross-tenant businessId mismatch is strictly forbidden." },
         { status: 403 }
       );
     }
-    const businessId = resolvedBusinessId;
     const { action, payload = {} } = body;
 
     const access = await checkFeatureAccess(businessId, "module.inventory");

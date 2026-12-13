@@ -1,14 +1,13 @@
 import { NextResponse } from "next/server";
-import { requireUserSession } from "@/lib/authSessionHelper";
+import { requirePermission, authErrorResponse } from "@/lib/authSessionHelper";
 import { createPaymentOrder } from "@/lib/payments/gatewayService";
 import { BillingInterval } from "@prisma/client";
 
 export async function POST(request: Request) {
   try {
-    const auth = requireUserSession(request);
-    if ("error" in auth) return auth.error;
-
     const body = await request.json();
+    const session = await requirePermission(request, "MANAGE_EMPLOYEES", body);
+
     const {
       planSlug,
       billingInterval = BillingInterval.MONTHLY,
@@ -22,7 +21,7 @@ export async function POST(request: Request) {
     }
 
     const order = await createPaymentOrder({
-      businessId: auth.session.businessId,
+      businessId: session.businessId,
       planSlug: String(planSlug).trim().toLowerCase(),
       billingInterval: billingInterval as BillingInterval,
       promoCode: promoCode ? String(promoCode).trim() : undefined,
@@ -32,6 +31,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ success: true, order });
   } catch (error: any) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
     return NextResponse.json(
       { error: error?.message || "Failed to create payment order.", details: String(error) },
       { status: 400 }

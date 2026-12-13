@@ -27,13 +27,23 @@ export async function createMerchantSessionContext(
   const page = await context.newPage();
   const telemetry = attachPageTelemetry(page);
 
-  const loginRes = await context.request.post("/api/auth/login", {
+  let loginRes = await context.request.post("/api/auth/login", {
     timeout: 35_000,
     data: {
       emailOrPhone: email,
       pin: pin || cfg.testPin,
     },
   });
+  if (loginRes.status() >= 500) {
+    await new Promise((r) => setTimeout(r, 1200));
+    loginRes = await context.request.post("/api/auth/login", {
+      timeout: 35_000,
+      data: {
+        emailOrPhone: email,
+        pin: pin || cfg.testPin,
+      },
+    });
+  }
   expect(loginRes.status(), `Merchant login failed for ${email}`).toBe(200);
 
   return { context, page, telemetry };

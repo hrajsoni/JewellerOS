@@ -9,7 +9,7 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const auth = await requireAdminSession(request);
+  const auth = await requireAdminSession(request, ["SUPER_ADMIN", "BILLING_OPS"]);
   if ("error" in auth) return auth.error;
 
   const { id: paymentId } = await params;

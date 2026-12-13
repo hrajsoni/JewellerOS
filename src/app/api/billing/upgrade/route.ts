@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireMerchantBusinessId, authErrorResponse } from "@/lib/authSessionHelper";
+import { requirePermission, authErrorResponse } from "@/lib/authSessionHelper";
 import {
   createPaymentOrder,
   submitManualPaymentForReview,
@@ -18,7 +18,8 @@ import { BillingInterval } from "@prisma/client";
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const businessId = await requireMerchantBusinessId(request, body);
+    const session = await requirePermission(request, "MANAGE_EMPLOYEES", body);
+    const businessId = session.businessId;
 
     const {
       targetPlanSlug,

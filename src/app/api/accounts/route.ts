@@ -52,10 +52,11 @@ import { ensureBusinessRecord, adjustAccountBalance } from "@/lib/prismaBusiness
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const resolvedBusinessId = await resolveRequestBusinessId(request, body);
+    const { requirePermission } = await import("@/lib/authSessionHelper");
+    const session = await requirePermission(request, "VIEW_OWNER_REPORTS", body);
     const {
       action,
-      businessId = resolvedBusinessId,
+      businessId = session.businessId,
       voucherNumber,
       description,
       lines = [],

@@ -180,11 +180,11 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
 
   // Physical Denomination Counters
   const [denominations, setDenominations] = useState<CashDenominationBreakdown>({
-    count500: 140, // 70,000
-    count200: 40, // 8,000
-    count100: 25, // 2,500
-    count50: 10, // 500
-    count20: 5, // 100
+    count500: 0,
+    count200: 0,
+    count100: 0,
+    count50: 0,
+    count20: 0,
     count10: 0,
     coinsTotal: 0,
   });

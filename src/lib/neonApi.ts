@@ -451,4 +451,18 @@ export const neonApi = {
   updateSettings(settings: ShowroomMasterSettings) {
     return apiRequest("/api/settings", "PATCH", settings);
   },
+
+  saveMetalRates(
+    businessId: string,
+    rates: Array<{
+      metal: "GOLD" | "SILVER";
+      purityKey: string;
+      purityPercent: number;
+      sellingRate: number;
+      purchaseRate?: number;
+    }>,
+    notes?: string
+  ) {
+    return apiRequest("/api/rates", "POST", { businessId, rates, source: "MANUAL", notes });
+  },
 };

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
-import { resolveRequestBusinessId, authErrorResponse } from "@/lib/authSessionHelper";
+import { resolveRequestBusinessId, requirePermission, authErrorResponse } from "@/lib/authSessionHelper";
 import { checkFeatureAccess } from "@/lib/entitlements/service";
 
 export async function GET(request: Request) {
@@ -28,14 +28,14 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const resolvedBusinessId = await resolveRequestBusinessId(request, body);
-    if (body?.businessId && body.businessId !== resolvedBusinessId) {
+    const session = await requirePermission(request, "MANAGE_METAL_RATES", body);
+    const businessId = session.businessId;
+    if (body?.businessId && body.businessId !== businessId) {
       return NextResponse.json(
         { error: "Cross-tenant businessId mismatch is strictly forbidden." },
         { status: 403 }
       );
     }
-    const businessId = resolvedBusinessId;
     const {
       rates = [],
       updatedById,

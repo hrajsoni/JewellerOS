@@ -65,6 +65,24 @@ export async function POST(request: Request) {
       );
     }
 
+    // Enforce 45-second resend cooldown per (target, purpose) to prevent OTP flooding
+    const recentChallenge = await prisma.otpChallenge.findFirst({
+      where: {
+        target: resolved.target,
+        purpose,
+        verifiedAt: null,
+        createdAt: { gt: new Date(Date.now() - 45 * 1000) },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+    if (recentChallenge) {
+      const waitSeconds = Math.max(1, Math.ceil((recentChallenge.createdAt.getTime() + 45000 - Date.now()) / 1000));
+      return NextResponse.json(
+        { error: `Please wait ${waitSeconds}s before requesting a new OTP.`, retryAfterSeconds: waitSeconds },
+        { status: 429 }
+      );
+    }
+
     const code = generateSixDigitOtp();
     const codeHash = await bcrypt.hash(code, 8);
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 min expiry

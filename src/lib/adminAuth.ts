@@ -104,7 +104,8 @@ export function extractAdminSession(request: Request): PlatformAdminSession | nu
 }
 
 export async function requireAdminSession(
-  request: Request
+  request: Request,
+  allowedRoles?: string[]
 ): Promise<{ session: PlatformAdminSession } | { error: NextResponse }> {
   const session = extractAdminSession(request);
 
@@ -117,7 +118,7 @@ export async function requireAdminSession(
     };
   }
 
-  // Validate admin is still active in database
+  // Validate admin is still active in database and sync authoritative role
   const admin = await prisma.platformAdmin.findUnique({
     where: { id: session.id },
     select: { id: true, isActive: true, role: true },
@@ -127,6 +128,17 @@ export async function requireAdminSession(
     return {
       error: NextResponse.json(
         { error: "Super Admin account is deactivated or deleted." },
+        { status: 403 }
+      ),
+    };
+  }
+
+  session.role = admin.role;
+
+  if (allowedRoles && allowedRoles.length > 0 && !allowedRoles.includes(admin.role)) {
+    return {
+      error: NextResponse.json(
+        { error: `Insufficient platform admin role permissions (${admin.role}).` },
         { status: 403 }
       ),
     };

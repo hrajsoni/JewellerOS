@@ -11,8 +11,7 @@ export async function POST(request: Request) {
     const rawBody = await request.text();
     const signature =
       request.headers.get("x-razorpay-signature") ||
-      request.headers.get("x-webhook-signature") ||
-      request.headers.get("stripe-signature");
+      request.headers.get("x-webhook-signature");
 
     if (!signature) {
       return NextResponse.json(
@@ -36,7 +35,13 @@ export async function POST(request: Request) {
     if (eventType === "payment.captured" || eventType === "order.paid" || eventType === "payment_intent.succeeded") {
       const payload = event.payload?.payment?.entity || event.data?.object || event;
       const gatewayOrderId = payload.order_id || payload.orderId || payload.id;
-      const gatewayPaymentId = payload.id || payload.paymentId || `pay_${Date.now()}`;
+      const gatewayPaymentId = payload.id || payload.paymentId;
+      if (!gatewayPaymentId) {
+        return NextResponse.json(
+          { error: "Missing payment identifier in webhook payload." },
+          { status: 400 }
+        );
+      }
       const amountPaise = payload.amount;
       const currency = payload.currency || "INR";
       const status = payload.status;

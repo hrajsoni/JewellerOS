@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { mapDbSettings } from "@/lib/prismaMappers";
 import { ensureBusinessRecord } from "@/lib/prismaBusinessHelper";
-import { resolveRequestBusinessId, authErrorResponse } from "@/lib/authSessionHelper";
+import { resolveRequestBusinessId, requirePermission, authErrorResponse } from "@/lib/authSessionHelper";
 import { checkFeatureAccess } from "@/lib/entitlements/service";
 
 export async function GET(request: Request) {
@@ -30,7 +30,8 @@ export async function GET(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const body = await request.json();
-    const resolvedTenantId = await resolveRequestBusinessId(request, body);
+    const session = await requirePermission(request, "MANAGE_EMPLOYEES", body);
+    const resolvedTenantId = session.businessId;
     if ((body?.tenantId && body.tenantId !== resolvedTenantId) || (body?.businessId && body.businessId !== resolvedTenantId)) {
       return NextResponse.json(
         { error: "Cross-tenant settings modification is strictly forbidden." },

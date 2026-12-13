@@ -28,7 +28,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const auth = await requireAdminSession(request);
+  const auth = await requireAdminSession(request, ["SUPER_ADMIN", "BILLING_OPS"]);
   if ("error" in auth) return auth.error;
 
   try {

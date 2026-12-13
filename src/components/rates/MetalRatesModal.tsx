@@ -6,6 +6,8 @@ import { GlassButton } from "../glass/GlassButton";
 import { GlassInput } from "../glass/GlassInput";
 import { GlassBadge } from "../glass/GlassBadge";
 import { useAuth } from "../../modules/auth/AuthContext";
+import { useShowroom } from "../../context/ShowroomContext";
+import { neonApi } from "../../lib/neonApi";
 import { MetalRateRecord } from "../../modules/rates/types";
 import {
   getLatestMetalRates,
@@ -42,6 +44,7 @@ export const MetalRatesModal: React.FC<MetalRatesModalProps> = ({
   onRatesUpdated,
 }) => {
   const { user, hasPermission, openLoginModal } = useAuth();
+  const { activeTenant, refreshData } = useShowroom();
   const canManageRates = hasPermission("MANAGE_METAL_RATES");
 
   const [activeTab, setActiveTab] = useState<"board" | "history">("board");
@@ -115,7 +118,7 @@ export const MetalRatesModal: React.FC<MetalRatesModalProps> = ({
     }
   };
 
-  const handleSaveRates = (e: React.FormEvent) => {
+  const handleSaveRates = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canManageRates) return;
 
@@ -146,6 +149,44 @@ export const MetalRatesModal: React.FC<MetalRatesModalProps> = ({
     );
 
     if (res.record) {
+      try {
+        await neonApi.saveMetalRates(
+          activeTenant.id,
+          [
+            {
+              metal: "GOLD",
+              purityKey: "24K",
+              purityPercent: 1.0,
+              sellingRate: res.record.gold24k,
+              purchaseRate: res.record.goldPurchase24k,
+            },
+            {
+              metal: "GOLD",
+              purityKey: "22K",
+              purityPercent: 0.916,
+              sellingRate: res.record.gold22k,
+              purchaseRate: res.record.goldPurchase22k,
+            },
+            {
+              metal: "GOLD",
+              purityKey: "18K",
+              purityPercent: 0.75,
+              sellingRate: res.record.gold18k,
+            },
+            {
+              metal: "SILVER",
+              purityKey: "999",
+              purityPercent: 0.999,
+              sellingRate: res.record.silver999PerKg,
+              purchaseRate: res.record.silverPurchasePerKg,
+            },
+          ],
+          notes.trim() || undefined
+        );
+        await refreshData();
+      } catch {
+        // Keep local update if offline
+      }
       setActiveRecord(res.record);
       setHistory(getMetalRatesHistory());
       onRatesUpdated?.(res.record);

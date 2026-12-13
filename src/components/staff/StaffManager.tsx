@@ -70,7 +70,9 @@ export const StaffManager: React.FC<StaffManagerProps> = ({
   const [advNotes, setAdvNotes] = useState("Cash counter advance");
 
   // Pay Salary State
-  const [salaryMonth, setSalaryMonth] = useState("September 2026");
+  const [salaryMonth, setSalaryMonth] = useState(() =>
+    new Date().toLocaleDateString("en-US", { month: "long", year: "numeric" })
+  );
   const [deductAdvance, setDeductAdvance] = useState("0");
   const [salMethod, setSalMethod] = useState<"Cash" | "UPI" | "Bank Transfer">("Bank Transfer");
   const [salNotes, setSalNotes] = useState("");

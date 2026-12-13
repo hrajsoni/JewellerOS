@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
-import { resolveRequestBusinessId, authErrorResponse } from "@/lib/authSessionHelper";
+import { resolveRequestBusinessId, requirePermission, authErrorResponse } from "@/lib/authSessionHelper";
 
 export async function GET(request: Request) {
   try {
@@ -41,7 +41,8 @@ import { checkFeatureAccess, checkUsageLimit } from "@/lib/entitlements/service"
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const resolvedBusinessId = await resolveRequestBusinessId(request, body);
+    const session = await requirePermission(request, "FINALIZE_RETAIL_BILL", body);
+    const resolvedBusinessId = session.businessId;
 
     const {
       businessId = resolvedBusinessId,
