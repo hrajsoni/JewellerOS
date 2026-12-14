@@ -1,9 +1,13 @@
-import { describe, it } from "node:test";
+import { describe, it, before } from "node:test";
 import assert from "node:assert/strict";
+import { ensureCiFixtures } from "./helpers/ciFixtures";
 import { validatePromoCode } from "../src/lib/promo/service";
 import prisma from "../src/lib/prisma";
 
 describe("JewelBill Promo Code & Discount Engine Tests", () => {
+  before(async () => {
+    await ensureCiFixtures();
+  });
   it("successfully validates 20% discount code WELCOME2026 for Starter plan", async () => {
     const res = await validatePromoCode("WELCOME2026", "starter", 19990, prisma);
 

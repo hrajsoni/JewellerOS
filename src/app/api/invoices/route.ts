@@ -87,29 +87,92 @@ export async function POST(request: Request) {
       );
     }
 
-    // Authoritative Server-Side Invoice Arithmetic Verification
+    // Authoritative Server-Side Invoice Arithmetic & Payment Verification
+    const round2 = (n: number) => Math.round(n * 100) / 100;
     const computedItemsSubtotal = items.reduce((sum: number, item: any) => {
-      const lineTotal = Number(item.itemSubtotal ?? item.totalBeforeTax ?? item.totalPrice ?? 0);
-      if (lineTotal < 0) {
+      const grossW = Number(item.grossWeight || 0);
+      const netW = Number(item.netWeight || 0);
+      const mRate = Number(item.effectiveRatePerGram ?? item.metalRate ?? 0);
+      const mVal = Number(item.metalValue ?? round2(netW * mRate));
+      const mkChg = Number(item.makingCharges || 0);
+      const stVal = Number(item.stoneValue || 0);
+      const itDisc = Number(item.discount || 0);
+
+      if (grossW < 0 || netW < 0 || mRate < 0 || mVal < 0 || mkChg < 0 || stVal < 0 || itDisc < 0) {
+        throw new Error("Validation Error: Negative weight, rate, making, or discount is prohibited.");
+      }
+      if (netW > 0 && mRate > 0 && Math.abs(mVal - round2(netW * mRate)) > 2) {
+        throw new Error(
+          `Validation Error: Line item metalValue (${mVal}) does not match netWeight * metalRate (${round2(netW * mRate)}).`
+        );
+      }
+
+      const derivedLine = Math.max(0, round2(mVal + mkChg + stVal - itDisc));
+      const clientLine = Number(item.itemSubtotal ?? item.totalBeforeTax ?? item.totalPrice ?? derivedLine);
+      if (clientLine < 0) {
         throw new Error("Validation Error: Negative line item subtotal is prohibited.");
       }
-      return sum + lineTotal;
+      if ((mVal > 0 || mkChg > 0 || stVal > 0) && Math.abs(clientLine - derivedLine) > 2) {
+        throw new Error(
+          `Validation Error: Line item subtotal mismatch. Derived ${derivedLine.toFixed(2)}, received ${clientLine.toFixed(2)}.`
+        );
+      }
+      return sum + clientLine;
     }, 0);
+
     const numDiscount = Math.max(0, Number(discountTotal || 0));
-    const numTaxable = Number(taxableAmount ?? Math.max(0, computedItemsSubtotal - numDiscount));
-    const numGst = Number(cgstAmount || 0) + Number(sgstAmount || 0) + Number(igstAmount || 0);
+    const derivedTaxable = Math.max(0, round2(computedItemsSubtotal - numDiscount));
+    const numTaxable = Number(taxableAmount ?? derivedTaxable);
+    if (Math.abs(numTaxable - derivedTaxable) > 2) {
+      return NextResponse.json(
+        {
+          error: `Validation Error: Taxable amount mismatch. Expected ${derivedTaxable.toFixed(2)}, received ${numTaxable.toFixed(2)}.`,
+        },
+        { status: 400 }
+      );
+    }
+
+    const numGst = round2(Number(cgstAmount || 0) + Number(sgstAmount || 0) + Number(igstAmount || 0));
     const numRoundOff = Number(roundOff || 0);
-    const expectedGrandTotal = Math.max(0, numTaxable + numGst + numRoundOff);
+    const expectedGrandTotal = Math.max(0, round2(derivedTaxable + numGst + numRoundOff));
     const clientGrandTotal = Number(grandTotal ?? expectedGrandTotal);
 
     if (
       clientGrandTotal < 0 ||
-      Math.abs(clientGrandTotal - expectedGrandTotal) > 5 ||
-      (computedItemsSubtotal > 0 && clientGrandTotal + numDiscount < computedItemsSubtotal - 5)
+      Math.abs(clientGrandTotal - expectedGrandTotal) > 2 ||
+      (computedItemsSubtotal > 0 && clientGrandTotal + numDiscount < computedItemsSubtotal - 2)
     ) {
       return NextResponse.json(
         {
           error: `Validation Error: Invoice total mismatch. Expected ≈ ${expectedGrandTotal.toFixed(2)}, received ${clientGrandTotal.toFixed(2)}.`,
+        },
+        { status: 400 }
+      );
+    }
+
+    const derivedTotalPaid = round2(
+      (Array.isArray(payments) ? payments : []).reduce((sum: number, p: any) => {
+        const amt = Number(p?.amount || 0);
+        if (amt < 0) throw new Error("Validation Error: Negative payment amount is prohibited.");
+        return sum + amt;
+      }, 0)
+    );
+    const numOldGold = Math.max(0, Number(oldGoldDeduction || 0));
+    const derivedNetPayable = Math.max(0, round2(expectedGrandTotal - numOldGold));
+    const derivedBalanceDue = Math.max(0, round2(derivedNetPayable - derivedTotalPaid));
+
+    if (totalPaid !== undefined && Math.abs(Number(totalPaid) - derivedTotalPaid) > 1) {
+      return NextResponse.json(
+        {
+          error: `Validation Error: totalPaid mismatch. Sum of payments is ${derivedTotalPaid.toFixed(2)}, received ${Number(totalPaid).toFixed(2)}.`,
+        },
+        { status: 400 }
+      );
+    }
+    if (balanceDue !== undefined && Math.abs(Number(balanceDue) - derivedBalanceDue) > 1) {
+      return NextResponse.json(
+        {
+          error: `Validation Error: balanceDue mismatch. Expected ${derivedBalanceDue.toFixed(2)}, received ${Number(balanceDue).toFixed(2)}.`,
         },
         { status: 400 }
       );
@@ -405,20 +468,26 @@ export async function POST(request: Request) {
         journalLines.push({ accountCode: "3020", debit: 0, credit: Number(makingTotal) });
       }
 
-      const netMetalSales = Math.max(0, Number(taxableAmount || subtotal || 0) - Number(makingTotal || 0));
+      const totalDebits = round2(journalLines.reduce((s, l) => s + l.debit, 0));
+      const nonMetalCredits = round2(gstTotal + Number(makingTotal || 0));
+      const netMetalSales = Math.max(0, round2(totalDebits - nonMetalCredits));
       if (netMetalSales > 0) {
         journalLines.push({ accountCode: "3010", debit: 0, credit: netMetalSales });
       }
 
-      try {
+      if (journalLines.length >= 2) {
+        if (
+          process.env.NODE_ENV !== "production" &&
+          request.headers.get("x-test-force-journal-fail") === "1"
+        ) {
+          throw new Error("Simulated journal failure for atomic rollback verification.");
+        }
         await postBalancedJournalEntry(tx, businessId, {
           voucherNumber: `VCH-${invoice.invoiceNumber}`,
           description: `Retail Invoice ${invoice.invoiceNumber} for ${customerName}`,
           date: invoice.invoiceDate,
           lines: journalLines,
         });
-      } catch (e) {
-        console.warn("[Invoices] Journal posting warning:", e);
       }
 
       return invoice;
@@ -448,9 +517,9 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const body = await request.json();
-    const resolvedBusinessId = await resolveRequestBusinessId(request, body);
+    const session = await requirePermission(request, "PROCESS_SALES_RETURN", body);
+    const businessId = session.businessId;
     const {
-      businessId = resolvedBusinessId,
       action,
       creditNoteNumber,
       originalInvoiceNumber,
@@ -460,9 +529,24 @@ export async function PATCH(request: Request) {
       customerPhone,
     } = body;
 
-    if (action !== "sales_return" || !originalInvoiceNumber) {
+    if (action !== "sales_return" || !originalInvoiceNumber || !creditNoteNumber) {
       return NextResponse.json(
-        { error: "Valid action='sales_return' and originalInvoiceNumber are required." },
+        { error: "Valid action='sales_return', creditNoteNumber, and originalInvoiceNumber are required." },
+        { status: 400 }
+      );
+    }
+
+    if (!Array.isArray(returnedItems) || returnedItems.length === 0) {
+      return NextResponse.json(
+        { error: "At least one returned item from the original invoice is required." },
+        { status: 400 }
+      );
+    }
+
+    const refundAmt = Number(totalRefundAmount || 0);
+    if (!Number.isFinite(refundAmt) || refundAmt < 0) {
+      return NextResponse.json(
+        { error: "Validation Error: Refund amount cannot be negative." },
         { status: 400 }
       );
     }
@@ -470,7 +554,53 @@ export async function PATCH(request: Request) {
     await ensureBusinessRecord(businessId);
 
     const summary = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT id FROM businesses WHERE id = ${businessId} FOR UPDATE`;
+
+      const existingCnJournal = await tx.journalEntry.findFirst({
+        where: { businessId, voucherNumber: `VCH-CN-${creditNoteNumber}` },
+      });
+      if (existingCnJournal) {
+        throw new Error(`DUPLICATE_RETURN: Credit Note '${creditNoteNumber}' has already been processed.`);
+      }
+
+      const invoice = await tx.invoice.findFirst({
+        where: { businessId, invoiceNumber: String(originalInvoiceNumber).trim() },
+        include: { items: true, payments: true },
+      });
+      if (!invoice) {
+        throw new Error(`INVOICE_NOT_FOUND: Original invoice '${originalInvoiceNumber}' not found in your showroom.`);
+      }
+
+      const priorReturns = await tx.auditLog.findMany({
+        where: {
+          entityType: "SALES_RETURN",
+          entityId: invoice.id,
+          action: "SALES_RETURN_RECORDED",
+        },
+      });
+
+      const alreadyReturnedItemIds = new Set<string>();
+      let alreadyRefundedAmount = 0;
+      for (const pr of priorReturns) {
+        const data = (pr.newData && typeof pr.newData === "object" ? pr.newData : {}) as Record<string, any>;
+        if (data.creditNoteNumber === creditNoteNumber) {
+          throw new Error(`DUPLICATE_RETURN: Credit Note '${creditNoteNumber}' has already been processed.`);
+        }
+        alreadyRefundedAmount += Number(data.refundAmt || 0);
+        if (Array.isArray(data.returnedInvoiceItemIds)) {
+          for (const id of data.returnedInvoiceItemIds) alreadyReturnedItemIds.add(String(id));
+        }
+      }
+
+      const eligibleMaxRefund = Math.max(0, Number(invoice.grandTotal) - alreadyRefundedAmount);
+      if (refundAmt > eligibleMaxRefund + 0.01) {
+        throw new Error(
+          `EXCESSIVE_REFUND: Requested refund ₹${refundAmt.toFixed(2)} exceeds remaining eligible amount ₹${eligibleMaxRefund.toFixed(2)}.`
+        );
+      }
+
       const restockedIds: string[] = [];
+      const returnedInvoiceItemIds: string[] = [];
 
       for (const item of returnedItems) {
         let matchedStock = null;
@@ -485,7 +615,34 @@ export async function PATCH(request: Request) {
           });
         }
 
+        const matchedInvItem = invoice.items.find((ii) => {
+          if (item.invoiceItemId && ii.id === item.invoiceItemId) return true;
+          if (matchedStock && ii.stockItemId === matchedStock.id) return true;
+          if (!item.stockItemId && !item.barcode && item.description && ii.description === item.description) return true;
+          return false;
+        });
+
+        if (!matchedInvItem) {
+          throw new Error(
+            `RETURN_ITEM_MISMATCH: Item '${item.barcode || item.stockItemId || item.description || "unknown"}' does not belong to invoice '${originalInvoiceNumber}'.`
+          );
+        }
+
+        if (alreadyReturnedItemIds.has(matchedInvItem.id)) {
+          throw new Error(
+            `DUPLICATE_RETURN: Invoice item '${matchedInvItem.description}' was already returned on a previous Credit Note.`
+          );
+        }
+        alreadyReturnedItemIds.add(matchedInvItem.id);
+        returnedInvoiceItemIds.push(matchedInvItem.id);
+
         if (matchedStock) {
+          if (matchedStock.status !== "SOLD") {
+            throw new Error(
+              `INVALID_RETURN_STATE: Stock item '${matchedStock.barcode}' is in status '${matchedStock.status}' and cannot be restocked via sales return.`
+            );
+          }
+
           const dest = item.restockDestination || "showcase";
           const toStatus =
             dest === "repair_vault"
@@ -512,9 +669,9 @@ export async function PATCH(request: Request) {
               toStatus: toStatus as any,
               fromLocation: "CUSTOMER",
               toLocation,
-              reason: `Sales Return ${creditNoteNumber || ""} on Invoice ${originalInvoiceNumber}`.trim(),
+              reason: `Sales Return ${creditNoteNumber} on Invoice ${originalInvoiceNumber}`,
               referenceType: "SALES_RETURN",
-              referenceId: creditNoteNumber || originalInvoiceNumber,
+              referenceId: creditNoteNumber,
             },
           });
 
@@ -522,42 +679,77 @@ export async function PATCH(request: Request) {
         }
       }
 
-      const refundAmt = Number(totalRefundAmount || 0);
       if (refundAmt > 0) {
-        // Reverse revenue on 3010
-        await adjustAccountBalance(tx, businessId, "3010", -refundAmt);
-
         const mode = String(refundMethod).toLowerCase();
-        if (mode.includes("cash")) {
-          await adjustAccountBalance(tx, businessId, "1010", -refundAmt);
-        } else if (mode.includes("upi")) {
-          await adjustAccountBalance(tx, businessId, "1030", -refundAmt);
-        } else if (mode.includes("bank")) {
-          await adjustAccountBalance(tx, businessId, "1020", -refundAmt);
-        } else {
-          // Credit Note -> grant customer store credit (negative outstandingDue) if matched by phone
-          if (customerPhone) {
-            const existingCust = await tx.customer.findUnique({
-              where: { businessId_phone: { businessId, phone: String(customerPhone).trim() } },
-            });
-            if (existingCust) {
-              await tx.customer.update({
-                where: { id: existingCust.id },
-                data: { outstandingDue: { decrement: new Prisma.Decimal(refundAmt) } },
+        const creditAcct = mode.includes("cash")
+          ? "1010"
+          : mode.includes("upi")
+          ? "1030"
+          : mode.includes("bank")
+          ? "1020"
+          : "2030";
+
+        if (creditAcct === "2030" && (invoice.customerId || customerPhone)) {
+          const existingCust = invoice.customerId
+            ? await tx.customer.findFirst({ where: { id: invoice.customerId, businessId } })
+            : await tx.customer.findUnique({
+                where: { businessId_phone: { businessId, phone: String(customerPhone).trim() } },
               });
-            }
+          if (existingCust && Number(existingCust.outstandingDue) > 0) {
+            const dueOffset = Math.min(Number(existingCust.outstandingDue), refundAmt);
+            await tx.customer.update({
+              where: { id: existingCust.id },
+              data: { outstandingDue: { decrement: new Prisma.Decimal(dueOffset) } },
+            });
           }
-          await adjustAccountBalance(tx, businessId, "2030", refundAmt);
         }
+
+        await postBalancedJournalEntry(tx, businessId, {
+          voucherNumber: `VCH-CN-${creditNoteNumber}`,
+          description: `Sales Return ${creditNoteNumber} against Invoice ${originalInvoiceNumber}`,
+          date: new Date(),
+          lines: [
+            { accountCode: "3010", debit: refundAmt, credit: 0 },
+            { accountCode: creditAcct, debit: 0, credit: refundAmt },
+          ],
+        });
       }
 
-      return { restockedIds };
+      await tx.auditLog.create({
+        data: {
+          userId: session.id || undefined,
+          action: "SALES_RETURN_RECORDED",
+          entityType: "SALES_RETURN",
+          entityId: invoice.id,
+          newData: {
+            businessId,
+            creditNoteNumber,
+            originalInvoiceNumber,
+            returnedInvoiceItemIds,
+            restockedIds,
+            refundAmt,
+            refundMethod,
+          },
+        },
+      });
+
+      return { restockedIds, returnedInvoiceItemIds, creditNoteNumber, refundAmt };
     }, { maxWait: 15000, timeout: 60000 });
 
     return NextResponse.json({ success: true, ...summary });
-  } catch (error) {
+  } catch (error: any) {
     const authRes = authErrorResponse(error);
     if (authRes) return authRes;
+    const msg = error?.message || "";
+    if (msg.startsWith("DUPLICATE_RETURN:") || msg.startsWith("INVALID_RETURN_STATE:")) {
+      return NextResponse.json({ error: msg }, { status: 409 });
+    }
+    if (msg.startsWith("INVOICE_NOT_FOUND:")) {
+      return NextResponse.json({ error: msg }, { status: 404 });
+    }
+    if (msg.startsWith("EXCESSIVE_REFUND:") || msg.startsWith("RETURN_ITEM_MISMATCH:")) {
+      return NextResponse.json({ error: msg }, { status: 400 });
+    }
     return NextResponse.json(
       { error: "Failed to persist sales return.", details: String(error) },
       { status: 500 }

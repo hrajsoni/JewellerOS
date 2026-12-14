@@ -1,5 +1,6 @@
-import { describe, it } from "node:test";
+import { describe, it, before } from "node:test";
 import assert from "node:assert/strict";
+import { ensureCiFixtures } from "./helpers/ciFixtures";
 import crypto from "node:crypto";
 import {
   signUserSession,
@@ -23,6 +24,10 @@ import { SubscriptionStatus } from "@prisma/client";
 
 describe("JewelBill Security Hardening & Payment Integrity Tests", () => {
   const testBusinessId = "tenant-sandhya-jaipur";
+
+  before(async () => {
+    await ensureCiFixtures();
+  });
 
   // =========================================================================
   // SUB-SUITE 1: Cryptographic Session Signing & Cross-Tenant Tamper Rejection

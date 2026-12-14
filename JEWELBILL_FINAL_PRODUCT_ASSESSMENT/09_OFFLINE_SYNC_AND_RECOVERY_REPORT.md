@@ -8,7 +8,7 @@
 - Real-time multi-device stock locking (`POST /api/pos/lock` / `POST /api/invoices` anti-double-selling).
 - Super Admin portal, subscription upgrades, Razorpay payment verification, OTP delivery via Brevo, and full cross-module reports.
 
-## 3. Backup & Disaster Recovery (Honest Limitation)
+## 3. Backup & Disaster Recovery (Classified Incomplete / Partial)
 - `GET /api/backup` generates a tenant-scoped JSON snapshot across 14 modules with a SHA-256 digest.
-- `POST /api/backup` logs the SHA-256 checksum, record counts, and payload size to `AuditLog`, and optionally notifies `BACKUP_NOTIFICATION_WEBHOOK_URL` (SSRF-safe server env var). It now explicitly returns `archiveMode: "METADATA_LOGGED_DOWNLOAD_LOCAL"` (or `"WEBHOOK_METADATA_DISPATCHED"`) instead of claiming S3 upload when S3 is unconfigured.
-- **Accepted Limitation / Release Gate:** Automated binary upload to AWS S3 / Cloudflare R2 and full server-side PostgreSQL restoration (`pg_restore` / Neon PITR drill) are **not** implemented in-app and remain an operational release gate before enterprise SLA commitments.
+- `POST /api/backup` logs the SHA-256 checksum, record counts, and payload size to `AuditLog`, and optionally notifies `BACKUP_NOTIFICATION_WEBHOOK_URL` (SSRF-safe server env var). It returns `archiveMode: "METADATA_LOGGED_DOWNLOAD_LOCAL"` (or `"WEBHOOK_METADATA_DISPATCHED"`).
+- **Incomplete / Accepted Limitation:** Automated binary upload to AWS S3 / Cloudflare R2 and full server-side PostgreSQL restoration (`pg_restore` / Neon PITR drill) are **not** implemented in-app. `qa/database/backup-restore.spec.ts` verifies metadata logging, SHA-256 digest, and SSRF protection only — full backup restoration is explicitly marked **INCOMPLETE** and remains an operational release gate.

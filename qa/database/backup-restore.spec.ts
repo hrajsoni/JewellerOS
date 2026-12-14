@@ -2,8 +2,8 @@ import { test, expect } from "@playwright/test";
 import crypto from "node:crypto";
 import { createMerchantSessionContext } from "../utils/sessionHelper";
 
-test.describe("SET-001 / Backup & Recovery Integrity [workflows]", () => {
-  test("Owner creates verifiable JSON backup snapshot and restores/verifies digest without SSRF", async ({ browser }) => {
+test.describe("SET-001 / Backup Metadata & SSRF Integrity [workflows]", () => {
+  test("Owner creates verifiable JSON backup snapshot metadata & SHA-256 digest without SSRF (full DB restore not claimed)", async ({ browser }) => {
     const owner = await createMerchantSessionContext(browser, "owner.a@jewelbill.qa");
     const sales = await createMerchantSessionContext(browser, "sales.a@jewelbill.qa");
 
@@ -36,6 +36,9 @@ test.describe("SET-001 / Backup & Recovery Integrity [workflows]", () => {
       expect(backupRes.status()).toBe(200);
       const backupJson = await backupRes.json();
       expect(backupJson.success).toBe(true);
+      expect(["METADATA_LOGGED_DOWNLOAD_LOCAL", "WEBHOOK_METADATA_DISPATCHED"]).toContain(
+        backupJson.archiveMode
+      );
 
       const expectedHash = crypto
         .createHash("sha256")

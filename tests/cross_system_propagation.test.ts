@@ -1,5 +1,6 @@
 import { describe, it, before } from "node:test";
 import assert from "node:assert/strict";
+import { ensureCiFixtures } from "./helpers/ciFixtures";
 import {
   applyPlanUpgrade,
   getBusinessEntitlementSummary,
@@ -15,19 +16,7 @@ describe("Milestone 8: Cross-System Synchronisation, Event Propagation & Consist
   const businessId = "tenant-sandhya-jaipur";
 
   before(async () => {
-    await prisma.business.upsert({
-      where: { id: businessId },
-      create: {
-        id: businessId,
-        name: "Sandhya Jewellers",
-        phone: "+91 94140 12345",
-        address: "142 Sarafa Bazar, M.I. Road",
-        city: "Jaipur",
-        state: "Rajasthan",
-        pincode: "302001",
-      },
-      update: {},
-    });
+    await ensureCiFixtures();
   });
 
   it("1. Verifies business ID permanence during subscription changes (biz_... never changes)", async () => {

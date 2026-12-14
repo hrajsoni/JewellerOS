@@ -1,5 +1,5 @@
 import { PrismaClient } from "@prisma/client";
-import { getQaConfig } from "../config/env";
+import { getQaConfig, verifyQaDatabaseIdentity } from "../config/env";
 import { QA_MERCHANTS } from "../factories/syntheticData";
 
 export async function runQaCleanup(): Promise<void> {
@@ -9,6 +9,7 @@ export async function runQaCleanup(): Promise<void> {
   });
 
   try {
+    await verifyQaDatabaseIdentity(prisma);
     console.log("==> [QA Cleanup] Removing ONLY deterministic qa_* and @jewelbill.qa test records...");
 
     // Find all QA businesses (deterministic + any registered during E2E journeys)

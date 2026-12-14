@@ -17,7 +17,7 @@
 | `WHL-001` | Wholesale | Len-Den / Jangad dispatch & settlement | `erp-modules.spec.ts`, `tests/milestone7` | PASS |
 | `REP-001` | Repairs | Repairs & custom orders | `erp-modules.spec.ts` | PASS |
 | `STAFF-001` | Staff | Staff directory, advances, payroll + reload persist | `remediation-regression.spec.ts` | PASS |
-| `SET-001` | Settings | Showroom settings, branches, JSON backup metadata | `backup-restore.spec.ts`, `remediation-regression.spec.ts` | PASS |
+| `SET-001` | Settings | Showroom settings, branches (full DB restore incomplete; metadata/digest verified) | `backup-restore.spec.ts`, `remediation-regression.spec.ts` | **PARTIAL** |
 | `SUB-001` | Billing & Plans | Quotas, suspension precedence, webhook replay x5 | `subscriptions-entitlements.spec.ts`, `tests/security_hardening` | PASS |
 | `ADMIN-001` | Super Admin | 6 platform pages, outbox cron, `SUPPORT` role 403 | `02-super-admin.spec.ts`, `remediation-regression.spec.ts` | PASS |
 | `OFFLINE-001` | Offline Sync | IndexedDB queue & reconnect flush | `offline-sync.spec.ts` | PASS |

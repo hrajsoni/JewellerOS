@@ -1,5 +1,6 @@
-import { describe, it } from "node:test";
+import { describe, it, before } from "node:test";
 import assert from "node:assert/strict";
+import { ensureCiFixtures } from "./helpers/ciFixtures";
 import {
   checkFeatureAccess,
   checkUsageLimit,
@@ -9,6 +10,10 @@ import prisma from "../src/lib/prisma";
 
 describe("JewelBill Entitlement & Allowance Engine Tests", () => {
   const testBusinessId = "tenant-sandhya-jaipur";
+
+  before(async () => {
+    await ensureCiFixtures();
+  });
 
   it("allows core POS and inventory access for active Growth business", async () => {
     const posAccess = await checkFeatureAccess(testBusinessId, "module.pos", prisma);

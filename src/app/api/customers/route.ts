@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { mapDbCustomer } from "@/lib/prismaMappers";
-import { ensureBusinessRecord, adjustAccountBalance, normalizeGstin } from "@/lib/prismaBusinessHelper";
-import { resolveRequestBusinessId, authErrorResponse } from "@/lib/authSessionHelper";
+import { ensureBusinessRecord, adjustAccountBalance, normalizeGstin, postBalancedJournalEntry } from "@/lib/prismaBusinessHelper";
+import { resolveRequestBusinessId, requirePermission, authErrorResponse } from "@/lib/authSessionHelper";
 import { checkFeatureAccess } from "@/lib/entitlements/service";
 
 export async function GET(request: Request) {
@@ -98,16 +98,26 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const body = await request.json();
-    const resolvedBusinessId = await resolveRequestBusinessId(request, body);
+    const session = await requirePermission(request, "MANAGE_CUSTOMERS", body);
+    const businessId = session.businessId;
     const {
-      businessId = resolvedBusinessId,
       customerId,
       customerPhone,
       customerName,
       paymentAmount = 0,
       entryType = "collect_udhar",
       method = "Cash",
+      notes,
+      idempotencyKey,
     } = body;
+
+    const validEntryTypes = ["collect_udhar", "record_advance", "add_udhar", "credit_adjustment"];
+    if (!validEntryTypes.includes(entryType)) {
+      return NextResponse.json({ error: `Unsupported customer entryType '${entryType}'.` }, { status: 400 });
+    }
+    if (entryType === "credit_adjustment") {
+      await requirePermission(request, "MANAGE_EMPLOYEES", body);
+    }
 
     const access = await checkFeatureAccess(businessId, "module.customers");
     if (!access.allowed) {
@@ -125,6 +135,21 @@ export async function PATCH(request: Request) {
     await ensureBusinessRecord(businessId);
 
     const updated = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT id FROM businesses WHERE id = ${businessId} FOR UPDATE`;
+
+      if (idempotencyKey) {
+        const dup = await tx.auditLog.findFirst({
+          where: {
+            entityType: "CUSTOMER_LEDGER_TXN",
+            action: "CUSTOMER_LEDGER_ENTRY",
+            newData: { path: ["idempotencyKey"], equals: String(idempotencyKey) },
+          },
+        });
+        if (dup) {
+          throw new Error("DUPLICATE_SUBMISSION: This customer payment reference was already processed.");
+        }
+      }
+
       let existing = null;
       if (customerId) {
         existing = await tx.customer.findFirst({ where: { id: customerId, businessId } });
@@ -157,15 +182,25 @@ export async function PATCH(request: Request) {
         throw new Error("Customer record not found in database.");
       }
 
+      const currentDue = Number(existing.outstandingDue || 0);
+      if ((entryType === "collect_udhar" || entryType === "credit_adjustment") && amt > currentDue + 0.01) {
+        throw new Error(
+          `OVERPAYMENT_CONFLICT: Collection/adjustment ₹${amt.toFixed(2)} exceeds current outstanding due ₹${currentDue.toFixed(2)}. Use 'record_advance' for customer advances.`
+        );
+      }
+
       const isCharge = entryType === "add_udhar";
-      const cust = await tx.customer.update({
-        where: { id: existing.id },
-        data: {
-          outstandingDue: isCharge
-            ? { increment: new Prisma.Decimal(amt) }
-            : { decrement: new Prisma.Decimal(amt) },
-        },
-      });
+      const isAdvance = entryType === "record_advance";
+      const cust = isAdvance
+        ? existing
+        : await tx.customer.update({
+            where: { id: existing.id },
+            data: {
+              outstandingDue: isCharge
+                ? { increment: new Prisma.Decimal(amt) }
+                : { decrement: new Prisma.Decimal(amt) },
+            },
+          });
 
       const lower = String(method).toLowerCase();
       const acctCode = lower.includes("upi")
@@ -174,24 +209,81 @@ export async function PATCH(request: Request) {
         ? "1020"
         : "1010";
 
+      const voucherNumber = `VCH-CUST-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
       if (isCharge) {
-        await adjustAccountBalance(tx, businessId, "1050", amt);
+        await postBalancedJournalEntry(tx, businessId, {
+          voucherNumber,
+          description: `Customer Udhar added for ${existing.name}`,
+          date: new Date(),
+          lines: [
+            { accountCode: "1050", debit: amt, credit: 0 },
+            { accountCode: "3010", debit: 0, credit: amt },
+          ],
+        });
+      } else if (isAdvance) {
+        await postBalancedJournalEntry(tx, businessId, {
+          voucherNumber,
+          description: `Customer Advance received from ${existing.name} via ${method}`,
+          date: new Date(),
+          lines: [
+            { accountCode: acctCode, debit: amt, credit: 0 },
+            { accountCode: "2030", debit: 0, credit: amt },
+          ],
+        });
+      } else if (entryType === "credit_adjustment") {
+        await postBalancedJournalEntry(tx, businessId, {
+          voucherNumber,
+          description: `Customer Credit Adjustment for ${existing.name}`,
+          date: new Date(),
+          lines: [
+            { accountCode: "3010", debit: amt, credit: 0 },
+            { accountCode: "1050", debit: 0, credit: amt },
+          ],
+        });
       } else {
-        await adjustAccountBalance(tx, businessId, acctCode, amt);
-        if (entryType === "record_advance") {
-          await adjustAccountBalance(tx, businessId, "2030", amt);
-        } else {
-          await adjustAccountBalance(tx, businessId, "1050", -amt);
-        }
+        await postBalancedJournalEntry(tx, businessId, {
+          voucherNumber,
+          description: `Customer Udhar collection from ${existing.name} via ${method}`,
+          date: new Date(),
+          lines: [
+            { accountCode: acctCode, debit: amt, credit: 0 },
+            { accountCode: "1050", debit: 0, credit: amt },
+          ],
+        });
       }
+
+      await tx.auditLog.create({
+        data: {
+          userId: session.id || undefined,
+          action: "CUSTOMER_LEDGER_ENTRY",
+          entityType: "CUSTOMER_LEDGER_TXN",
+          entityId: existing.id,
+          newData: {
+            businessId,
+            entryType,
+            amount: amt,
+            method,
+            voucherNumber,
+            notes: notes ? String(notes).slice(0, 200) : undefined,
+            ...(idempotencyKey ? { idempotencyKey: String(idempotencyKey) } : {}),
+          },
+        },
+      });
 
       return cust;
     });
 
     return NextResponse.json({ success: true, customer: mapDbCustomer(updated) });
-  } catch (error) {
+  } catch (error: any) {
     const authRes = authErrorResponse(error);
     if (authRes) return authRes;
+    const msg = error?.message || "";
+    if (msg.startsWith("DUPLICATE_SUBMISSION:")) {
+      return NextResponse.json({ error: msg }, { status: 409 });
+    }
+    if (msg.startsWith("OVERPAYMENT_CONFLICT:")) {
+      return NextResponse.json({ error: msg }, { status: 400 });
+    }
     return NextResponse.json(
       { error: "Failed to update customer balance.", details: String(error) },
       { status: 500 }

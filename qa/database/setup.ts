@@ -1,6 +1,6 @@
 import bcrypt from "bcryptjs";
 import { PrismaClient } from "@prisma/client";
-import { getQaConfig, QA_IDS } from "../config/env";
+import { getQaConfig, QA_IDS, verifyQaDatabaseIdentity } from "../config/env";
 import { QA_MERCHANTS, QA_USERS } from "../factories/syntheticData";
 import { runQaCleanup } from "./cleanup";
 
@@ -12,7 +12,8 @@ export async function runQaSetup(): Promise<void> {
   });
 
   try {
-    console.log("==> [QA Setup] Seeding isolated multi-tenant QA environment...");
+    const dbName = await verifyQaDatabaseIdentity(prisma);
+    console.log(`==> [QA Setup] Verified QA database '${dbName}'. Seeding isolated multi-tenant QA environment...`);
     const now = new Date();
     const in30Days = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
     const in1Year = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);

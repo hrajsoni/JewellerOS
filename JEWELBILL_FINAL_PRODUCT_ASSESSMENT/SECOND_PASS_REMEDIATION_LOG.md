@@ -1,0 +1,13 @@
+# JewelBill: Second-Pass Remediation Change Log
+
+| File | Scope | Change Summary | Verification |
+| :--- | :--- | :--- | :--- |
+| `src/modules/auth/types.ts`, `permissions.ts` | RBAC Matrix | Added `MANAGE_INVENTORY`, `PROCESS_SALES_RETURN`, `MANAGE_CUSTOMERS` across all 7 roles | `tsc`, `npm test`, Playwright |
+| `src/app/api/stock/route.ts` | `POST`, `PATCH` | Enforced `MANAGE_INVENTORY` (and `VIEW_PURCHASE_COSTS` for `acquisitionCost`, `MANAGE_EMPLOYEES` for `reintake`); blocked `SOLD` barcode resurrection (`409`); added `ALLOWED_STOCK_TRANSITIONS`, negative weight/piece guards, bulk replenishment, and `ITEM_EDIT` `StockMovement`s | `second_pass_remediation.test.ts`, `second-pass-regression.spec.ts` |
+| `src/app/api/invoices/route.ts` | `POST`, `PATCH` | Enforced `PROCESS_SALES_RETURN` on `PATCH`; validated invoice & item ownership, prior returns, eligible refund cap, `creditNoteNumber` idempotency, balanced `JournalEntry`, and `AuditLog`; enforced line-item/taxable/`totalPaid`/`balanceDue` reconciliation on `POST`; removed `try/catch` around `postBalancedJournalEntry` so journal failure rolls back the entire transaction | `second_pass_remediation.test.ts`, `pos-billing-inventory.spec.ts`, `financial-integrity.spec.ts` |
+| `src/app/api/customers/route.ts` | `PATCH` | Enforced `MANAGE_CUSTOMERS` (`MANAGE_EMPLOYEES` for `credit_adjustment`); prevented negative `outstandingDue` on collections; added `idempotencyKey`; posted atomic balanced `JournalEntry` + `AuditLog` | `second_pass_remediation.test.ts`, `second-pass-regression.spec.ts` |
+| `src/app/api/tenants/route.ts`, `src/app/api/admin/subscriptions/route.ts` | `PATCH`, `POST` | Enforced `["SUPER_ADMIN"]` on `PATCH /api/tenants` and `["SUPER_ADMIN", "BILLING_OPS"]` on `POST /api/admin/subscriptions` | `second-pass-regression.spec.ts` |
+| `tests/helpers/ciFixtures.ts` + DB tests | CI Reproducibility | Added idempotent `ensureCiFixtures()` using `seedSaasPlatform()` + `tenant-sandhya-jaipur` for empty CI Postgres | `npm test` (`244/244` pass) |
+| `.github/workflows/ci.yml` | CI Pipeline | Added explicit `QA_DATABASE_URL`, `QA_EXPECTED_DB_NAME`, Chromium install, and `01-public-onboarding.spec.ts` smoke stage | File inspection |
+| `qa/config/env.ts`, `setup.ts`, `cleanup.ts`, `runFullQa.ts` | QA Safety | Removed `DATABASE_URL` fallback and hardcoded Razorpay/PIN/password fallbacks; added `verifyQaDatabaseIdentity()`; shared per-run ephemeral credentials via `runFullQa.ts` | `second_pass_remediation.test.ts`, `runFullQa.ts` (`35/35` pass) |
+| `qa/database/backup-restore.spec.ts` | Backup Honesty | Renamed to `Backup Metadata & SSRF Integrity` and asserted `archiveMode` explicitly without claiming full DB restore | `runFullQa.ts` (`35/35` pass) |

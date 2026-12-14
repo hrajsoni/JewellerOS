@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
 
 /**
  * Loads `.env.qa` (first priority) or `.env` (fallback) into process.env
@@ -49,10 +50,10 @@ export interface QaEnvConfig {
 export function getQaConfig(): QaEnvConfig {
   loadQaEnv();
 
-  const rawDatabaseUrl = process.env.QA_DATABASE_URL || process.env.DATABASE_URL || "";
+  const rawDatabaseUrl = process.env.QA_DATABASE_URL || "";
   if (!rawDatabaseUrl) {
     throw new Error(
-      "QA_DATABASE_URL or DATABASE_URL is not configured. Copy .env.qa.example to .env.qa before running QA suites."
+      "QA_DATABASE_URL is required and must be configured explicitly (fallback to application DATABASE_URL is disabled for safety)."
     );
   }
 
@@ -87,25 +88,62 @@ export function getQaConfig(): QaEnvConfig {
   // Ensure Prisma uses the resolved QA database URL
   process.env.DATABASE_URL = databaseUrl;
 
+  if (!process.env.QA_TEST_PIN) {
+    process.env.QA_TEST_PIN = String(crypto.randomInt(100000, 999999));
+  }
+  if (!process.env.QA_ADMIN_PASSWORD) {
+    process.env.QA_ADMIN_PASSWORD = `Qa!${crypto.randomBytes(10).toString("hex")}`;
+  }
+  if (!process.env.SESSION_SECRET) {
+    process.env.SESSION_SECRET = `qa_ephemeral_session_${crypto.randomBytes(24).toString("hex")}`;
+  }
+  if (!process.env.ADMIN_SESSION_SECRET) {
+    process.env.ADMIN_SESSION_SECRET = `qa_ephemeral_admin_${crypto.randomBytes(24).toString("hex")}`;
+  }
+  if (!process.env.PAYMENT_WEBHOOK_SECRET) {
+    process.env.PAYMENT_WEBHOOK_SECRET = `whsec_qa_${crypto.randomBytes(16).toString("hex")}`;
+  }
+  if (!process.env.CRON_SECRET) {
+    process.env.CRON_SECRET = `cron_qa_${crypto.randomBytes(16).toString("hex")}`;
+  }
+
   return {
     baseUrl: process.env.QA_BASE_URL || "http://127.0.0.1:3005",
     databaseUrl,
-    sessionSecret:
-      process.env.SESSION_SECRET ||
-      "qa_test_session_secret_minimum_64_characters_isolated_staging_2026",
-    adminSessionSecret:
-      process.env.ADMIN_SESSION_SECRET ||
-      "qa_test_admin_secret_minimum_64_characters_isolated_staging_2026",
-    paymentWebhookSecret:
-      process.env.PAYMENT_WEBHOOK_SECRET || "whsec_qa_isolated_test_webhook_secret_2026",
-    cronSecret: process.env.CRON_SECRET || "qa_test_cron_secret_2026",
-    razorpayKeyId: process.env.RAZORPAY_KEY_ID || "rzp_test_U5rc4zjPtIoLQR",
-    razorpayKeySecret: process.env.RAZORPAY_KEY_SECRET || "2gl3yGcvkyaeV7w3iIhTILuj",
-    testPin: process.env.QA_TEST_PIN || "884219",
+    sessionSecret: process.env.SESSION_SECRET,
+    adminSessionSecret: process.env.ADMIN_SESSION_SECRET,
+    paymentWebhookSecret: process.env.PAYMENT_WEBHOOK_SECRET,
+    cronSecret: process.env.CRON_SECRET,
+    razorpayKeyId: process.env.RAZORPAY_KEY_ID || "",
+    razorpayKeySecret: process.env.RAZORPAY_KEY_SECRET || "",
+    testPin: process.env.QA_TEST_PIN,
     adminEmail: process.env.QA_ADMIN_EMAIL || "qa-superadmin@jewelbill.qa",
-    adminPassword: process.env.QA_ADMIN_PASSWORD || "QaAdmin!TestOnly#2026",
+    adminPassword: process.env.QA_ADMIN_PASSWORD,
     externalMode: process.env.QA_EXTERNAL_PROVIDERS_MODE === "sandbox" ? "sandbox" : "mock",
   };
+}
+
+/**
+ * Verifies the live connected PostgreSQL database name against expected QA identity
+ * before running destructive QA cleanup or seeding.
+ */
+export async function verifyQaDatabaseIdentity(prismaClient: { $queryRaw: any }): Promise<string> {
+  const rows = (await prismaClient.$queryRaw`SELECT current_database() AS db`) as Array<{ db: string }>;
+  const dbName = String(rows?.[0]?.db || "");
+  if (!dbName) {
+    throw new Error("SAFETY ABORT: Unable to verify connected QA database identity.");
+  }
+  const lowerDb = dbName.toLowerCase();
+  if (lowerDb.includes("prod") && process.env.QA_ALLOW_REMOTE_TEST_DB !== "true") {
+    throw new Error(`SAFETY ABORT: Connected database '${dbName}' appears to be production.`);
+  }
+  const expectedDb = process.env.QA_EXPECTED_DB_NAME;
+  if (expectedDb && dbName !== expectedDb) {
+    throw new Error(
+      `SAFETY ABORT: Connected database '${dbName}' does not match QA_EXPECTED_DB_NAME='${expectedDb}'.`
+    );
+  }
+  return dbName;
 }
 
 export const QA_IDS = {

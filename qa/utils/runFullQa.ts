@@ -1,4 +1,5 @@
 import { execSync } from "node:child_process";
+import { getQaConfig } from "../config/env";
 import { generateQaReports } from "../reports/generateReport";
 
 function runStep(label: string, cmd: string): boolean {
@@ -13,6 +14,9 @@ function runStep(label: string, cmd: string): boolean {
 }
 
 function main() {
+  // Initialize ephemeral per-run QA credentials & validate QA_DATABASE_URL once in parent process
+  // so all child processes (setup, Next.js server, Playwright, cleanup) share identical values.
+  getQaConfig();
   const setupOk = runStep("1. QA Isolated Setup", "node node_modules/tsx/dist/cli.mjs qa/database/setup.ts");
   if (!setupOk) {
     console.error("QA setup failed — aborting suite without reporting fake success.");
