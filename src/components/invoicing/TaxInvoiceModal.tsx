@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { GlassDialog } from "../glass/GlassDialog";
 import { GlassButton } from "../glass/GlassButton";
+import { ShowroomBrandMark } from "../glass/ShowroomBrandMark";
 import { formatINR, formatGrams } from "../../lib/formatters";
 import { Printer, MapPin, Phone, MessageCircle, CheckCircle2, ShieldCheck } from "lucide-react";
 import { FinalizedInvoice } from "../../modules/invoicing/types";
@@ -169,13 +170,12 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
         {/* Shop Header */}
         <div className="flex justify-between items-start border-b-2 border-[#1C1B18] pb-4 mb-4">
           <div>
-            <h1 className="text-2xl font-black tracking-tight text-[#1C1B18] uppercase">
-              {shop.name}
-            </h1>
-            <p className="text-xs font-semibold text-[#8C6A22] mt-0.5">
-              Govt. Approved BIS Hallmarked Jewellery & Bullion
-            </p>
-            <div className="text-[11px] text-[#555] mt-1 space-y-0.5">
+            <ShowroomBrandMark
+              name={shop.name}
+              subtitle="Govt. Approved BIS Hallmarked Jewellery & Bullion"
+              variant="invoice"
+            />
+            <div className="text-[11px] text-[#555] mt-1.5 space-y-0.5">
               <div className="flex items-center gap-1">
                 <MapPin size={11} /> {shop.address}
               </div>

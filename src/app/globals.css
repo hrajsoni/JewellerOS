@@ -34,6 +34,10 @@
     line-height: 1.3;
   }
 
+  .font-brand-house {
+    font-family: var(--font-brand-serif), Georgia, "Times New Roman", serif;
+  }
+
   /* Native form controls respect active theme */
   select,
   input,

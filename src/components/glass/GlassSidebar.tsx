@@ -11,7 +11,6 @@ import {
   Settings,
   Sun,
   Moon,
-  Store,
   Landmark,
   Hammer,
   Briefcase,
@@ -32,6 +31,7 @@ import { PermissionKey } from "../../modules/auth/types";
 import { getRoleBadgeColor } from "../../modules/auth/permissions";
 import { GlassBadge } from "./GlassBadge";
 import { ThemeSelector } from "./ThemeSelector";
+import { ShowroomBrandMark } from "./ShowroomBrandMark";
 import { AppThemeId, getThemeOption } from "../../lib/themes";
 
 export interface NavItem {
@@ -116,21 +116,15 @@ export const GlassSidebar: React.FC<GlassSidebarProps> = ({
           <button
             type="button"
             onClick={onOpenShowroomSwitcher}
-            className="flex items-center gap-2 min-w-0 text-left group"
+            className="flex items-center min-w-0 flex-1 text-left group"
             title="Switch Showroom"
           >
-            <div className="w-7 h-7 rounded-lg bg-[var(--accent-cta)] text-[var(--accent-cta-text)] flex items-center justify-center font-bold text-xs shrink-0">
-              JB
-            </div>
-            <div className="min-w-0">
-              <div className="font-semibold text-[13px] tracking-tight text-[var(--text-primary)] truncate">
-                JewelBill
-              </div>
-              <div className="text-[10px] text-[var(--text-tertiary)] truncate flex items-center gap-1 group-hover:text-[var(--text-primary)] transition-colors">
-                <Store size={9} className="shrink-0" />
-                <span className="truncate">{shopName}</span>
-              </div>
-            </div>
+            <ShowroomBrandMark
+              name={shopName}
+              subtitle="JewelBill ERP"
+              variant="sidebar"
+              className="w-full"
+            />
           </button>
         )}
 

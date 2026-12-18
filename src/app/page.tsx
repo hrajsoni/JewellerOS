@@ -8,6 +8,7 @@ import { useShowroom } from "../context/ShowroomContext";
 import { useRouter } from "next/navigation";
 import { FinalizedInvoice } from "../modules/invoicing/types";
 import { GlassButton } from "../components/glass/GlassButton";
+import { ShowroomBrandMark } from "../components/glass/ShowroomBrandMark";
 import { SkymetricsCard } from "../components/motion/MotionPrimitives";
 import {
   Calculator,
@@ -18,8 +19,6 @@ import {
   Hammer,
   BookOpen,
   Settings,
-  Store,
-  Sparkles,
 } from "lucide-react";
 
 function DashboardContent() {
@@ -105,27 +104,13 @@ function DashboardContent() {
     <div className="space-y-5">
       {/* Executive Welcome & Multi-Counter Quick Access */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-4 sm:p-5 rounded-xl bg-gradient-to-r from-[var(--accent-gold-soft)] via-[var(--surface-primary)] to-[var(--surface-primary)] border border-[var(--accent-gold-border)] shadow-[var(--glass-panel-shadow)]">
-        <div className="flex items-start gap-3.5 min-w-0">
-          <div className="w-11 h-11 rounded-xl bg-[var(--accent-gold)]/15 border border-[var(--accent-gold-border)] text-[var(--accent-gold-text)] flex items-center justify-center shrink-0 shadow-sm">
-            <Store size={20} />
-          </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-[var(--text-primary)] truncate">
-                {activeTenant.businessName}
-              </h1>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--accent-gold)]/15 border border-[var(--accent-gold-border)] text-[var(--accent-gold-text)]">
-                <Sparkles size={11} />
-                {activeTenant.city || "Showroom"} · Vault
-              </span>
-            </div>
-            <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] mt-1">
-              <span className="font-semibold text-[var(--accent-emerald)]">Live Sarafa Control Board</span>
-              {" · "}
-              Multi-counter terminal, verified GST ledger, and bullion vault overview.
-            </p>
-          </div>
-        </div>
+        <ShowroomBrandMark
+          name={activeTenant.businessName}
+          cityBadge={activeTenant.city || "Showroom"}
+          subtitle="Live Sarafa Control Board · Multi-counter terminal, verified GST ledger, and bullion vault."
+          variant="hero"
+          className="min-w-0"
+        />
 
         <div className="flex items-center gap-2 shrink-0">
           <GlassButton

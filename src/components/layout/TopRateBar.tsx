@@ -1,7 +1,8 @@
 import React from "react";
-import { ArrowUpRight, Store, ChevronDown, TrendingUp, Search, Menu, Sun, Moon } from "lucide-react";
+import { ArrowUpRight, TrendingUp, Search, Menu, Sun, Moon } from "lucide-react";
 import { GlassButton } from "../glass/GlassButton";
 import { ThemeSelector } from "../glass/ThemeSelector";
+import { ShowroomBrandMark } from "../glass/ShowroomBrandMark";
 import { FastRoleSwitcher } from "../auth/FastRoleSwitcher";
 import { AppThemeId, getThemeOption } from "../../lib/themes";
 
@@ -66,21 +67,15 @@ export const TopRateBar: React.FC<TopRateBarProps> = ({
 
           <button
             onClick={onOpenShowroomSwitcher}
-            className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--accent-gold-soft)] hover:brightness-95 border border-[var(--accent-gold-border)] transition-all text-xs group text-left min-w-0 max-w-[180px] sm:max-w-[240px]"
+            className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-[var(--accent-gold-soft)]/85 hover:brightness-95 border border-[var(--accent-gold-border)] transition-all text-left min-w-0 max-w-[215px] sm:max-w-[300px] shadow-xs"
             title="Switch Showroom or Register New Store"
           >
-            <div className="p-1 rounded bg-[var(--accent-gold)]/15 text-[var(--accent-gold-text)] shrink-0">
-              <Store size={13} />
-            </div>
-            <div className="min-w-0">
-              <div className="font-semibold text-[var(--text-primary)] leading-tight text-xs flex items-center gap-1">
-                <span className="truncate">{activeTenantName || "JewelBill Showroom"}</span>
-                <ChevronDown size={11} className="text-[var(--accent-gold-text)] shrink-0" />
-              </div>
-              <div className="text-[11px] text-[var(--text-secondary)] font-mono truncate">
-                {activeTenantCity || "Showroom"} · Vault
-              </div>
-            </div>
+            <ShowroomBrandMark
+              name={activeTenantName || "Sandhya Jewellers"}
+              cityBadge={activeTenantCity || "Showroom"}
+              variant="header"
+              showChevron
+            />
           </button>
         </div>
 
