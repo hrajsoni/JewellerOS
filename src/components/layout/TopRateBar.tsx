@@ -49,7 +49,7 @@ export const TopRateBar: React.FC<TopRateBarProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-20 w-full border-b border-[var(--border-subtle)] bg-[var(--surface-primary)]/95 backdrop-blur-md">
+    <header className="sticky top-0 z-30 w-full border-b border-[var(--border-subtle)] bg-[var(--surface-primary)]/95 backdrop-blur-md">
       {/* Row 1: Primary Navigation, Showroom & Actions */}
       <div className="px-3 sm:px-4 lg:px-8 py-2.5 flex items-center justify-between gap-2 max-w-7xl mx-auto">
         {/* Left: Mobile Menu Trigger + Showroom Identity Switcher */}
@@ -145,19 +145,29 @@ export const TopRateBar: React.FC<TopRateBarProps> = ({
           </button>
 
           {onSelectTheme ? (
-            <div className="lg:hidden">
-              <ThemeSelector
-                theme={theme}
-                onSelectTheme={onSelectTheme}
-                variant="compact"
-                align="right"
-              />
+            <div className="shrink-0">
+              <div className="hidden sm:block">
+                <ThemeSelector
+                  theme={theme}
+                  onSelectTheme={onSelectTheme}
+                  variant="pill"
+                  align="right"
+                />
+              </div>
+              <div className="sm:hidden">
+                <ThemeSelector
+                  theme={theme}
+                  onSelectTheme={onSelectTheme}
+                  variant="compact"
+                  align="right"
+                />
+              </div>
             </div>
           ) : (
             onToggleTheme && (
               <button
                 onClick={onToggleTheme}
-                className="lg:hidden p-2 rounded-lg bg-[var(--surface-secondary)] hover:bg-[var(--surface-tertiary)] border border-[var(--border-subtle)] text-[var(--accent-gold-text)] transition-colors"
+                className="p-2 rounded-lg bg-[var(--surface-secondary)] hover:bg-[var(--surface-tertiary)] border border-[var(--border-subtle)] text-[var(--accent-gold-text)] transition-colors"
                 aria-label="Switch Theme"
                 title="Switch Theme"
               >
