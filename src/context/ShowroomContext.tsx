@@ -19,6 +19,7 @@ import { getSavedSettings } from "../modules/settings/store";
 import { neonApi, BootstrapPayload } from "../lib/neonApi";
 import { queueInvoiceMutation, processOutbox } from "../lib/offline/syncManager";
 import { useAuth } from "../modules/auth/AuthContext";
+import { AppThemeId, isValidThemeId, getNextThemeId } from "../lib/themes";
 
 export interface ShowroomContextType {
   activeTenant: JewellerTenant;
@@ -46,7 +47,8 @@ export interface ShowroomContextType {
   staffPayments: StaffPaymentRecord[];
   showroomSettings: ShowroomMasterSettings;
   dbSyncStatus: "connecting" | "connected" | "syncing" | "offline";
-  theme: "dark" | "light";
+  theme: AppThemeId;
+  setThemeMode: (theme: AppThemeId) => void;
   toggleTheme: () => void;
   switchTenant: (tenant: JewellerTenant) => void;
   refreshData: () => Promise<void>;
@@ -67,10 +69,10 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const { user, isAuthenticated } = useAuth();
   const [activeTenant, setActiveTenant] = useState<JewellerTenant>(() => getActiveTenant());
   const [allTenants, setAllTenants] = useState<JewellerTenant[]>(() => getAllTenants());
-  const [theme, setTheme] = useState<"dark" | "light">(() => {
+  const [theme, setTheme] = useState<AppThemeId>(() => {
     if (typeof window !== "undefined") {
       const saved = window.localStorage.getItem("jewelbill_theme_v1");
-      if (saved === "dark" || saved === "light") return saved;
+      if (isValidThemeId(saved)) return saved;
     }
     return "light";
   });
@@ -79,8 +81,11 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (typeof document !== "undefined") {
       const root = document.documentElement;
       root.setAttribute("data-theme", theme);
-      root.classList.remove("light", "dark");
+      root.classList.remove("light", "dark", "emerald", "sapphire");
       root.classList.add(theme);
+      if (theme !== "light") {
+        root.classList.add("dark");
+      }
       window.localStorage.setItem("jewelbill_theme_v1", theme);
     }
   }, [theme]);
@@ -221,8 +226,12 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setActiveTenantId(tenant.id);
   }, []);
 
+  const setThemeMode = useCallback((nextTheme: AppThemeId) => {
+    setTheme(nextTheme);
+  }, []);
+
   const toggleTheme = useCallback(() => {
-    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+    setTheme((prev) => getNextThemeId(prev));
   }, []);
 
   const addStockItem = useCallback(async (item: StockItem) => {
@@ -318,6 +327,7 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         showroomSettings,
         dbSyncStatus,
         theme,
+        setThemeMode,
         toggleTheme,
         switchTenant,
         refreshData,

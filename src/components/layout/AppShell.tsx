@@ -47,6 +47,7 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
     goldRate,
     silverRate,
     theme,
+    setThemeMode,
     toggleTheme,
     switchTenant,
     refreshData,
@@ -112,6 +113,7 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
       <div className="hidden lg:block shrink-0">
         <GlassSidebar
           currentTheme={theme}
+          onSelectTheme={setThemeMode}
           onToggleTheme={toggleTheme}
           shopName={activeTenant.businessName}
           ownerName={activeTenant.ownerName}
@@ -144,6 +146,7 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
             <div className="flex-1 min-h-0 overflow-hidden">
               <GlassSidebar
                 currentTheme={theme}
+                onSelectTheme={setThemeMode}
                 onToggleTheme={toggleTheme}
                 shopName={activeTenant.businessName}
                 ownerName={activeTenant.ownerName}
@@ -176,6 +179,7 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
           onOpenSilverCalc={() => router.push("/pos")}
           onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
           theme={theme}
+          onSelectTheme={setThemeMode}
           onToggleTheme={toggleTheme}
         />
 

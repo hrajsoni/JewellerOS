@@ -1,7 +1,9 @@
 import React from "react";
 import { ArrowUpRight, Store, ChevronDown, TrendingUp, Search, Menu, Sun, Moon } from "lucide-react";
 import { GlassButton } from "../glass/GlassButton";
+import { ThemeSelector } from "../glass/ThemeSelector";
 import { FastRoleSwitcher } from "../auth/FastRoleSwitcher";
+import { AppThemeId, getThemeOption } from "../../lib/themes";
 
 export interface TopRateBarProps {
   gold24kRate: number;
@@ -15,7 +17,8 @@ export interface TopRateBarProps {
   activeTenantCity?: string;
   onOpenShowroomSwitcher?: () => void;
   onOpenMobileMenu?: () => void;
-  theme?: "dark" | "light";
+  theme?: AppThemeId;
+  onSelectTheme?: (theme: AppThemeId) => void;
   onToggleTheme?: () => void;
 }
 
@@ -32,6 +35,7 @@ export const TopRateBar: React.FC<TopRateBarProps> = ({
   onOpenShowroomSwitcher,
   onOpenMobileMenu,
   theme = "light",
+  onSelectTheme,
   onToggleTheme,
 }) => {
   const gold22kRate = Math.round((gold24kRate / 24) * 22);
@@ -140,15 +144,26 @@ export const TopRateBar: React.FC<TopRateBarProps> = ({
             </kbd>
           </button>
 
-          {onToggleTheme && (
-            <button
-              onClick={onToggleTheme}
-              className="lg:hidden p-2 rounded-lg bg-[var(--surface-secondary)] hover:bg-[var(--surface-tertiary)] border border-[var(--border-subtle)] text-[var(--accent-gold-text)] transition-colors"
-              aria-label="Toggle Light/Dark Mode"
-              title="Toggle Light/Dark Mode"
-            >
-              {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
-            </button>
+          {onSelectTheme ? (
+            <div className="lg:hidden">
+              <ThemeSelector
+                theme={theme}
+                onSelectTheme={onSelectTheme}
+                variant="compact"
+                align="right"
+              />
+            </div>
+          ) : (
+            onToggleTheme && (
+              <button
+                onClick={onToggleTheme}
+                className="lg:hidden p-2 rounded-lg bg-[var(--surface-secondary)] hover:bg-[var(--surface-tertiary)] border border-[var(--border-subtle)] text-[var(--accent-gold-text)] transition-colors"
+                aria-label="Switch Theme"
+                title="Switch Theme"
+              >
+                {getThemeOption(theme).isDark ? <Sun size={15} /> : <Moon size={15} />}
+              </button>
+            )
           )}
 
           <div className="hidden sm:block">

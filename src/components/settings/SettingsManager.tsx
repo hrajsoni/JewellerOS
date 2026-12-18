@@ -23,6 +23,8 @@ import { GlassButton } from "../glass/GlassButton";
 import { GlassInput } from "../glass/GlassInput";
 import { GlassSelect } from "../glass/GlassSelect";
 import { GlassBadge } from "../glass/GlassBadge";
+import { ThemeSelector } from "../glass/ThemeSelector";
+import { useShowroom } from "../../context/ShowroomContext";
 import {
   Settings,
   Store,
@@ -66,6 +68,7 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
   onSettingsUpdated,
   onRestoreCompleted,
 }) => {
+  const { theme, setThemeMode } = useShowroom();
   const [activeTab, setActiveTab] = useState<SettingsTab>("profile");
   const [settings, setSettings] = useState<ShowroomMasterSettings>(initialSettings);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -215,7 +218,22 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
       {/* TAB 1: SHOWROOM IDENTITY & LEGAL METADATA                      */}
       {/* ============================================================== */}
       {activeTab === "profile" && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="space-y-6">
+          <div className="p-5 rounded-2xl glass-panel space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                  Liquid Glass Theme Finish
+                </h2>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  Choose between Ivory Gold, Obsidian Gold, Forest Emerald &amp; Warm Cream, or Midnight Sapphire &amp; Platinum.
+                </p>
+              </div>
+            </div>
+            <ThemeSelector theme={theme} onSelectTheme={setThemeMode} variant="grid" />
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="p-6 rounded-2xl bg-[var(--surface-primary)] border border-white/[0.06] space-y-4">
             <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-tertiary)] block flex items-center gap-1.5">
               <Store size={14} className="text-[#C5A059]" />
@@ -326,6 +344,7 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
               </p>
             </div>
           </div>
+        </div>
         </div>
       )}
 

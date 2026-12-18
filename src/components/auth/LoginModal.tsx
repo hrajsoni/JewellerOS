@@ -6,6 +6,7 @@ import { GlassDialog } from "../glass/GlassDialog";
 import { GlassButton } from "../glass/GlassButton";
 import { GlassInput } from "../glass/GlassInput";
 import { GlassBadge } from "../glass/GlassBadge";
+import { ThemeSelector } from "../glass/ThemeSelector";
 import { useAuth, SendOtpResponse } from "../../modules/auth/AuthContext";
 import { useShowroom } from "../../context/ShowroomContext";
 import { PermissionKey } from "../../modules/auth/types";
@@ -913,7 +914,7 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
 };
 
 export const AuthGateScreen: React.FC = () => {
-  const { theme, toggleTheme } = useShowroom();
+  const { theme, setThemeMode } = useShowroom();
 
   return (
     <div className="min-h-screen bg-[var(--canvas-bg)] text-[var(--text-primary)] flex flex-col items-center justify-center p-3 sm:p-4">
@@ -933,15 +934,14 @@ export const AuthGateScreen: React.FC = () => {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="p-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-secondary)] text-[var(--text-primary)] hover:bg-[var(--surface-tertiary)] transition-colors shrink-0"
-            title={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
-            aria-label="Toggle theme"
-          >
-            {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
-          </button>
+          <div className="shrink-0">
+            <ThemeSelector
+              theme={theme}
+              onSelectTheme={setThemeMode}
+              variant="pill"
+              align="right"
+            />
+          </div>
         </div>
 
         <AuthPanels isGateMode />

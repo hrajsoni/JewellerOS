@@ -1,7 +1,7 @@
 @import "tailwindcss";
 @import "../styles/glass-tokens.css";
 
-@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *, [data-theme="emerald"], [data-theme="emerald"] *, [data-theme="sapphire"], [data-theme="sapphire"] *));
 
 @layer base {
   * {
@@ -43,7 +43,13 @@
 
   [data-theme="dark"] select,
   [data-theme="dark"] input,
-  [data-theme="dark"] textarea {
+  [data-theme="dark"] textarea,
+  [data-theme="emerald"] select,
+  [data-theme="emerald"] input,
+  [data-theme="emerald"] textarea,
+  [data-theme="sapphire"] select,
+  [data-theme="sapphire"] input,
+  [data-theme="sapphire"] textarea {
     color-scheme: dark;
   }
 
@@ -67,8 +73,10 @@
     border-radius: 9999px;
   }
 
-  [data-theme="dark"] ::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.14);
+  [data-theme="dark"] ::-webkit-scrollbar-thumb,
+  [data-theme="emerald"] ::-webkit-scrollbar-thumb,
+  [data-theme="sapphire"] ::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.16);
   }
 
   ::-webkit-scrollbar-thumb:hover {

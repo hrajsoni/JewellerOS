@@ -31,6 +31,8 @@ import { useShowroom } from "../../context/ShowroomContext";
 import { PermissionKey } from "../../modules/auth/types";
 import { getRoleBadgeColor } from "../../modules/auth/permissions";
 import { GlassBadge } from "./GlassBadge";
+import { ThemeSelector } from "./ThemeSelector";
+import { AppThemeId, getThemeOption } from "../../lib/themes";
 
 export interface NavItem {
   name: string;
@@ -59,7 +61,8 @@ export const NAV_ITEMS: NavItem[] = [
 ];
 
 export interface GlassSidebarProps {
-  currentTheme?: "dark" | "light";
+  currentTheme?: AppThemeId;
+  onSelectTheme?: (theme: AppThemeId) => void;
   onToggleTheme?: () => void;
   shopName?: string;
   ownerName?: string;
@@ -71,6 +74,7 @@ export interface GlassSidebarProps {
 
 export const GlassSidebar: React.FC<GlassSidebarProps> = ({
   currentTheme = "light",
+  onSelectTheme,
   onToggleTheme,
   shopName = "Sandhya Jewellers",
   activeTab = "/",
@@ -242,18 +246,30 @@ export const GlassSidebar: React.FC<GlassSidebarProps> = ({
             </button>
 
             <div className="flex items-center gap-1.5">
-              <button
-                onClick={onToggleTheme}
-                className="flex-1 flex items-center justify-between text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] hover:bg-[var(--surface-secondary)] transition-colors"
-                title={currentTheme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
-              >
-                <span>{currentTheme === "dark" ? "Dark" : "Light"}</span>
-                {currentTheme === "dark" ? <Sun size={13} /> : <Moon size={13} />}
-              </button>
+              {onSelectTheme ? (
+                <div className="flex-1 min-w-0">
+                  <ThemeSelector
+                    theme={currentTheme}
+                    onSelectTheme={onSelectTheme}
+                    variant="pill"
+                    align="left"
+                    openUpward
+                  />
+                </div>
+              ) : (
+                <button
+                  onClick={onToggleTheme}
+                  className="flex-1 flex items-center justify-between text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] px-2.5 py-1.5 rounded-lg border border-[var(--border-subtle)] hover:bg-[var(--surface-secondary)] transition-colors"
+                  title="Switch Liquid Glass Theme"
+                >
+                  <span>{getThemeOption(currentTheme).shortLabel}</span>
+                  {getThemeOption(currentTheme).isDark ? <Sun size={13} /> : <Moon size={13} />}
+                </button>
+              )}
 
               <button
                 onClick={logout}
-                className="flex items-center gap-1 text-[11px] font-medium text-[var(--accent-coral)] px-2.5 py-1.5 rounded-lg border border-[var(--accent-coral-border)] bg-[var(--accent-coral-soft)] hover:brightness-95 transition-colors"
+                className="flex items-center gap-1 text-[11px] font-medium text-[var(--accent-coral)] px-2.5 py-1.5 rounded-lg border border-[var(--accent-coral-border)] bg-[var(--accent-coral-soft)] hover:brightness-95 transition-colors shrink-0"
                 title="Sign Out"
               >
                 <LogOut size={12} />
@@ -263,13 +279,23 @@ export const GlassSidebar: React.FC<GlassSidebarProps> = ({
           </>
         ) : (
           <div className="flex flex-col items-center gap-1.5">
-            <button
-              onClick={onToggleTheme}
-              className="p-2 rounded-lg border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-secondary)]"
-              title="Toggle Light / Dark Mode"
-            >
-              {currentTheme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
-            </button>
+            {onSelectTheme ? (
+              <ThemeSelector
+                theme={currentTheme}
+                onSelectTheme={onSelectTheme}
+                variant="compact"
+                align="left"
+                openUpward
+              />
+            ) : (
+              <button
+                onClick={onToggleTheme}
+                className="p-2 rounded-lg border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-secondary)]"
+                title="Switch Liquid Glass Theme"
+              >
+                {getThemeOption(currentTheme).isDark ? <Sun size={14} /> : <Moon size={14} />}
+              </button>
+            )}
             <button
               onClick={logout}
               className="p-2 rounded-lg border border-[var(--accent-coral-border)] bg-[var(--accent-coral-soft)] text-[var(--accent-coral)]"
