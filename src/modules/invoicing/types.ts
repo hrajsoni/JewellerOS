@@ -5,6 +5,7 @@ export interface InvoiceLineItem {
   stockItemId?: string; // Links back to serialized physical stock item
   sku?: string;
   barcode?: string;
+  huid?: string;
   name: string;
   metal: "gold" | "silver";
   purity: GoldPurityKey | SilverPurityKey;

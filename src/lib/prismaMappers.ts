@@ -47,6 +47,10 @@ import {
 } from "../modules/repairs/types";
 import { ShowroomMasterSettings } from "../modules/settings/types";
 import { getDefaultShowroomSettings } from "../modules/settings/store";
+import {
+  decodeSettingsEnvelope,
+  mergeWithCustomizationDefaults,
+} from "../modules/settings/customization";
 import { JewellerTenant } from "../modules/tenants/types";
 import { GoldPurityKey, SilverPurityKey, MakingChargeType } from "../modules/pricing/types";
 import { MetalRateRecord } from "../modules/rates/types";
@@ -704,22 +708,43 @@ export function mapDbStaffPayment(sp: any): StaffPaymentRecord {
   };
 }
 
-export function mapDbSettings(s: any, tenantId: string): ShowroomMasterSettings {
+export function mapDbSettings(s: any, tenantId: string, business?: any): ShowroomMasterSettings {
   const def = getDefaultShowroomSettings(tenantId);
-  if (!s) return def;
-  return {
+  const envelope = decodeSettingsEnvelope(business?.logoUrl);
+  if (!s && !envelope) return def;
+  const base: ShowroomMasterSettings = {
     ...def,
     tenantId,
-    businessName: s.showroomName || def.businessName,
-    legalFirmName: s.showroomName || def.legalFirmName,
-    tagline: s.tagline || def.tagline,
-    phone: s.contactPhones?.[0] || def.phone,
-    email: s.email || def.email,
-    city: s.city || def.city,
-    stateCode: s.stateCode || def.stateCode,
-    address: s.addressLine1 || def.address,
-    gstin: s.gstin || def.gstin,
-    bisLicenseNumber: s.bisHallmarkLicense || def.bisLicenseNumber,
-    updatedAt: s.updatedAt ? new Date(s.updatedAt).toISOString() : def.updatedAt,
+    businessName: s?.showroomName || business?.name || def.businessName,
+    legalFirmName: business?.legalEntityName || s?.showroomName || def.legalFirmName,
+    tagline: s?.tagline || def.tagline,
+    phone: s?.contactPhones?.[0] || business?.phone || def.phone,
+    email: s?.email || business?.email || def.email,
+    city: s?.city || business?.city || def.city,
+    stateCode: s?.stateCode || def.stateCode,
+    address: s?.addressLine1 || business?.address || def.address,
+    gstin: s?.gstin || business?.gstin || def.gstin,
+    bisLicenseNumber: s?.bisHallmarkLicense || business?.bisLicense || def.bisLicenseNumber,
+    printConfig: {
+      ...def.printConfig,
+      paperSize:
+        s?.invoiceFormat === "THERMAL_80"
+          ? "thermal_80mm"
+          : s?.invoiceFormat === "THERMAL_58"
+            ? "thermal_58mm"
+            : def.printConfig.paperSize,
+    },
+    barcodeConfig: {
+      ...def.barcodeConfig,
+      labelWidthMm: s?.thermalPrinterWidth || def.barcodeConfig.labelWidthMm,
+      tagShapePreset:
+        s?.barcodeTagFormat === "TAG_38x25_DUMBBELL"
+          ? "dumbbell_38x25"
+          : s?.barcodeTagFormat === "TAG_60x40_BOX"
+            ? "box_60x40"
+            : def.barcodeConfig.tagShapePreset,
+    },
+    updatedAt: s?.updatedAt ? new Date(s.updatedAt).toISOString() : def.updatedAt,
   };
+  return mergeWithCustomizationDefaults(base, envelope);
 }

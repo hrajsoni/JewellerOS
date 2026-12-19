@@ -33,6 +33,7 @@ import { GlassBadge } from "./GlassBadge";
 import { ThemeSelector } from "./ThemeSelector";
 import { ShowroomBrandMark } from "./ShowroomBrandMark";
 import { AppThemeId, getThemeOption } from "../../lib/themes";
+import { BrandLogoConfig } from "../../modules/settings/types";
 
 export interface NavItem {
   name: string;
@@ -65,6 +66,7 @@ export interface GlassSidebarProps {
   onSelectTheme?: (theme: AppThemeId) => void;
   onToggleTheme?: () => void;
   shopName?: string;
+  logoConfig?: BrandLogoConfig;
   ownerName?: string;
   activeTab?: string;
   onSelectTab?: (href: string) => void;
@@ -77,6 +79,7 @@ export const GlassSidebar: React.FC<GlassSidebarProps> = ({
   onSelectTheme,
   onToggleTheme,
   shopName = "Sandhya Jewellers",
+  logoConfig,
   activeTab = "/",
   onSelectTab,
   onOpenShowroomSwitcher,
@@ -122,6 +125,7 @@ export const GlassSidebar: React.FC<GlassSidebarProps> = ({
             <ShowroomBrandMark
               name={shopName}
               subtitle="JewelBill ERP"
+              logoConfig={logoConfig}
               variant="sidebar"
               className="w-full"
             />

@@ -46,6 +46,7 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
     allTenants,
     goldRate,
     silverRate,
+    showroomSettings,
     theme,
     setThemeMode,
     toggleTheme,
@@ -116,6 +117,7 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
           onSelectTheme={setThemeMode}
           onToggleTheme={toggleTheme}
           shopName={activeTenant.businessName}
+          logoConfig={showroomSettings.brandLogoConfig}
           ownerName={activeTenant.ownerName}
           activeTab={pathname}
           onSelectTab={handleSelectTab}
@@ -149,6 +151,7 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
                 onSelectTheme={setThemeMode}
                 onToggleTheme={toggleTheme}
                 shopName={activeTenant.businessName}
+                logoConfig={showroomSettings.brandLogoConfig}
                 ownerName={activeTenant.ownerName}
                 activeTab={pathname}
                 onSelectTab={handleSelectTab}
@@ -169,7 +172,9 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
         <TopRateBar
           gold24kRate={goldRate}
           silverRate={silverRate}
+          rateDisplayUnit={showroomSettings.experienceConfig?.rateDisplayUnit}
           activeTenantName={activeTenant.businessName}
+          logoConfig={showroomSettings.brandLogoConfig}
           activeTenantCity={activeTenant.city}
           onOpenShowroomSwitcher={() => setIsTenantModalOpen(true)}
           onOpenRatesModal={() => setIsRatesModalOpen(true)}

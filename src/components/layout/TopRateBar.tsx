@@ -5,16 +5,19 @@ import { ThemeSelector } from "../glass/ThemeSelector";
 import { ShowroomBrandMark } from "../glass/ShowroomBrandMark";
 import { FastRoleSwitcher } from "../auth/FastRoleSwitcher";
 import { AppThemeId, getThemeOption } from "../../lib/themes";
+import { BrandLogoConfig } from "../../modules/settings/types";
 
 export interface TopRateBarProps {
   gold24kRate: number;
   silverRate: number;
+  rateDisplayUnit?: "per_10g" | "per_1g";
   onOpenQuickInvoice?: () => void;
   onOpenGoldCalc?: () => void;
   onOpenSilverCalc?: () => void;
   onOpenRatesModal?: () => void;
   onOpenCommandPalette?: () => void;
   activeTenantName?: string;
+  logoConfig?: BrandLogoConfig;
   activeTenantCity?: string;
   onOpenShowroomSwitcher?: () => void;
   onOpenMobileMenu?: () => void;
@@ -26,12 +29,14 @@ export interface TopRateBarProps {
 export const TopRateBar: React.FC<TopRateBarProps> = ({
   gold24kRate = 150000,
   silverRate = 95000,
+  rateDisplayUnit = "per_10g",
   onOpenQuickInvoice,
   onOpenGoldCalc,
   onOpenSilverCalc,
   onOpenRatesModal,
   onOpenCommandPalette,
   activeTenantName,
+  logoConfig,
   activeTenantCity,
   onOpenShowroomSwitcher,
   onOpenMobileMenu,
@@ -40,6 +45,10 @@ export const TopRateBar: React.FC<TopRateBarProps> = ({
   onToggleTheme,
 }) => {
   const gold22kRate = Math.round((gold24kRate / 24) * 22);
+  const perGramMode = rateDisplayUnit === "per_1g";
+  const display24k = perGramMode ? Math.round(gold24kRate / 10) : gold24kRate;
+  const display22k = perGramMode ? Math.round(gold22kRate / 10) : gold22kRate;
+  const rateSuffix = perGramMode ? "/g" : "";
 
   const openSearch = () => {
     if (onOpenCommandPalette) {
@@ -73,6 +82,7 @@ export const TopRateBar: React.FC<TopRateBarProps> = ({
             <ShowroomBrandMark
               name={activeTenantName || "Sandhya Jewellers"}
               cityBadge={activeTenantCity || "Showroom"}
+              logoConfig={logoConfig}
               variant="header"
               showChevron
             />
@@ -89,7 +99,7 @@ export const TopRateBar: React.FC<TopRateBarProps> = ({
             <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-gold)]" />
             <span className="text-[var(--text-tertiary)]">24K:</span>
             <span className="font-mono font-semibold text-[var(--text-primary)] num-tabular">
-              ₹{gold24kRate.toLocaleString("en-IN")}
+              ₹{display24k.toLocaleString("en-IN")}{rateSuffix}
             </span>
           </button>
 
@@ -100,7 +110,7 @@ export const TopRateBar: React.FC<TopRateBarProps> = ({
           >
             <span className="text-[var(--text-tertiary)]">22K:</span>
             <span className="font-mono font-semibold text-[var(--text-primary)] num-tabular">
-              ₹{gold22kRate.toLocaleString("en-IN")}
+              ₹{display22k.toLocaleString("en-IN")}{rateSuffix}
             </span>
           </button>
 

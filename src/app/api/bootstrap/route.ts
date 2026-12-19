@@ -191,7 +191,7 @@ export async function GET(request: Request) {
       bookings: bookingsRaw.map(mapDbBooking),
       staff: staffRaw.map(mapDbStaffMember),
       staffPayments: staffPaymentsRaw.map(mapDbStaffPayment),
-      settings: mapDbSettings(settingsRaw, tenantId),
+      settings: mapDbSettings(settingsRaw, tenantId, business),
     });
   } catch (error) {
     const authRes = authErrorResponse(error);

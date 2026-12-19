@@ -46,6 +46,7 @@ export interface ShowroomContextType {
   staff: StaffMember[];
   staffPayments: StaffPaymentRecord[];
   showroomSettings: ShowroomMasterSettings;
+  updateShowroomSettingsLocal: (settings: ShowroomMasterSettings) => void;
   dbSyncStatus: "connecting" | "connected" | "syncing" | "offline";
   theme: AppThemeId;
   setThemeMode: (theme: AppThemeId) => void;
@@ -221,6 +222,20 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   }, [isAuthenticated, user.businessId, user.businessName, user.fullName, refreshData]);
 
+  const updateShowroomSettingsLocal = useCallback((updated: ShowroomMasterSettings) => {
+    setShowroomSettings(updated);
+    if (updated.businessName) {
+      setActiveTenant((prev) => ({
+        ...prev,
+        businessName: updated.businessName,
+        city: updated.city || prev.city,
+        address: updated.address || prev.address,
+        phone: updated.phone || prev.phone,
+        gstin: updated.gstin || prev.gstin,
+      }));
+    }
+  }, []);
+
   const switchTenant = useCallback((tenant: JewellerTenant) => {
     setActiveTenant(tenant);
     setActiveTenantId(tenant.id);
@@ -325,6 +340,7 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         staff,
         staffPayments,
         showroomSettings,
+        updateShowroomSettingsLocal,
         dbSyncStatus,
         theme,
         setThemeMode,
@@ -346,6 +362,8 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     </ShowroomContext.Provider>
   );
 };
+
+export const useShowroomOptional = () => useContext(ShowroomContext);
 
 export const useShowroom = () => {
   const ctx = useContext(ShowroomContext);

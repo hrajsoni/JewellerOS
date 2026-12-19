@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { Customer, CustomerType, NewCustomerInput } from "../../modules/customers/types";
 import { FinalizedInvoice } from "../../modules/invoicing/types";
 import { formatINR, formatGrams } from "../../lib/formatters";
+import { useShowroomOptional } from "../../context/ShowroomContext";
 import { GlassPanel } from "../glass/GlassPanel";
 import { GlassButton } from "../glass/GlassButton";
 import { GlassBadge } from "../glass/GlassBadge";
@@ -56,6 +57,9 @@ export const CustomerLedger: React.FC<CustomerLedgerProps> = ({
   shopName = "Sandhya Jewellers",
   onSettleBalance,
 }) => {
+  const ctx = useShowroomOptional();
+  const activeShopName = ctx?.showroomSettings?.businessName || shopName;
+  const udharTemplate = ctx?.showroomSettings?.experienceConfig?.reminderTemplates?.udharDue;
   const [searchQuery, setSearchQuery] = useState("");
   const [tierFilter, setTierFilter] = useState<"all" | CustomerType>("all");
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
@@ -113,8 +117,15 @@ export const CustomerLedger: React.FC<CustomerLedgerProps> = ({
 
   const handleShareCustomerStatement = (c: Customer) => {
     const cleanPhone = c.phone.replace(/[^0-9]/g, "");
+    const dueLine =
+      c.outstandingCredit < 0 && udharTemplate
+        ? udharTemplate
+            .replace(/\{customerName\}/g, c.name)
+            .replace(/\{shopName\}/g, activeShopName)
+            .replace(/\{amount\}/g, formatINR(Math.abs(c.outstandingCredit))) + "\n"
+        : "";
     const msg =
-      `*CUSTOMER ACCOUNT STATEMENT · ${shopName.toUpperCase()}*\n` +
+      `*CUSTOMER ACCOUNT STATEMENT · ${activeShopName.toUpperCase()}*\n` +
       `Customer: *${c.name}* (${c.phone})\n` +
       `City: ${c.city}\n` +
       `--------------------------------\n` +
@@ -123,10 +134,10 @@ export const CustomerLedger: React.FC<CustomerLedgerProps> = ({
       (c.outstandingCredit > 0
         ? `*Store Credit / Advance: ${formatINR(c.outstandingCredit)}*\n`
         : c.outstandingCredit < 0
-        ? `*Pending Due (उधार): ${formatINR(Math.abs(c.outstandingCredit))}*\n`
+        ? `*Pending Due (उधार): ${formatINR(Math.abs(c.outstandingCredit))}*\n${dueLine}`
         : `*Balance: Nil (All settled)*\n`) +
       `--------------------------------\n` +
-      `Thank you for trusting ${shopName}!`;
+      `Thank you for trusting ${activeShopName}!`;
 
     const target = cleanPhone.length === 10 ? "91" + cleanPhone : cleanPhone || "";
     const url = target

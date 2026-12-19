@@ -1,6 +1,16 @@
 import React from "react";
-import { Gem, ChevronDown } from "lucide-react";
+import {
+  Gem,
+  Crown,
+  Sparkles,
+  ShieldCheck,
+  Scale,
+  Sun,
+  Flower2,
+  ChevronDown,
+} from "lucide-react";
 import { cn } from "../../lib/utils";
+import { BrandLogoConfig, BrandIconId } from "../../modules/settings/types";
 
 export function getFirmMonogram(name: string): string {
   const words = name
@@ -14,10 +24,34 @@ export function getFirmMonogram(name: string): string {
   return single.slice(0, 2).toUpperCase();
 }
 
+export function renderBrandIcon(iconId: BrandIconId | undefined, size: number, color?: string) {
+  const props = { size, style: color ? { color } : undefined };
+  switch (iconId) {
+    case "crown":
+      return <Crown {...props} />;
+    case "gem":
+    case "diamond":
+      return <Gem {...props} />;
+    case "sparkles":
+      return <Sparkles {...props} />;
+    case "shield":
+      return <ShieldCheck {...props} />;
+    case "scale":
+      return <Scale {...props} />;
+    case "sun":
+      return <Sun {...props} />;
+    case "lotus":
+      return <Flower2 {...props} />;
+    default:
+      return null;
+  }
+}
+
 export interface ShowroomBrandMarkProps {
   name: string;
   subtitle?: string;
   cityBadge?: string;
+  logoConfig?: BrandLogoConfig;
   variant?: "hero" | "header" | "sidebar" | "invoice";
   showChevron?: boolean;
   className?: string;
@@ -27,29 +61,153 @@ export const ShowroomBrandMark: React.FC<ShowroomBrandMarkProps> = ({
   name,
   subtitle,
   cityBadge,
+  logoConfig,
   variant = "hero",
   showChevron = false,
   className,
 }) => {
   const displayName = name?.trim() || "Sandhya Jewellers";
   const monogram = getFirmMonogram(displayName);
+  const frameShape = logoConfig?.frameShape ?? "shield";
+  const fontStyle = logoConfig?.fontStyle ?? "royal_serif";
+  const iconId = logoConfig?.iconId ?? "diamond";
+  const accentColor = logoConfig?.monochromeThermal
+    ? "#111317"
+    : logoConfig?.accentColor || (variant === "invoice" ? "#8C6A22" : undefined);
+  const useUploaded =
+    logoConfig?.mode === "uploaded" && Boolean(logoConfig?.uploadedLogoDataUrl);
+
+  const fontClass =
+    fontStyle === "royal_serif"
+      ? "font-brand-house tracking-[0.06em]"
+      : fontStyle === "heritage_bold"
+        ? "font-brand-house tracking-[0.03em]"
+        : fontStyle === "condensed"
+          ? "font-sans tracking-[0.08em]"
+          : "font-sans tracking-tight";
+
+  const frameRadiusClass =
+    frameShape === "circle"
+      ? "rounded-full"
+      : frameShape === "octagon"
+        ? "rounded-[14px] rotate-0"
+        : frameShape === "square"
+          ? "rounded-md"
+          : frameShape === "none"
+            ? "rounded-lg border-transparent bg-transparent shadow-none"
+            : "rounded-xl";
+
+  const renderCrest = (sizeClass: string, textClass: string, iconPx: number) => {
+    if (useUploaded && logoConfig?.uploadedLogoDataUrl) {
+      return (
+        <div
+          className={cn(
+            "relative flex items-center justify-center shrink-0 overflow-hidden bg-white border border-[var(--border-subtle)]",
+            sizeClass,
+            frameRadiusClass
+          )}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={logoConfig.uploadedLogoDataUrl}
+            alt={displayName}
+            className={cn(
+              "w-full h-full object-contain p-0.5",
+              logoConfig.monochromeThermal && "grayscale contrast-200"
+            )}
+          />
+        </div>
+      );
+    }
+
+    const activeAccent = accentColor || (variant === "invoice" ? "#1C1B18" : undefined);
+    const showCornerIcon = iconId !== "none" && variant === "hero";
+    const iconCenterOnly = iconId !== "none" && frameShape !== "none" && variant !== "hero" && variant !== "header";
+
+    return (
+      <div
+        className={cn(
+          "relative flex items-center justify-center shrink-0",
+          frameShape !== "none" &&
+            (variant === "invoice"
+              ? "border-2 bg-[#FAF7F2]"
+              : "bg-gradient-to-br from-[var(--accent-gold-soft)] to-[var(--surface-secondary)] border shadow-sm"),
+          sizeClass,
+          frameRadiusClass
+        )}
+        style={
+          frameShape !== "none" && activeAccent
+            ? { borderColor: activeAccent }
+            : undefined
+        }
+      >
+        {frameShape === "shield" && (
+          <div
+            className="absolute inset-[2px] rounded-[9px] border opacity-30 pointer-events-none"
+            style={activeAccent ? { borderColor: activeAccent } : undefined}
+          />
+        )}
+        {iconCenterOnly ? (
+          <div className="flex flex-col items-center justify-center leading-none gap-0.5">
+            {renderBrandIcon(iconId, Math.max(10, iconPx - 2), activeAccent)}
+            <span
+              className={cn(fontClass, "font-extrabold text-[8px] leading-none")}
+              style={activeAccent ? { color: activeAccent } : undefined}
+            >
+              {monogram}
+            </span>
+          </div>
+        ) : (
+          <span
+            className={cn(
+              fontClass,
+              "font-extrabold text-[var(--accent-gold-text)]",
+              textClass
+            )}
+            style={activeAccent ? { color: activeAccent } : undefined}
+          >
+            {monogram}
+          </span>
+        )}
+        {showCornerIcon && (
+          <span
+            className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[var(--surface-primary)] border flex items-center justify-center shadow-xs"
+            style={activeAccent ? { borderColor: activeAccent } : undefined}
+          >
+            {renderBrandIcon(iconId, 10, activeAccent)}
+          </span>
+        )}
+      </div>
+    );
+  };
 
   if (variant === "invoice") {
     return (
       <div className={cn("space-y-1", className)}>
         <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-lg border-2 border-[#1C1B18] bg-[#FAF7F2] flex items-center justify-center font-brand-house font-extrabold text-sm tracking-widest text-[#1C1B18] shrink-0">
-            {monogram}
-          </div>
+          {renderCrest("w-10 h-10", "text-sm", 14)}
           <div>
-            <h1 className="font-brand-house text-2xl sm:text-[26px] font-extrabold tracking-[0.07em] text-[#1C1B18] uppercase leading-tight">
+            <h1
+              className={cn(
+                fontClass,
+                "text-2xl sm:text-[26px] font-extrabold text-[#1C1B18] uppercase leading-tight"
+              )}
+            >
               {displayName}
             </h1>
-            <div className="h-[2px] w-20 bg-gradient-to-r from-[#8C6A22] to-transparent mt-0.5" />
+            <div
+              className="h-[2px] w-24 mt-0.5"
+              style={{
+                background: `linear-gradient(to right, ${accentColor || "#8C6A22"}, transparent)`,
+              }}
+            />
           </div>
         </div>
         {subtitle && (
-          <p className="text-xs font-semibold text-[#8C6A22] tracking-wide uppercase">
+          <p
+            className="text-xs font-semibold tracking-wide uppercase"
+            style={{ color: accentColor || "#8C6A22" }}
+          >
             {subtitle}
           </p>
         )}
@@ -60,18 +218,21 @@ export const ShowroomBrandMark: React.FC<ShowroomBrandMarkProps> = ({
   if (variant === "sidebar") {
     return (
       <div className={cn("flex items-center gap-2.5 min-w-0", className)}>
-        <div className="relative w-9 h-9 rounded-xl bg-gradient-to-br from-[var(--accent-gold-soft)] to-[var(--surface-secondary)] border border-[var(--accent-gold-border)] shadow-sm flex items-center justify-center shrink-0">
-          <div className="absolute inset-[2px] rounded-[9px] border border-[var(--accent-gold)]/25 pointer-events-none" />
-          <span className="font-brand-house font-extrabold text-xs tracking-[0.12em] text-[var(--accent-gold-text)]">
-            {monogram}
-          </span>
-        </div>
+        {renderCrest("w-9 h-9", "text-xs", 13)}
         <div className="min-w-0 flex-1">
-          <div className="font-brand-house font-extrabold text-[13px] tracking-[0.04em] uppercase text-[var(--text-primary)] truncate leading-snug">
+          <div
+            className={cn(
+              fontClass,
+              "font-extrabold text-[13px] uppercase text-[var(--text-primary)] truncate leading-snug"
+            )}
+          >
             {displayName}
           </div>
           <div className="flex items-center gap-1 mt-0.5">
-            <span className="h-[1.5px] w-3 bg-[var(--accent-gold)] rounded-full shrink-0" />
+            <span
+              className="h-[1.5px] w-3 bg-[var(--accent-gold)] rounded-full shrink-0"
+              style={accentColor ? { backgroundColor: accentColor } : undefined}
+            />
             <span className="text-[9.5px] font-semibold uppercase tracking-[0.12em] text-[var(--accent-gold-text)] truncate">
               {subtitle || "JewelBill ERP"}
             </span>
@@ -84,15 +245,15 @@ export const ShowroomBrandMark: React.FC<ShowroomBrandMarkProps> = ({
   if (variant === "header") {
     return (
       <div className={cn("flex items-center gap-2.5 min-w-0", className)}>
-        <div className="relative w-8 h-8 rounded-lg bg-gradient-to-br from-[var(--accent-gold)]/25 via-[var(--accent-gold-soft)] to-[var(--surface-primary)] border border-[var(--accent-gold)]/55 flex items-center justify-center shrink-0 shadow-xs">
-          <div className="absolute inset-[2px] rounded-[6px] border border-[var(--accent-gold)]/25 pointer-events-none" />
-          <span className="font-brand-house font-extrabold text-[11px] tracking-[0.1em] text-[var(--accent-gold-text)]">
-            {monogram}
-          </span>
-        </div>
+        {renderCrest("w-8 h-8", "text-[11px]", 12)}
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 min-w-0">
-            <span className="font-brand-house font-extrabold text-[13px] sm:text-[15px] tracking-[0.05em] uppercase text-[var(--text-primary)] truncate leading-none">
+            <span
+              className={cn(
+                fontClass,
+                "font-extrabold text-[13px] sm:text-[15px] uppercase text-[var(--text-primary)] truncate leading-none"
+              )}
+            >
               {displayName}
             </span>
             {showChevron && (
@@ -109,19 +270,16 @@ export const ShowroomBrandMark: React.FC<ShowroomBrandMarkProps> = ({
 
   return (
     <div className={cn("flex items-start gap-3.5 sm:gap-4 min-w-0", className)}>
-      <div className="relative w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-[var(--accent-gold)]/28 via-[var(--accent-gold-soft)] to-[var(--surface-secondary)] border-2 border-[var(--accent-gold)]/65 flex items-center justify-center shrink-0 shadow-md">
-        <div className="absolute inset-[3px] rounded-[11px] border border-[var(--accent-gold)]/30 pointer-events-none" />
-        <span className="font-brand-house font-extrabold text-base sm:text-lg tracking-[0.12em] text-[var(--accent-gold-text)]">
-          {monogram}
-        </span>
-        <span className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[var(--surface-primary)] border border-[var(--accent-gold)] flex items-center justify-center shadow-xs">
-          <Gem size={10} className="text-[var(--accent-gold-text)]" />
-        </span>
-      </div>
+      {renderCrest("w-12 h-12 sm:w-14 sm:h-14", "text-base sm:text-lg", 16)}
 
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2.5">
-          <h1 className="font-brand-house text-xl sm:text-[28px] font-extrabold tracking-[0.055em] uppercase text-[var(--text-primary)] leading-tight">
+          <h1
+            className={cn(
+              fontClass,
+              "text-xl sm:text-[28px] font-extrabold uppercase text-[var(--text-primary)] leading-tight"
+            )}
+          >
             {displayName}
           </h1>
           {cityBadge && (
@@ -130,7 +288,12 @@ export const ShowroomBrandMark: React.FC<ShowroomBrandMarkProps> = ({
             </span>
           )}
         </div>
-        <div className="h-[2px] w-24 sm:w-32 bg-gradient-to-r from-[var(--accent-gold)] via-[var(--accent-gold)]/55 to-transparent rounded-full mt-1.5" />
+        <div
+          className="h-[2px] w-24 sm:w-32 rounded-full mt-1.5"
+          style={{
+            background: `linear-gradient(to right, ${accentColor || "var(--accent-gold)"}, transparent)`,
+          }}
+        />
         {subtitle && (
           <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] mt-1.5">
             {subtitle}

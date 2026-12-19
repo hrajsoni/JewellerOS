@@ -37,12 +37,14 @@ function DashboardContent() {
     goldRate,
     silverRate,
     activeTenant,
+    showroomSettings,
   } = useShowroom();
 
   const [selectedInvoice, setSelectedInvoice] = useState<FinalizedInvoice | null>(null);
 
-  const quickLinks = [
+  const baseQuickLinks = [
     {
+      id: "pos",
       label: "POS Counter",
       href: "/pos",
       icon: Calculator,
@@ -50,6 +52,7 @@ function DashboardContent() {
       badgeBg: "bg-emerald-500/12 border-emerald-500/25",
     },
     {
+      id: "invoices",
       label: "Invoices",
       href: "/invoices",
       icon: Receipt,
@@ -57,6 +60,7 @@ function DashboardContent() {
       badgeBg: "bg-indigo-500/12 border-indigo-500/25",
     },
     {
+      id: "inventory",
       label: "Inventory",
       href: "/inventory",
       icon: Package,
@@ -64,6 +68,7 @@ function DashboardContent() {
       badgeBg: "bg-amber-500/12 border-amber-500/25",
     },
     {
+      id: "customers",
       label: "Customers",
       href: "/customers",
       icon: Users,
@@ -71,6 +76,7 @@ function DashboardContent() {
       badgeBg: "bg-sky-500/12 border-sky-500/25",
     },
     {
+      id: "girvi",
       label: "Girvi Loans",
       href: "/girvi",
       icon: Landmark,
@@ -78,6 +84,7 @@ function DashboardContent() {
       badgeBg: "bg-violet-500/12 border-violet-500/25",
     },
     {
+      id: "karigar",
       label: "Karigar",
       href: "/karigar",
       icon: Hammer,
@@ -85,6 +92,7 @@ function DashboardContent() {
       badgeBg: "bg-orange-500/12 border-orange-500/25",
     },
     {
+      id: "accounts",
       label: "Accounts",
       href: "/accounts",
       icon: BookOpen,
@@ -92,6 +100,7 @@ function DashboardContent() {
       badgeBg: "bg-teal-500/12 border-teal-500/25",
     },
     {
+      id: "settings",
       label: "Settings",
       href: "/settings",
       icon: Settings,
@@ -99,6 +108,15 @@ function DashboardContent() {
       badgeBg: "bg-slate-500/12 border-slate-500/25",
     },
   ];
+  const pinnedOrder = showroomSettings.experienceConfig?.pinnedQuickActions ?? [];
+  const quickLinks = [...baseQuickLinks].sort((a, b) => {
+    const ai = pinnedOrder.indexOf(a.id);
+    const bi = pinnedOrder.indexOf(b.id);
+    if (ai === -1 && bi === -1) return 0;
+    if (ai === -1) return 1;
+    if (bi === -1) return -1;
+    return ai - bi;
+  });
 
   return (
     <div className="space-y-5">
@@ -107,6 +125,7 @@ function DashboardContent() {
         <ShowroomBrandMark
           name={activeTenant.businessName}
           cityBadge={activeTenant.city || "Showroom"}
+          logoConfig={showroomSettings.brandLogoConfig}
           subtitle="Live Sarafa Control Board · Multi-counter terminal, verified GST ledger, and bullion vault."
           variant="hero"
           className="min-w-0"

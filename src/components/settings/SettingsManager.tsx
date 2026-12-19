@@ -3,10 +3,7 @@
 import React, { useState } from "react";
 import {
   ShowroomMasterSettings,
-  InvoicePrintConfig,
-  BarcodeLabelConfig,
   BranchConfig,
-  PaperSize,
   BackupDataSnapshot,
   CloudBackupConfig,
   CloudBackupProvider,
@@ -38,8 +35,6 @@ import {
   AlertTriangle,
   ShieldCheck,
   FileText,
-  CreditCard,
-  QrCode,
   MapPin,
   Phone,
   Mail,
@@ -50,10 +45,24 @@ import {
   Server,
   Globe,
   Sparkles,
+  Palette,
+  MessageCircle,
 } from "lucide-react";
 import { SubscriptionBillingManager } from "./SubscriptionBillingManager";
+import { BrandStudioTab } from "./BrandStudioTab";
+import { BillStudioTab } from "./BillStudioTab";
+import { TagStudioTab } from "./TagStudioTab";
+import { ExperienceStudioTab } from "./ExperienceStudioTab";
 
-export type SettingsTab = "profile" | "invoice" | "barcode" | "branches" | "backup" | "subscription";
+export type SettingsTab =
+  | "profile"
+  | "brand"
+  | "invoice"
+  | "barcode"
+  | "experience"
+  | "branches"
+  | "backup"
+  | "subscription";
 
 export interface SettingsManagerProps {
   initialSettings: ShowroomMasterSettings;
@@ -72,6 +81,10 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
   const [activeTab, setActiveTab] = useState<SettingsTab>("profile");
   const [settings, setSettings] = useState<ShowroomMasterSettings>(initialSettings);
   const [saveSuccess, setSaveSuccess] = useState(false);
+
+  React.useEffect(() => {
+    setSettings(initialSettings);
+  }, [initialSettings]);
 
   // Backup & Restore State
   const [restoreJSON, setRestoreJSON] = useState("");
@@ -193,8 +206,10 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
       <div className="flex items-center gap-1 border-b border-white/[0.06] overflow-x-auto pb-1 text-xs">
         {[
           { key: "profile", label: "Showroom & Legal BIS", icon: Store },
-          { key: "invoice", label: "Invoice & Print Layout", icon: Printer },
-          { key: "barcode", label: "Barcode Tag Labels", icon: Barcode },
+          { key: "brand", label: "Brand & Logo Studio", icon: Palette },
+          { key: "invoice", label: "Bill & Print Studio", icon: Printer },
+          { key: "barcode", label: "Tag Designer Studio", icon: Barcode },
+          { key: "experience", label: "WhatsApp, Rates & Shortcuts", icon: MessageCircle },
           { key: "branches", label: "Multi-Branch & Vaults", icon: Building2 },
           { key: "backup", label: "Data Vault & Backup", icon: Database },
           { key: "subscription", label: "JewelBill Plan & Billing", icon: Sparkles },
@@ -348,303 +363,26 @@ export const SettingsManager: React.FC<SettingsManagerProps> = ({
         </div>
       )}
 
-      {/* ============================================================== */}
-      {/* TAB 2: INVOICE & PRINT SETUP                                   */}
-      {/* ============================================================== */}
-      {activeTab === "invoice" && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="p-6 rounded-2xl bg-[var(--surface-primary)] border border-white/[0.06] space-y-4">
-            <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-tertiary)] block flex items-center gap-1.5">
-              <Printer size={14} className="text-[#C5A059]" />
-              Printer Paper & Numbering Format
-            </span>
-            <div>
-              <label className="text-xs font-medium text-[var(--text-secondary)] block mb-1.5">
-                Default Invoice Paper Output
-              </label>
-              <div className="grid grid-cols-3 gap-2">
-                {[
-                  { id: "A4", label: "A4 Laser Sheet" },
-                  { id: "thermal_80mm", label: "3\" 80mm Thermal" },
-                  { id: "thermal_58mm", label: "2\" 58mm POS" },
-                ].map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() =>
-                      setSettings({
-                        ...settings,
-                        printConfig: {
-                          ...settings.printConfig,
-                          paperSize: opt.id as PaperSize,
-                        },
-                      })
-                    }
-                    className={`py-2 px-3 rounded-xl text-xs font-medium border text-center transition-all ${
-                      settings.printConfig.paperSize === opt.id
-                        ? "bg-[#C5A059]/20 border-[#C5A059] text-[#DFC488] font-semibold"
-                        : "bg-black/30 border-white/[0.06] text-[var(--text-secondary)] hover:border-white/20"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <GlassInput
-                label="Invoice Prefix"
-                value={settings.printConfig.invoicePrefix}
-                onChange={(e) =>
-                  setSettings({
-                    ...settings,
-                    printConfig: {
-                      ...settings.printConfig,
-                      invoicePrefix: e.target.value,
-                    },
-                  })
-                }
-              />
-              <GlassInput
-                label="Starting Bill #"
-                type="number"
-                value={settings.printConfig.invoiceStartNumber}
-                onChange={(e) =>
-                  setSettings({
-                    ...settings,
-                    printConfig: {
-                      ...settings.printConfig,
-                      invoiceStartNumber: parseInt(e.target.value) || 1001,
-                    },
-                  })
-                }
-              />
-            </div>
-
-            <div className="space-y-2 pt-2 border-t border-white/[0.04]">
-              <span className="text-[11px] font-semibold text-[var(--text-tertiary)] uppercase block">
-                Invoice Toggles
-              </span>
-              {[
-                { key: "showLogo", label: "Include Showroom Logo in Bill Header" },
-                { key: "showHuidHallmark", label: "Print 6-digit BIS HUID per ornament" },
-                { key: "showOldGoldDeductionBreakdown", label: "Print detailed Old Gold scrap voucher" },
-              ].map((toggle) => (
-                <label key={toggle.key} className="flex items-center gap-2.5 text-xs text-[var(--text-primary)] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={(settings.printConfig as any)[toggle.key]}
-                    onChange={(e) =>
-                      setSettings({
-                        ...settings,
-                        printConfig: {
-                          ...settings.printConfig,
-                          [toggle.key]: e.target.checked,
-                        },
-                      })
-                    }
-                    className="accent-[#C5A059] rounded"
-                  />
-                  <span>{toggle.label}</span>
-                </label>
-              ))}
-            </div>
-          </div>
-
-          <div className="p-6 rounded-2xl bg-[var(--surface-primary)] border border-white/[0.06] space-y-4">
-            <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-tertiary)] block flex items-center gap-1.5">
-              <CreditCard size={14} className="text-[var(--accent-emerald)]" />
-              Bank & UPI Payment Details (For Bill QR)
-            </span>
-            <GlassInput
-              label="Beneficiary Account Name"
-              value={settings.printConfig.bankDetails.accountName}
-              onChange={(e) =>
-                setSettings({
-                  ...settings,
-                  printConfig: {
-                    ...settings.printConfig,
-                    bankDetails: {
-                      ...settings.printConfig.bankDetails,
-                      accountName: e.target.value,
-                    },
-                  },
-                })
-              }
-            />
-            <div className="grid grid-cols-2 gap-3">
-              <GlassInput
-                label="Bank Name"
-                value={settings.printConfig.bankDetails.bankName}
-                onChange={(e) =>
-                  setSettings({
-                    ...settings,
-                    printConfig: {
-                      ...settings.printConfig,
-                      bankDetails: {
-                        ...settings.printConfig.bankDetails,
-                        bankName: e.target.value,
-                      },
-                    },
-                  })
-                }
-              />
-              <GlassInput
-                label="IFSC Code"
-                value={settings.printConfig.bankDetails.ifscCode}
-                onChange={(e) =>
-                  setSettings({
-                    ...settings,
-                    printConfig: {
-                      ...settings.printConfig,
-                      bankDetails: {
-                        ...settings.printConfig.bankDetails,
-                        ifscCode: e.target.value,
-                      },
-                    },
-                  })
-                }
-              />
-            </div>
-            <GlassInput
-              label="Bank Account Number"
-              value={settings.printConfig.bankDetails.accountNumber}
-              onChange={(e) =>
-                setSettings({
-                  ...settings,
-                  printConfig: {
-                    ...settings.printConfig,
-                    bankDetails: {
-                      ...settings.printConfig.bankDetails,
-                      accountNumber: e.target.value,
-                    },
-                  },
-                })
-              }
-            />
-            <GlassInput
-              label="Showroom UPI VPA (for Dynamic QR Code)"
-              value={settings.printConfig.bankDetails.upiVpa}
-              onChange={(e) =>
-                setSettings({
-                  ...settings,
-                  printConfig: {
-                    ...settings.printConfig,
-                    bankDetails: {
-                      ...settings.printConfig.bankDetails,
-                      upiVpa: e.target.value,
-                    },
-                  },
-                })
-              }
-            />
-          </div>
-        </div>
+      {activeTab === "brand" && (
+        <BrandStudioTab settings={settings} onChange={setSettings} />
       )}
 
       {/* ============================================================== */}
-      {/* TAB 3: BARCODE TAG LABELS                                      */}
+      {/* TAB 2: BILL & PRINT STUDIO                                     */}
+      {/* ============================================================== */}
+      {activeTab === "invoice" && (
+        <BillStudioTab settings={settings} onChange={setSettings} />
+      )}
+
+      {/* ============================================================== */}
+      {/* TAB 3: TAG DESIGNER STUDIO                                     */}
       {/* ============================================================== */}
       {activeTab === "barcode" && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="p-6 rounded-2xl bg-[var(--surface-primary)] border border-white/[0.06] space-y-4">
-            <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-tertiary)] block flex items-center gap-1.5">
-              <Barcode size={14} className="text-[#C5A059]" />
-              Jewellery Tag Label Geometry
-            </span>
-            <div className="grid grid-cols-2 gap-3">
-              <GlassInput
-                label="Label Width (mm)"
-                type="number"
-                value={settings.barcodeConfig.labelWidthMm}
-                onChange={(e) =>
-                  setSettings({
-                    ...settings,
-                    barcodeConfig: {
-                      ...settings.barcodeConfig,
-                      labelWidthMm: parseInt(e.target.value) || 50,
-                    },
-                  })
-                }
-              />
-              <GlassInput
-                label="Label Height (mm)"
-                type="number"
-                value={settings.barcodeConfig.labelHeightMm}
-                onChange={(e) =>
-                  setSettings({
-                    ...settings,
-                    barcodeConfig: {
-                      ...settings.barcodeConfig,
-                      labelHeightMm: parseInt(e.target.value) || 25,
-                    },
-                  })
-                }
-              />
-            </div>
+        <TagStudioTab settings={settings} onChange={setSettings} />
+      )}
 
-            <div className="space-y-2 pt-2 border-t border-white/[0.04]">
-              <span className="text-[11px] font-semibold text-[var(--text-tertiary)] uppercase block">
-                Fields Printed on Barcode Tag
-              </span>
-              {[
-                { key: "showGrossWeight", label: "Gross Weight (e.g. 15.420g)" },
-                { key: "showNetWeight", label: "Net Metal Weight (e.g. 14.800g)" },
-                { key: "showPurity", label: "Karat & Purity Mark (e.g. 22K 916)" },
-                { key: "showHuid", label: "BIS Laser HUID Identifier" },
-                { key: "showPriceEstimate", label: "Show Selling Price (Uncheck to hide from customers)" },
-              ].map((toggle) => (
-                <label key={toggle.key} className="flex items-center gap-2.5 text-xs text-[var(--text-primary)] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={(settings.barcodeConfig as any)[toggle.key]}
-                    onChange={(e) =>
-                      setSettings({
-                        ...settings,
-                        barcodeConfig: {
-                          ...settings.barcodeConfig,
-                          [toggle.key]: e.target.checked,
-                        },
-                      })
-                    }
-                    className="accent-[#C5A059] rounded"
-                  />
-                  <span>{toggle.label}</span>
-                </label>
-              ))}
-            </div>
-          </div>
-
-          <div className="p-6 rounded-2xl bg-[var(--surface-primary)] border border-white/[0.06] flex flex-col justify-between">
-            <div>
-              <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-tertiary)] block mb-3">
-                Live Tag Layout Preview (Thermal 50×25mm)
-              </span>
-              <div className="p-4 rounded-xl bg-white text-black font-sans shadow-lg max-w-xs mx-auto border border-gray-300">
-                <div className="flex justify-between items-start border-b border-gray-400 pb-1">
-                  <div className="font-black text-xs tracking-tight">{settings.businessName.toUpperCase()}</div>
-                  <div className="text-[9px] font-mono bg-black text-white px-1 rounded font-bold">22K 916</div>
-                </div>
-                <div className="py-2 text-center">
-                  <div className="font-mono text-sm tracking-widest font-black">||| | ||||| || |||</div>
-                  <div className="text-[9px] font-mono tracking-wider text-gray-700">8901840001 · RNG-22K-084</div>
-                </div>
-                <div className="flex justify-between text-[10px] font-semibold border-t border-gray-300 pt-1">
-                  <span>Gr: 15.420g</span>
-                  <span>Net: 14.800g</span>
-                </div>
-                <div className="text-[8px] text-gray-600 flex justify-between mt-0.5">
-                  <span>HUID: AR8842</span>
-                  <span>Jaipur Sarafa</span>
-                </div>
-              </div>
-            </div>
-            <p className="text-[11px] text-[var(--text-tertiary)] text-center mt-4">
-              Compatible with standard TSC, Zebra, and Citizen 203 DPI thermal jewellery tag printers.
-            </p>
-          </div>
-        </div>
+      {activeTab === "experience" && (
+        <ExperienceStudioTab settings={settings} onChange={setSettings} />
       )}
 
       {/* ============================================================== */}

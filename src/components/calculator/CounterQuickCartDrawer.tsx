@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { InvoiceLineItem, OldGoldExchangeItem, CustomerProfile } from "../../modules/invoicing/types";
 import { Customer } from "../../modules/customers/types";
 import { formatINR, formatGrams } from "../../lib/formatters";
+import { useShowroomOptional } from "../../context/ShowroomContext";
 import { GlassButton } from "../glass/GlassButton";
 import { GlassInput } from "../glass/GlassInput";
 import { GlassBadge } from "../glass/GlassBadge";
@@ -104,15 +105,24 @@ export const CounterQuickCartDrawer: React.FC<CounterQuickCartDrawerProps> = ({
   const totalPaidCalc = cashVal + upiVal + cardVal;
   const balanceRemaining = Math.max(0, grandTotal - totalPaidCalc);
 
+  const showroomCtx = useShowroomOptional();
+  const liveSettings = showroomCtx?.showroomSettings;
+  const resolvedShopName = liveSettings?.businessName || shopName;
+  const waCfg = liveSettings?.experienceConfig?.whatsAppConfig;
+
   const handleShareWhatsAppCart = () => {
     const cleanPhone = custPhone.replace(/[^0-9]/g, "");
+    const includeWeights = waCfg?.includeItemizedWeights ?? true;
     const itemsList = items
-      .map(
-        (i, idx) =>
-          `${idx + 1}. ${i.name} (${i.grossWeight}g ${i.purity}) - ${formatINR(i.totalBeforeTax)}`
+      .map((i, idx) =>
+        includeWeights
+          ? `${idx + 1}. ${i.name} (${i.grossWeight}g ${i.purity}) - ${formatINR(i.totalBeforeTax)}`
+          : `${idx + 1}. ${i.name} - ${formatINR(i.totalBeforeTax)}`
       )
       .join("\n");
-    const msg = `*Jewellery Estimate · ${shopName}*\n${itemsList}\n*Total Payable: ${formatINR(grandTotal)}*\n_Valid for today._`;
+    const banner = waCfg?.festiveBannerText?.trim() ? `\n${waCfg.festiveBannerText.trim()}` : "";
+    const maps = waCfg?.storeMapsLink?.trim() ? `\nVisit Showroom: ${waCfg.storeMapsLink.trim()}` : "";
+    const msg = `*Jewellery Estimate · ${resolvedShopName}*\n${itemsList}\n*Total Payable: ${formatINR(grandTotal)}*${banner}${maps}\n_Valid for today._`;
     const target = cleanPhone.length === 10 ? "91" + cleanPhone : cleanPhone || "";
     const url = target
       ? `https://wa.me/${target}?text=${encodeURIComponent(msg)}`

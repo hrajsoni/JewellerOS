@@ -12,8 +12,8 @@
  *    - Right Wing: Gross Wt, Net Wt, Making Charges, HUID
  */
 
-export type CanonicalTagType = 'butterfly_50x25' | 'dumbbell_38x25';
-export type ThermalTagType = CanonicalTagType | 'butterfly' | 'dumbbell';
+export type CanonicalTagType = 'butterfly_50x25' | 'dumbbell_38x25' | 'box_60x40';
+export type ThermalTagType = CanonicalTagType | 'butterfly' | 'dumbbell' | 'box';
 
 export interface TagDimensionsMm {
   width: number;
@@ -92,6 +92,21 @@ export const THERMAL_TAG_PRESETS: Record<CanonicalTagType, TagPresetConfig> = {
     rightWingFields: ['grossWeight', 'netWeight', 'makingCharges', 'huid', 'purityBadge'],
     marginMm: 0,
   },
+  box_60x40: {
+    name: '60x40mm Bridal & Tray Card',
+    description: 'Wide showroom tray and bridal box label with spacious specs & price block',
+    targetUse: 'Bridal Sets, Necklace Boxes, Velvet Trays, Heavy Showpieces',
+    dimensionsMm: {
+      width: 60,
+      height: 40,
+      leftWingWidth: 28,
+      bridgeWidth: 4,
+      rightWingWidth: 28,
+    },
+    leftWingFields: ['barcode', 'productCode', 'shopName', 'purityBadge', 'hsn'],
+    rightWingFields: ['grossWeight', 'netWeight', 'stoneWeight', 'makingCharges', 'huid'],
+    marginMm: 0,
+  },
 };
 
 /**
@@ -101,6 +116,9 @@ export function normalizeTagType(tagType: ThermalTagType | string): CanonicalTag
   const normalized = tagType.toLowerCase().trim();
   if (normalized === 'dumbbell' || normalized === 'dumbbell_38x25' || normalized.includes('38x25')) {
     return 'dumbbell_38x25';
+  }
+  if (normalized === 'box' || normalized === 'box_60x40' || normalized.includes('60x40')) {
+    return 'box_60x40';
   }
   return 'butterfly_50x25';
 }

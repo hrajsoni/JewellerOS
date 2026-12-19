@@ -113,3 +113,23 @@ export async function generateCode128PngDataUrl(
     throw err;
   }
 }
+
+/**
+ * Generates an SVG string representation of a QR code (for smart jewellery tags & UPI bill QRs).
+ */
+export async function generateQrSvg(text: string, scale: number = 3): Promise<string> {
+  if (typeof text !== 'string' || text.trim().length === 0) {
+    throw new Error('QR payload cannot be empty');
+  }
+  try {
+    const svg = (bwipjs as any).toSVG({
+      bcid: 'qrcode',
+      text: text.trim(),
+      scale,
+      eclevel: 'M',
+    });
+    return Promise.resolve(svg);
+  } catch (err) {
+    return Promise.reject(err);
+  }
+}

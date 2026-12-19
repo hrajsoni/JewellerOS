@@ -9,15 +9,25 @@ import { saveShowroomSettings } from "../../modules/settings/store";
 import { neonApi } from "../../lib/neonApi";
 
 function SettingsContent() {
-  const { showroomSettings, activeTenant, refreshData, setGoldRate, setSilverRate } = useShowroom();
+  const {
+    showroomSettings,
+    updateShowroomSettingsLocal,
+    activeTenant,
+    refreshData,
+    setGoldRate,
+    setSilverRate,
+    setThemeMode,
+  } = useShowroom();
 
   const handleSettingsUpdated = async (updated: ShowroomMasterSettings) => {
-    const res = await neonApi.updateSettings(updated);
-    if (!res) {
-      saveShowroomSettings(updated, activeTenant.id);
+    saveShowroomSettings(updated, activeTenant.id);
+    updateShowroomSettingsLocal(updated);
+    if (updated.experienceConfig?.defaultThemeId) {
+      setThemeMode(updated.experienceConfig.defaultThemeId);
     }
     if (updated.defaultGoldRate24k > 0) setGoldRate(updated.defaultGoldRate24k);
     if (updated.defaultSilverRateKg > 0) setSilverRate(updated.defaultSilverRateKg);
+    await neonApi.updateSettings(updated);
     await refreshData();
   };
 

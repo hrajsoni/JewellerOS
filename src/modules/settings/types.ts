@@ -11,6 +11,52 @@ import { StaffMember, StaffPaymentRecord } from "../staff/types";
 
 export type PaperSize = "A4" | "thermal_80mm" | "thermal_58mm";
 
+export type BrandIconId =
+  | "none"
+  | "diamond"
+  | "crown"
+  | "gem"
+  | "sparkles"
+  | "shield"
+  | "scale"
+  | "sun"
+  | "lotus";
+
+export type BrandFrameShape = "shield" | "circle" | "octagon" | "square" | "none";
+export type BrandFontStyle = "royal_serif" | "heritage_bold" | "modern_sans" | "condensed";
+export type BrandPresetPack =
+  | "royal_heritage"
+  | "modern_minimal"
+  | "temple_gold"
+  | "sarafa_bullion";
+
+export interface BrandLogoConfig {
+  mode: "auto_crest" | "uploaded";
+  iconId: BrandIconId;
+  frameShape: BrandFrameShape;
+  fontStyle: BrandFontStyle;
+  accentColor: string;
+  presetPack: BrandPresetPack;
+  uploadedLogoDataUrl?: string;
+  monochromeThermal?: boolean;
+}
+
+export type BillTemplateId =
+  | "classic_heritage"
+  | "modern_minimal"
+  | "counter_thermal"
+  | "detailed_ledger";
+
+export type BillHeaderAlignment = "left" | "center" | "split";
+export type InvoiceRoundingRule = "nearest_1" | "nearest_5" | "nearest_10" | "exact";
+
+export interface BillCustomField {
+  id: string;
+  label: string;
+  value: string;
+  placement: "header" | "customer" | "footer";
+}
+
 export interface BankPaymentDetails {
   accountName: string;
   bankName: string;
@@ -30,7 +76,42 @@ export interface InvoicePrintConfig {
   defaultPaymentTermsDays: number;
   termsAndConditions: string[];
   bankDetails: BankPaymentDetails;
+  // Flexible owner bill customizer fields
+  templateId?: BillTemplateId;
+  headerAlignment?: BillHeaderAlignment;
+  headerBadgeText?: string;
+  customHeaderNote?: string;
+  customFooterNote?: string;
+  signatureLabel?: string;
+  signatureImageDataUrl?: string;
+  bilingualMode?: boolean;
+  showWatermark?: boolean;
+  showUpiQr?: boolean;
+  showBankDetails?: boolean;
+  showDeclaration?: boolean;
+  showTagline?: boolean;
+  showGstin?: boolean;
+  showBisLicense?: boolean;
+  showCustomerPhone?: boolean;
+  showCustomerCity?: boolean;
+  showCustomerGstin?: boolean;
+  showPurityColumn?: boolean;
+  showGrossWeightColumn?: boolean;
+  showStoneWeightColumn?: boolean;
+  showNetWeightColumn?: boolean;
+  showWastageColumn?: boolean;
+  showRateColumn?: boolean;
+  showMakingColumn?: boolean;
+  showHsnColumn?: boolean;
+  customFields?: BillCustomField[];
+  estimatePrefix?: string;
+  girviPrefix?: string;
+  creditNotePrefix?: string;
+  roundingRule?: InvoiceRoundingRule;
 }
+
+export type TagShapePreset = "butterfly_50x25" | "dumbbell_38x25" | "box_60x40";
+export type TagLayoutMode = "barcode_standard" | "qr_smart" | "minimal_showroom";
 
 export interface BarcodeLabelConfig {
   labelWidthMm: number;
@@ -40,6 +121,37 @@ export interface BarcodeLabelConfig {
   showPurity: boolean;
   showHuid: boolean;
   showPriceEstimate: boolean;
+  // Visual tag designer extensions
+  tagShapePreset?: TagShapePreset;
+  tagLayoutMode?: TagLayoutMode;
+  leftWingFields?: string[];
+  rightWingFields?: string[];
+  showShopLogoOnTag?: boolean;
+  showSecretCostCode?: boolean;
+  secretCostCipher?: string;
+}
+
+export interface WhatsAppShareConfig {
+  includeItemizedWeights: boolean;
+  includeMakingBreakdown: boolean;
+  storeMapsLink: string;
+  googleReviewLink: string;
+  festiveBannerText: string;
+}
+
+export interface ReminderTemplatesConfig {
+  udharDue: string;
+  girviInterest: string;
+  repairReady: string;
+}
+
+export interface ShowroomExperienceConfig {
+  rateDisplayUnit: "per_10g" | "per_1g";
+  customPurityLabels: Record<string, string>;
+  whatsAppConfig: WhatsAppShareConfig;
+  reminderTemplates: ReminderTemplatesConfig;
+  defaultThemeId: "light" | "dark" | "emerald" | "sapphire";
+  pinnedQuickActions: string[];
 }
 
 export interface BranchConfig {
@@ -85,6 +197,8 @@ export interface ShowroomMasterSettings {
   defaultMakingPercentage: number;
   printConfig: InvoicePrintConfig;
   barcodeConfig: BarcodeLabelConfig;
+  brandLogoConfig?: BrandLogoConfig;
+  experienceConfig?: ShowroomExperienceConfig;
   branches: BranchConfig[];
   cloudBackup?: CloudBackupConfig;
   updatedAt: string;

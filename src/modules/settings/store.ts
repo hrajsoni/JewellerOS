@@ -3,6 +3,13 @@ import {
   BackupDataSnapshot,
   CloudBackupConfig,
 } from "./types";
+import {
+  getDefaultBrandLogoConfig,
+  getDefaultExperienceConfig,
+  getExtendedPrintDefaults,
+  getExtendedBarcodeDefaults,
+  mergeWithCustomizationDefaults,
+} from "./customization";
 import { getSavedInvoices, saveInvoicesDirect } from "../invoicing/store";
 import { getSavedStock, saveStockItems } from "../inventory/store";
 import { getSavedCustomers, saveCustomers } from "../customers/store";
@@ -93,6 +100,7 @@ export function getDefaultShowroomSettings(tenantId: string = "default"): Showro
     defaultSilverRateKg: 95000,
     defaultMakingPercentage: 15,
     printConfig: {
+      ...getExtendedPrintDefaults(),
       paperSize: "A4",
       invoicePrefix: "INV-2026-",
       invoiceStartNumber: 1001,
@@ -116,6 +124,7 @@ export function getDefaultShowroomSettings(tenantId: string = "default"): Showro
       },
     },
     barcodeConfig: {
+      ...getExtendedBarcodeDefaults(),
       labelWidthMm: 50,
       labelHeightMm: 25,
       showGrossWeight: true,
@@ -124,6 +133,8 @@ export function getDefaultShowroomSettings(tenantId: string = "default"): Showro
       showHuid: true,
       showPriceEstimate: false, // Sales staff counter tags hide selling price
     },
+    brandLogoConfig: getDefaultBrandLogoConfig(),
+    experienceConfig: getDefaultExperienceConfig(),
     branches: [
       {
         branchCode: "MAIN-01",
@@ -166,7 +177,7 @@ export function getSavedSettings(tenantId?: string): ShowroomMasterSettings {
     return defaultSettings;
   }
   try {
-    return JSON.parse(raw);
+    return mergeWithCustomizationDefaults(getDefaultShowroomSettings(tenantId), JSON.parse(raw));
   } catch {
     return getDefaultShowroomSettings(tenantId);
   }

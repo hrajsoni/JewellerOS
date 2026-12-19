@@ -13,6 +13,7 @@ import {
   SilverRateUnit,
 } from "../../modules/pricing/types";
 import { formatINR, formatGrams } from "../../lib/formatters";
+import { useShowroomOptional } from "../../context/ShowroomContext";
 import { GlassButton } from "../glass/GlassButton";
 import { GlassInput } from "../glass/GlassInput";
 import { GlassDialog } from "../glass/GlassDialog";
@@ -97,6 +98,9 @@ export const CounterCalculator: React.FC<CounterCalculatorProps> = ({
   customers = [],
   shopName = "Sandhya Jewellers",
 }) => {
+  const ctx = useShowroomOptional();
+  const activeShop = ctx?.showroomSettings?.businessName || shopName;
+  const waCfg = ctx?.showroomSettings?.experienceConfig?.whatsAppConfig;
   // Mode: Gold or Silver
   const [metal, setMetal] = useState<MetalType>("gold");
   const [isCartDrawerOpen, setIsCartDrawerOpen] = useState(false);
@@ -1245,7 +1249,22 @@ Fine Gold Eq (24ct): ${formatGrams(calculationResult.fineWeight)} = ${formatINR(
                 variant="primary"
                 onClick={() => {
                   const cleanPhone = whatsAppPhone.replace(/[^0-9]/g, "");
-                  const msg = `*Jewellery Estimate · ${shopName}*\nItem: ${productName}\nWeight: ${grossWeight}g (Net: ${calculationResult.billableWeight.toFixed(3)}g)\nPurity: ${metal === "gold" ? goldPurity : silverPurity}\nMetal Rate: ₹${metal === "gold" ? goldRate : silverRate}\nMaking Charges: ₹${calculationResult.makingCharges.toFixed(0)}\n*Total Estimate: ${formatINR(calculationResult.finalSellingPrice)}*\n_Valid for today._`;
+                  const parts = [
+                    waCfg?.festiveBannerText ? `_${waCfg.festiveBannerText}_` : "",
+                    `*Jewellery Estimate · ${activeShop}*`,
+                    `Item: ${productName}`,
+                    waCfg?.includeItemizedWeights !== false
+                      ? `Weight: ${grossWeight}g (Net: ${calculationResult.billableWeight.toFixed(3)}g) · Purity: ${metal === "gold" ? goldPurity : silverPurity}`
+                      : "",
+                    `Metal Rate: ₹${metal === "gold" ? goldRate : silverRate}`,
+                    waCfg?.includeMakingBreakdown !== false
+                      ? `Making Charges: ₹${calculationResult.makingCharges.toFixed(0)}`
+                      : "",
+                    `*Total Estimate: ${formatINR(calculationResult.finalSellingPrice)}*`,
+                    waCfg?.storeMapsLink ? `Visit Us: ${waCfg.storeMapsLink}` : "",
+                    `_Valid for today._`,
+                  ].filter(Boolean);
+                  const msg = parts.join("\n");
                   const url = `https://wa.me/${cleanPhone.length === 10 ? "91" + cleanPhone : cleanPhone}?text=${encodeURIComponent(msg)}`;
                   window.open(url, "_blank");
                   setIsWhatsAppModalOpen(false);
