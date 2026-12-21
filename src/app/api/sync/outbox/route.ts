@@ -1,7 +1,11 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { ensureBusinessRecord } from '@/lib/prismaBusinessHelper';
-import { extractSessionFromRequest } from '@/lib/authSessionHelper';
+import {
+  requirePermission,
+  requireBranchScope,
+  authErrorResponse,
+} from '@/lib/authSessionHelper';
 import {
   processServerOutboxBatch,
   type ServerSyncMutationInput,
@@ -9,11 +13,10 @@ import {
 
 /**
  * Next.js API Route handler for /api/sync/outbox.
- * Validates authentication session and businessId, then runs batch sync.
+ * Validates authentication session, permission, businessId, and branch scope, then runs batch sync.
  */
 export async function POST(request: Request) {
   try {
-    // Parse request body
     let body: any = {};
     try {
       body = await request.json();
@@ -21,17 +24,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Invalid JSON request payload.' }, { status: 400 });
     }
 
-    // 1. Session & BusinessId Extraction (Strict cryptographic check)
-    const session = extractSessionFromRequest(request, body);
-
-    if (!session || !session.businessId) {
-      return NextResponse.json(
-        { error: 'Unauthorized: Active session and businessId are required.' },
-        { status: 401 }
-      );
-    }
-
+    const session = await requirePermission(request, 'FINALIZE_RETAIL_BILL', body);
     const targetBusinessId = session.businessId;
+    const scopedBranchId = await requireBranchScope(request, session, body);
 
     if (targetBusinessId) {
       try {
@@ -39,7 +34,6 @@ export async function POST(request: Request) {
       } catch {}
     }
 
-    // Normalize mutations input
     let mutations: ServerSyncMutationInput[] = [];
     if (Array.isArray(body)) {
       mutations = body;
@@ -60,6 +54,7 @@ export async function POST(request: Request) {
     const { syncedCount, results } = await processServerOutboxBatch(mutations, {
       session,
       businessId: targetBusinessId,
+      branchId: scopedBranchId,
       prismaClient: prisma,
     });
 
@@ -69,6 +64,14 @@ export async function POST(request: Request) {
       results,
     });
   } catch (err: any) {
+    if (String(err?.message || '').startsWith('Authentication Required:')) {
+      return NextResponse.json(
+        { error: 'Unauthorized: Active session and businessId are required.' },
+        { status: 401 }
+      );
+    }
+    const authErr = authErrorResponse(err);
+    if (authErr) return authErr;
     return NextResponse.json(
       {
         error: 'Internal server error while processing sync outbox.',

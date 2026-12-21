@@ -111,9 +111,10 @@ export function parseFacetedSearchParams(
  */
 export function buildFacetedSearchWhereClause(options: {
   businessId: string;
+  branchId?: string | null;
   params: FacetedSearchParams;
 }): Prisma.StockItemWhereInput {
-  const { businessId, params } = options;
+  const { businessId, branchId, params } = options;
 
   if (!businessId || typeof businessId !== "string" || !businessId.trim()) {
     throw new Error(
@@ -123,6 +124,7 @@ export function buildFacetedSearchWhereClause(options: {
 
   const where: Prisma.StockItemWhereInput = {
     businessId: businessId.trim(),
+    ...(branchId ? { branchId: branchId.trim() } : {}),
   };
 
   // 1. Multi-attribute text search (q)

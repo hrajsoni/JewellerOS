@@ -4,31 +4,27 @@ import {
   parseFacetedSearchParams,
   buildFacetedSearchWhereClause,
   buildFacets,
-  extractSessionContext,
 } from "@/lib/search/facetedSearch";
+import {
+  requireMerchantSession,
+  getSessionPermissions,
+  requireBranchScope,
+  authErrorResponse,
+} from "@/lib/authSessionHelper";
+import { redactRawStockForPermissions } from "@/lib/prismaMappers";
 
 export async function GET(request: Request) {
   try {
-    // 1. Enforce strict tenant isolation: extract session context
-    const session = extractSessionContext(request);
-    if (!session || !session.businessId) {
-      return NextResponse.json(
-        {
-          error:
-            "Unauthorized: Missing authenticated session context. Client must provide a valid session cookie or token.",
-        },
-        { status: 401 }
-      );
-    }
+    const session = await requireMerchantSession(request);
+    const businessId = session.businessId;
+    const perms = getSessionPermissions(session);
+    const branchId = await requireBranchScope(request, session);
 
-    const { businessId } = session;
-
-    // 2. Parse query parameters
     const params = parseFacetedSearchParams(request.url);
 
-    // 3. Build Prisma where clause with strictly injected businessId
     const where = buildFacetedSearchWhereClause({
       businessId,
+      branchId,
       params,
     });
 
@@ -36,7 +32,6 @@ export async function GET(request: Request) {
     const limit = params.limit || 50;
     const skip = (page - 1) * limit;
 
-    // 4. Concurrently query filtered items, total count, and facet pool for this tenant
     const [items, totalCount, allTenantStock] = await Promise.all([
       prisma.stockItem.findMany({
         where,
@@ -54,7 +49,7 @@ export async function GET(request: Request) {
       }),
       prisma.stockItem.count({ where }),
       prisma.stockItem.findMany({
-        where: { businessId },
+        where: { businessId, ...(branchId ? { branchId } : {}) },
         select: {
           metal: true,
           purityKey: true,
@@ -68,15 +63,17 @@ export async function GET(request: Request) {
       }),
     ]);
 
-    // 5. Build facets across the tenant stock inventory
     const facets = buildFacets(allTenantStock);
+    const sanitizedItems = items.map((row) => redactRawStockForPermissions(row, perms));
 
     return NextResponse.json({
-      items,
+      items: sanitizedItems,
       totalCount,
       facets,
     });
   } catch (error) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
     return NextResponse.json(
       {
         error: "Failed to perform faceted product search.",

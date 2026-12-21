@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { mapDbCustomer } from "@/lib/prismaMappers";
-import { ensureBusinessRecord, adjustAccountBalance, normalizeGstin, postBalancedJournalEntry } from "@/lib/prismaBusinessHelper";
+import { ensureBusinessRecord, normalizeGstin, postBalancedJournalEntry } from "@/lib/prismaBusinessHelper";
 import { resolveRequestBusinessId, requirePermission, authErrorResponse } from "@/lib/authSessionHelper";
 import { checkFeatureAccess } from "@/lib/entitlements/service";
 

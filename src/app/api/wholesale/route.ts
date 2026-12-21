@@ -4,12 +4,17 @@ import { Prisma } from "@prisma/client";
 import { mapDbMemo, mapDbB2BPartner, mapDbStockItem } from "@/lib/prismaMappers";
 import { encodeMemoNotesWithLenDen, decodeMemoNotesWithLenDen, LenDenSoldLine, LenDenSettlementRecord } from "@/modules/wholesale/types";
 import { ensureBusinessRecord, postBalancedJournalEntry } from "@/lib/prismaBusinessHelper";
-import { resolveRequestBusinessId, requireMerchantBusinessId, authErrorResponse } from "@/lib/authSessionHelper";
+import {
+  requirePermission,
+  requireAnyPermission,
+  authErrorResponse,
+} from "@/lib/authSessionHelper";
 import { checkFeatureAccess, checkUsageLimit } from "@/lib/entitlements/service";
 
 export async function GET(request: Request) {
   try {
-    const tenantId = await resolveRequestBusinessId(request);
+    const session = await requireAnyPermission(request, ["VIEW_PURCHASE_COSTS", "MANAGE_INVENTORY"]);
+    const tenantId = session.businessId;
 
     const [memos, partners] = await Promise.all([
       prisma.consignmentMemo.findMany({
@@ -43,14 +48,14 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const resolvedBusinessId = await resolveRequestBusinessId(request, body);
-    if (body?.businessId && body.businessId !== resolvedBusinessId) {
+    const session = await requirePermission(request, "MANAGE_INVENTORY", body);
+    const businessId = session.businessId;
+    if (body?.businessId && body.businessId !== businessId) {
       return NextResponse.json(
         { error: "Cross-tenant businessId mismatch is strictly forbidden." },
         { status: 403 }
       );
     }
-    const businessId = resolvedBusinessId;
     const { action, payload = {} } = body;
 
     const access = await checkFeatureAccess(businessId, "module.consignment");
@@ -380,7 +385,8 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const body = await request.json();
-    const businessId = await requireMerchantBusinessId(request, body);
+    const session = await requirePermission(request, "MANAGE_INVENTORY", body);
+    const businessId = session.businessId;
 
     const access = await checkFeatureAccess(businessId, "module.consignment");
     if (!access.allowed) {

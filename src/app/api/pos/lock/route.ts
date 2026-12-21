@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireMerchantBusinessId } from "@/lib/authSessionHelper";
+import prisma from "@/lib/prisma";
+import {
+  requireMerchantSession,
+  requireBranchScope,
+  authErrorResponse,
+} from "@/lib/authSessionHelper";
 import {
   acquireItemCartLock,
   releaseItemCartLock,
@@ -8,12 +13,27 @@ import {
 
 export async function POST(req: NextRequest) {
   try {
-    const businessId = await requireMerchantBusinessId(req);
     const body = await req.json();
+    const session = await requireMerchantSession(req, body);
+    const businessId = session.businessId;
+    const branchId = await requireBranchScope(req, session, body);
     const { action, barcode, counterId, staffName, ttlSeconds } = body;
 
     if (!barcode) {
       return NextResponse.json({ error: "Barcode is required" }, { status: 400 });
+    }
+
+    if (branchId) {
+      const stockItem = await prisma.stockItem.findUnique({
+        where: { businessId_barcode: { businessId, barcode: String(barcode).trim() } },
+        select: { branchId: true },
+      });
+      if (stockItem?.branchId && stockItem.branchId !== branchId) {
+        return NextResponse.json(
+          { error: `Security Exception: Cross-branch cart lock denied for branch '${stockItem.branchId}'.` },
+          { status: 403 }
+        );
+      }
     }
 
     if (action === "status") {
@@ -41,6 +61,8 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(result, { status: result.success ? 200 : 409 });
   } catch (error: any) {
+    const authErr = authErrorResponse(error);
+    if (authErr) return authErr;
     if (error.message === "UNAUTHORIZED_NO_SESSION" || error.message?.includes("Merchant session required")) {
       return NextResponse.json({ error: "Unauthorized merchant session" }, { status: 401 });
     }

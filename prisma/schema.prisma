@@ -54,6 +54,10 @@ model Business {
   staffPayments          StaffPayment[]
   showroomMasterSettings ShowroomMasterSettings?
   mediaAssets            MediaAsset[]
+  businessSequences      BusinessSequence[]
+  girviPayments          GirviPayment[]
+  servicePayments        ServicePayment[]
+  staffSalaryPeriods     StaffSalaryPeriod[]
   entitlementVersion     Int                    @default(1)
   subscriptions          BusinessSubscription[]
   entitlementOverrides   EntitlementOverride[]
@@ -584,27 +588,31 @@ model Supplier {
 // ==========================================
 
 model PurchaseInvoice {
-  id            String         @id @default(cuid())
-  businessId    String
-  supplierId    String
-  invoiceNumber String         @db.VarChar(50)
-  invoiceDate   DateTime       @default(now()) @db.Timestamptz
-  supplierName  String         @db.VarChar(100)
-  itemsSubtotal Decimal        @db.Decimal(12, 2)
-  totalMaking   Decimal        @default(0) @db.Decimal(12, 2)
-  totalGst      Decimal        @default(0) @db.Decimal(12, 2)
-  grandTotal    Decimal        @db.Decimal(12, 2)
-  amountPaid    Decimal        @default(0) @db.Decimal(12, 2)
-  balanceDue    Decimal        @default(0) @db.Decimal(12, 2)
-  paymentMethod String         @default("Cash") @db.VarChar(30)
-  status        String         @default("paid") @db.VarChar(20)
-  createdAt     DateTime       @default(now()) @db.Timestamptz
+  id             String         @id @default(cuid())
+  businessId     String
+  supplierId     String
+  invoiceNumber  String         @db.VarChar(50)
+  invoiceDate    DateTime       @default(now()) @db.Timestamptz
+  supplierName   String         @db.VarChar(100)
+  itemsSubtotal  Decimal        @db.Decimal(12, 2)
+  totalMaking    Decimal        @default(0) @db.Decimal(12, 2)
+  totalGst       Decimal        @default(0) @db.Decimal(12, 2)
+  grandTotal     Decimal        @db.Decimal(12, 2)
+  amountPaid     Decimal        @default(0) @db.Decimal(12, 2)
+  balanceDue     Decimal        @default(0) @db.Decimal(12, 2)
+  paymentMethod  String         @default("Cash") @db.VarChar(30)
+  status         String         @default("paid") @db.VarChar(20)
+  idempotencyKey String?        @db.VarChar(100)
+  voucherNumber  String?        @db.VarChar(50)
+  createdById    String?
+  createdAt      DateTime       @default(now()) @db.Timestamptz
 
   business      Business       @relation(fields: [businessId], references: [id], onDelete: Restrict)
   supplier      Supplier       @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   items         PurchaseItem[]
 
   @@unique([businessId, invoiceNumber])
+  @@unique([businessId, idempotencyKey])
   @@map("purchase_invoices")
 }
 
@@ -630,18 +638,22 @@ model PurchaseItem {
 }
 
 model SupplierPayment {
-  id           String    @id @default(cuid())
-  businessId   String
-  supplierId   String
-  amount       Decimal   @db.Decimal(12, 2)
-  method       String    @db.VarChar(30)
-  referenceNo  String?   @db.VarChar(100)
-  date         DateTime  @default(now()) @db.Timestamptz
-  notes        String?   @db.Text
+  id             String    @id @default(cuid())
+  businessId     String
+  supplierId     String
+  amount         Decimal   @db.Decimal(12, 2)
+  method         String    @db.VarChar(30)
+  referenceNo    String?   @db.VarChar(100)
+  date           DateTime  @default(now()) @db.Timestamptz
+  notes          String?   @db.Text
+  voucherNumber  String?   @db.VarChar(50)
+  idempotencyKey String?   @db.VarChar(100)
+  createdById    String?
 
-  business     Business  @relation(fields: [businessId], references: [id], onDelete: Restrict)
-  supplier     Supplier  @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  business       Business  @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  supplier       Supplier  @relation(fields: [supplierId], references: [id], onDelete: Restrict)
 
+  @@unique([businessId, idempotencyKey])
   @@map("supplier_payments")
 }
 
@@ -761,10 +773,15 @@ model KarigarTransaction {
   ornamentName    String?        @db.VarChar(100)
   labourAmount    Decimal?       @db.Decimal(10, 2)
   paymentAmount   Decimal?       @db.Decimal(10, 2)
+  paymentMode     String?        @db.VarChar(30)
+  voucherNumber   String?        @db.VarChar(50)
+  idempotencyKey  String?        @db.VarChar(100)
+  createdById     String?
   notes           String?        @db.Text
 
-  karigar         Karigar        @relation(fields: [karigarId], references: [id], onDelete: Cascade)
+  karigar         Karigar        @relation(fields: [karigarId], references: [id], onDelete: Restrict)
 
+  @@unique([karigarId, idempotencyKey])
   @@index([karigarId, date(sort: Desc)])
   @@map("karigar_transactions")
 }
@@ -834,14 +851,42 @@ model GirviLoan {
   totalInterestPaid   Decimal           @default(0) @db.Decimal(12, 2)
   notes               String?           @db.Text
 
+  idempotencyKey      String?           @db.VarChar(100)
+  voucherNumber       String?           @db.VarChar(50)
+  createdById         String?
+
   business            Business          @relation(fields: [businessId], references: [id], onDelete: Restrict)
   customer            Customer?         @relation(fields: [customerId], references: [id], onDelete: SetNull)
   pledgedOrnaments    PledgedOrnament[]
+  payments            GirviPayment[]
 
   @@unique([businessId, loanNumber])
+  @@unique([businessId, idempotencyKey])
   @@index([businessId, status])
   @@index([businessId, packetNumber])
   @@map("girvi_loans")
+}
+
+model GirviPayment {
+  id             String    @id @default(cuid())
+  businessId     String
+  girviLoanId    String
+  action         String    @default("repay") @db.VarChar(20)
+  principalPaid  Decimal   @default(0) @db.Decimal(12, 2)
+  interestPaid   Decimal   @default(0) @db.Decimal(12, 2)
+  paymentMode    String    @default("Cash") @db.VarChar(30)
+  voucherNumber  String?   @db.VarChar(50)
+  idempotencyKey String?   @db.VarChar(100)
+  paidAt         DateTime  @default(now()) @db.Timestamptz
+  notes          String?   @db.Text
+  createdById    String?
+
+  business       Business  @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  girviLoan      GirviLoan @relation(fields: [girviLoanId], references: [id], onDelete: Restrict)
+
+  @@unique([businessId, idempotencyKey])
+  @@index([girviLoanId, paidAt(sort: Desc)])
+  @@map("girvi_payments")
 }
 
 model PledgedOrnament {
@@ -863,51 +908,78 @@ model PledgedOrnament {
 // ==========================================
 
 model RepairJob {
-  id                 String    @id @default(cuid())
-  businessId         String
-  customerId         String?
-  repairNumber       String    @db.VarChar(50)
-  customerName       String    @db.VarChar(100)
-  customerPhone      String    @db.VarChar(20)
-  ornamentName       String    @db.VarChar(150)
-  intakeGrossWeight  Decimal   @db.Decimal(10, 3)
-  problemDescription String    @db.Text
-  estimatedCost      Decimal   @db.Decimal(10, 2)
-  advancePaid        Decimal   @default(0) @db.Decimal(10, 2)
-  status             String    @default("received") @db.VarChar(30)
-  intakeDate         DateTime  @default(now()) @db.Timestamptz
-  deliveryPromiseDate DateTime @db.Timestamptz
-  deliveredAt        DateTime? @db.Timestamptz
+  id                  String           @id @default(cuid())
+  businessId          String
+  customerId          String?
+  repairNumber        String           @db.VarChar(50)
+  customerName        String           @db.VarChar(100)
+  customerPhone       String           @db.VarChar(20)
+  ornamentName        String           @db.VarChar(150)
+  intakeGrossWeight   Decimal          @db.Decimal(10, 3)
+  problemDescription  String           @db.Text
+  estimatedCost       Decimal          @db.Decimal(10, 2)
+  finalCost           Decimal?         @db.Decimal(10, 2)
+  advancePaid         Decimal          @default(0) @db.Decimal(10, 2)
+  status              String           @default("received") @db.VarChar(30)
+  intakeDate          DateTime         @default(now()) @db.Timestamptz
+  deliveryPromiseDate DateTime         @db.Timestamptz
+  deliveredAt         DateTime?        @db.Timestamptz
 
-  business           Business  @relation(fields: [businessId], references: [id], onDelete: Restrict)
-  customer           Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  business            Business         @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  customer            Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  payments            ServicePayment[]
 
   @@unique([businessId, repairNumber])
   @@map("repair_jobs")
 }
 
 model CustomBookingOrder {
-  id                   String   @id @default(cuid())
+  id                   String           @id @default(cuid())
   businessId           String
   customerId           String?
-  orderNumber          String   @db.VarChar(50)
-  customerName         String   @db.VarChar(100)
-  customerPhone        String   @db.VarChar(20)
-  ornamentType         String   @db.VarChar(100)
-  targetGrossWeight    Decimal  @db.Decimal(10, 3)
-  purity               String   @db.VarChar(10)
-  lockedGoldRatePer10g Decimal? @db.Decimal(12, 2)
-  advanceAmountPaid    Decimal  @db.Decimal(12, 2)
-  estimatedTotalAmount Decimal  @db.Decimal(12, 2)
-  deliveryPromiseDate  DateTime @db.Timestamptz
-  status               String   @default("placed") @db.VarChar(30)
-  createdAt            DateTime @default(now()) @db.Timestamptz
+  orderNumber          String           @db.VarChar(50)
+  customerName         String           @db.VarChar(100)
+  customerPhone        String           @db.VarChar(20)
+  ornamentType         String           @db.VarChar(100)
+  targetGrossWeight    Decimal          @db.Decimal(10, 3)
+  purity               String           @db.VarChar(10)
+  lockedGoldRatePer10g Decimal?         @db.Decimal(12, 2)
+  advanceAmountPaid    Decimal          @db.Decimal(12, 2)
+  estimatedTotalAmount Decimal          @db.Decimal(12, 2)
+  deliveryPromiseDate  DateTime         @db.Timestamptz
+  status               String           @default("placed") @db.VarChar(30)
+  createdAt            DateTime         @default(now()) @db.Timestamptz
 
-  business             Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
-  customer             Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  business             Business         @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  customer             Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  payments             ServicePayment[]
 
   @@unique([businessId, orderNumber])
   @@map("custom_booking_orders")
+}
+
+model ServicePayment {
+  id             String              @id @default(cuid())
+  businessId     String
+  entityType     String              @db.VarChar(20) // REPAIR | BOOKING
+  repairJobId    String?
+  bookingOrderId String?
+  amount         Decimal             @db.Decimal(12, 2)
+  paymentMode    String              @default("Cash") @db.VarChar(30)
+  paymentType    String              @default("ADVANCE") @db.VarChar(30) // ADVANCE | FINAL | REFUND
+  voucherNumber  String?             @db.VarChar(50)
+  idempotencyKey String?             @db.VarChar(100)
+  paidAt         DateTime            @default(now()) @db.Timestamptz
+  notes          String?             @db.Text
+  createdById    String?
+
+  business       Business            @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  repairJob      RepairJob?          @relation(fields: [repairJobId], references: [id], onDelete: Restrict)
+  bookingOrder   CustomBookingOrder? @relation(fields: [bookingOrderId], references: [id], onDelete: Restrict)
+
+  @@unique([businessId, idempotencyKey])
+  @@index([businessId, paidAt(sort: Desc)])
+  @@map("service_payments")
 }
 
 // ==========================================
@@ -915,36 +987,74 @@ model CustomBookingOrder {
 // ==========================================
 
 model StaffMember {
-  id             String         @id @default(cuid())
+  id             String              @id @default(cuid())
   businessId     String
-  name           String         @db.VarChar(100)
-  phone          String         @db.VarChar(20)
-  role           String         @db.VarChar(50)
-  monthlySalary  Decimal        @db.Decimal(10, 2)
-  advanceBalance Decimal        @default(0) @db.Decimal(10, 2)
-  joiningDate    DateTime       @default(now()) @db.Timestamptz
-  status         String         @default("active") @db.VarChar(20)
+  branchId       String?
+  name           String              @db.VarChar(100)
+  phone          String              @db.VarChar(20)
+  role           String              @db.VarChar(50)
+  monthlySalary  Decimal             @db.Decimal(10, 2)
+  advanceBalance Decimal             @default(0) @db.Decimal(10, 2)
+  joiningDate    DateTime            @default(now()) @db.Timestamptz
+  status         String              @default("active") @db.VarChar(20)
 
-  business       Business       @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  business       Business            @relation(fields: [businessId], references: [id], onDelete: Restrict)
   payments       StaffPayment[]
+  salaryPeriods  StaffSalaryPeriod[]
 
   @@map("staff_members")
 }
 
+model StaffSalaryPeriod {
+  id                    String      @id @default(cuid())
+  businessId            String
+  staffId               String
+  monthYear             String      @db.VarChar(20) // Normalized YYYY-MM
+  grossEarnedSalary     Decimal     @db.Decimal(12, 2)
+  incentivesTotal       Decimal     @default(0) @db.Decimal(12, 2)
+  deductionsTotal       Decimal     @default(0) @db.Decimal(12, 2)
+  expenseJournalEntryId String?
+  paidCashOrBankTotal   Decimal     @default(0) @db.Decimal(12, 2)
+  advanceRecoveredTotal Decimal     @default(0) @db.Decimal(12, 2)
+  status                String      @default("OPEN") @db.VarChar(20) // OPEN | PARTIAL | SETTLED
+  idempotencyKey        String?     @db.VarChar(100)
+  createdAt             DateTime    @default(now()) @db.Timestamptz
+  updatedAt             DateTime    @updatedAt @db.Timestamptz
+
+  business              Business    @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  staff                 StaffMember @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  payments              StaffPayment[]
+
+  @@unique([businessId, staffId, monthYear])
+  @@unique([businessId, idempotencyKey])
+  @@map("staff_salary_periods")
+}
+
 model StaffPayment {
-  id          String      @id @default(cuid())
-  businessId  String
-  staffId     String
-  amount      Decimal     @db.Decimal(10, 2)
-  type        String      @db.VarChar(20) // "salary", "advance"
-  paymentMode String      @default("Cash") @db.VarChar(30)
-  monthYear   String?     @db.VarChar(20)
-  date        DateTime    @default(now()) @db.Timestamptz
-  notes       String?     @db.Text
+  id                  String             @id @default(cuid())
+  businessId          String
+  staffId             String
+  amount              Decimal            @db.Decimal(10, 2)
+  advanceDeducted     Decimal            @default(0) @db.Decimal(12, 2)
+  type                String             @db.VarChar(20) // "salary", "advance" (legacy-compatible summary)
+  transactionCategory String             @default("ADVANCE") @db.VarChar(30) // ADVANCE | LOAN | KHARCHA | PART_SALARY | SALARY_SETTLEMENT | INCENTIVE | DEDUCTION | REVERSAL
+  paymentMode         String             @default("Cash") @db.VarChar(30)
+  monthYear           String?            @db.VarChar(20)
+  paymentDate         DateTime           @default(now()) @db.Timestamptz
+  date                DateTime           @default(now()) @db.Timestamptz
+  notes               String?            @db.Text
+  salaryPeriodId      String?
+  voucherNumber       String?            @db.VarChar(50)
+  idempotencyKey      String?            @db.VarChar(100)
+  reversedPaymentId   String?
+  createdById         String?
 
-  business    Business    @relation(fields: [businessId], references: [id], onDelete: Restrict)
-  staff       StaffMember @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  business            Business           @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  staff               StaffMember        @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  salaryPeriod        StaffSalaryPeriod? @relation(fields: [salaryPeriodId], references: [id], onDelete: SetNull)
 
+  @@unique([businessId, idempotencyKey])
+  @@index([staffId, date(sort: Desc)])
   @@map("staff_payments")
 }
 
@@ -976,15 +1086,23 @@ model Account {
 }
 
 model JournalEntry {
-  id            String        @id @default(cuid())
-  businessId    String
-  voucherNumber String        @db.VarChar(50)
-  date          DateTime      @default(now()) @db.Timestamptz
-  description   String        @db.Text
-  lines         JournalLine[]
+  id              String        @id @default(cuid())
+  businessId      String
+  voucherNumber   String        @db.VarChar(50)
+  date            DateTime      @default(now()) @db.Timestamptz
+  description     String        @db.Text
+  status          String        @default("POSTED") @db.VarChar(20) // POSTED | REVERSED
+  reversedEntryId String?       @unique
+  reversesEntryId String?       @unique
+  idempotencyKey  String?       @db.VarChar(100)
+  createdById     String?
+  lines           JournalLine[]
 
-  business      Business      @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  business        Business      @relation(fields: [businessId], references: [id], onDelete: Restrict)
 
+  @@unique([businessId, voucherNumber])
+  @@unique([businessId, idempotencyKey])
+  @@index([businessId, date(sort: Desc)])
   @@map("journal_entries")
 }
 
@@ -1002,45 +1120,74 @@ model JournalLine {
 }
 
 model ShopExpense {
-  id            String   @id @default(cuid())
-  businessId    String
-  category      String   @db.VarChar(100)
-  amount        Decimal  @db.Decimal(10, 2)
-  paymentMode   String   @db.VarChar(30)
-  paidTo        String   @db.VarChar(100)
-  voucherNumber String?  @db.VarChar(50)
-  date          DateTime @default(now()) @db.Timestamptz
-  notes         String?  @db.Text
-  recordedBy    String   @db.VarChar(100)
+  id             String   @id @default(cuid())
+  businessId     String
+  category       String   @db.VarChar(100)
+  amount         Decimal  @db.Decimal(10, 2)
+  paymentMode    String   @db.VarChar(30)
+  paidTo         String   @db.VarChar(100)
+  voucherNumber  String?  @db.VarChar(50)
+  date           DateTime @default(now()) @db.Timestamptz
+  notes          String?  @db.Text
+  recordedBy     String   @db.VarChar(100)
+  idempotencyKey String?  @db.VarChar(100)
+  createdById    String?
 
-  business      Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  business       Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
 
+  @@unique([businessId, idempotencyKey])
   @@map("shop_expenses")
 }
 
 model DailyCashClosing {
-  id               String   @id @default(cuid())
-  businessId       String
-  date             String   @db.VarChar(20)
-  openingCash      Decimal  @db.Decimal(12, 2)
-  cashSales        Decimal  @db.Decimal(12, 2)
-  cashAdvances     Decimal  @db.Decimal(12, 2)
-  supplierCashPaid Decimal  @db.Decimal(12, 2)
-  karigarCashPaid  Decimal  @db.Decimal(12, 2)
-  cashExpenses     Decimal  @db.Decimal(12, 2)
-  expectedCash     Decimal  @db.Decimal(12, 2)
-  physicalCash     Decimal  @db.Decimal(12, 2)
-  discrepancy      Decimal  @db.Decimal(12, 2)
-  status           String   @db.VarChar(20)
-  denominations    Json
-  closedBy         String   @db.VarChar(100)
-  closedAt         DateTime @default(now()) @db.Timestamptz
-  notes            String?  @db.Text
+  id                String    @id @default(cuid())
+  businessId        String
+  branchId          String?
+  branchScopeKey    String    @default("HEAD_OFFICE") @db.VarChar(60)
+  date              String    @db.VarChar(20)
+  shiftLabel        String    @default("FULL_DAY") @db.VarChar(30)
+  closingSequence   Int       @default(1)
+  effectiveStartAt  DateTime  @default(now()) @db.Timestamptz
+  effectiveEndAt    DateTime  @default(now()) @db.Timestamptz
+  openingCash       Decimal   @db.Decimal(12, 2)
+  cashSales         Decimal   @db.Decimal(12, 2)
+  cashAdvances      Decimal   @db.Decimal(12, 2)
+  supplierCashPaid  Decimal   @db.Decimal(12, 2)
+  karigarCashPaid   Decimal   @db.Decimal(12, 2)
+  cashExpenses      Decimal   @db.Decimal(12, 2)
+  expectedCash      Decimal   @db.Decimal(12, 2)
+  physicalCash      Decimal   @db.Decimal(12, 2)
+  discrepancy       Decimal   @db.Decimal(12, 2)
+  status            String    @default("LOCKED") @db.VarChar(20) // LOCKED | REVERSED
+  isLocked          Boolean   @default(true)
+  approvedById      String?
+  varianceReason    String?   @db.Text
+  reversedById      String?
+  reversedAt        DateTime? @db.Timestamptz
+  reversesClosingId String?
+  denominations     Json
+  closedBy          String    @db.VarChar(100)
+  closedAt          DateTime  @default(now()) @db.Timestamptz
+  notes             String?   @db.Text
 
-  business         Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  business          Business  @relation(fields: [businessId], references: [id], onDelete: Restrict)
 
-  @@unique([businessId, date])
+  @@unique([businessId, branchScopeKey, closingSequence])
+  @@index([businessId, branchScopeKey, date])
   @@map("daily_cash_closings")
+}
+
+model BusinessSequence {
+  id          String   @id @default(cuid())
+  businessId  String
+  sequenceKey String   @db.VarChar(40)
+  lastValue   Int      @default(0)
+  updatedAt   DateTime @updatedAt @db.Timestamptz
+
+  business    Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
+
+  @@unique([businessId, sequenceKey])
+  @@map("business_sequences")
 }
 
 // ==========================================

@@ -20,6 +20,7 @@ export type PermissionKey =
   | "MANAGE_INVENTORY"
   | "PROCESS_SALES_RETURN"
   | "MANAGE_CUSTOMERS"
+  | "MANAGE_REPAIRS"
   | "FINALIZE_RETAIL_BILL"
   | "DELETE_RECORDS";
 
@@ -31,8 +32,9 @@ export interface UserSession {
   role: RoleType;
   businessId: string;
   businessName: string;
-  branchId?: string;
+  branchId?: string | null;
   branchName?: string;
+  permissions?: PermissionKey[];
 }
 
 export interface UserProfile {

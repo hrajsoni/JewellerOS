@@ -641,7 +641,7 @@ export function mapDbRepair(r: any): RepairJob {
     estimatedCharges: num(r.estimatedCost),
     metalAddedGrams: 0,
     metalCost: 0,
-    finalCharges: num(r.estimatedCost),
+    finalCharges: num(r.finalCost ?? r.estimatedCost),
     expectedDeliveryDate: r.deliveryPromiseDate
       ? new Date(r.deliveryPromiseDate).toISOString().split("T")[0]
       : new Date().toISOString().split("T")[0],
@@ -747,4 +747,45 @@ export function mapDbSettings(s: any, tenantId: string, business?: any): Showroo
     updatedAt: s?.updatedAt ? new Date(s.updatedAt).toISOString() : def.updatedAt,
   };
   return mergeWithCustomizationDefaults(base, envelope);
+}
+
+export function redactSettingsForPermissions(
+  settings: ShowroomMasterSettings,
+  perms: { VIEW_PURCHASE_COSTS?: boolean; MANAGE_INVENTORY?: boolean }
+): ShowroomMasterSettings {
+  if (perms.VIEW_PURCHASE_COSTS || perms.MANAGE_INVENTORY) {
+    return settings;
+  }
+  return {
+    ...settings,
+    barcodeConfig: {
+      ...settings.barcodeConfig,
+      secretCostCipher: undefined,
+    },
+  };
+}
+
+export function redactStockItemForPermissions(
+  item: StockItem,
+  perms: { VIEW_PURCHASE_COSTS?: boolean }
+): StockItem {
+  if (perms.VIEW_PURCHASE_COSTS) return item;
+  return {
+    ...item,
+    acquisitionCost: 0,
+    supplierName: undefined,
+    localSourceJeweller: undefined,
+  };
+}
+
+export function redactRawStockForPermissions<T extends Record<string, any>>(
+  row: T,
+  perms: { VIEW_PURCHASE_COSTS?: boolean }
+): T {
+  if (perms.VIEW_PURCHASE_COSTS) return row;
+  const { acquisitionCost: _acq, supplier: _sup, supplierId: _sid, ...rest } = row;
+  return {
+    ...rest,
+    acquisitionCost: null,
+  } as unknown as T;
 }

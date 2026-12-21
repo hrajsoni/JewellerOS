@@ -1,12 +1,21 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
-import { resolveRequestBusinessId, requirePermission, authErrorResponse } from "@/lib/authSessionHelper";
+import Decimal from "decimal.js";
+import { requirePermission, authErrorResponse } from "@/lib/authSessionHelper";
 import { checkFeatureAccess, checkUsageLimit } from "@/lib/entitlements/service";
+import { ensureBusinessRecord } from "@/lib/prismaBusinessHelper";
+import {
+  postBalancedJournalEntry,
+  resolveCashBankAccountCode,
+  type JournalLineInput,
+} from "@/lib/accounting/journalService";
+import { allocateFySequenceNumber } from "@/lib/accounting/sequenceService";
 
 export async function GET(request: Request) {
   try {
-    const tenantId = await resolveRequestBusinessId(request);
+    const session = await requirePermission(request, "VIEW_PURCHASE_COSTS");
+    const tenantId = session.businessId;
 
     const purchases = await prisma.purchaseInvoice.findMany({
       where: { businessId: tenantId },
@@ -40,6 +49,7 @@ export async function POST(request: Request) {
         { status: 403 }
       );
     }
+
     const {
       supplierId,
       invoiceNumber,
@@ -49,9 +59,10 @@ export async function POST(request: Request) {
       totalGst = 0,
       grandTotal,
       amountPaid = 0,
-      balanceDue = 0,
+      balanceDue,
       paymentMethod = "Cash",
       items = [],
+      idempotencyKey,
     } = body;
 
     const access = await checkFeatureAccess(businessId, "module.inventory");
@@ -69,129 +80,202 @@ export async function POST(request: Request) {
       );
     }
 
-    const purchase = await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT id FROM businesses WHERE id = ${businessId} FOR UPDATE`;
+    const totalDec = new Decimal(String(grandTotal ?? 0)).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+    const paidDec = new Decimal(String(amountPaid ?? 0)).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+    if (totalDec.lte(0) || paidDec.isNegative() || paidDec.gt(totalDec)) {
+      return NextResponse.json(
+        {
+          error:
+            "VALIDATION_ERROR: grandTotal must be positive and amountPaid must be between ₹0 and grandTotal.",
+        },
+        { status: 400 }
+      );
+    }
+    const derivedDueDec = totalDec.minus(paidDec).toDecimalPlaces(2);
+    const explicitDueDec =
+      balanceDue !== undefined
+        ? new Decimal(String(balanceDue)).toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
+        : derivedDueDec;
+    if (!explicitDueDec.equals(derivedDueDec)) {
+      return NextResponse.json(
+        {
+          error: `VALIDATION_ERROR: amountPaid (₹${paidDec.toFixed(2)}) + balanceDue (₹${explicitDueDec.toFixed(2)}) must equal grandTotal (₹${totalDec.toFixed(2)}).`,
+        },
+        { status: 400 }
+      );
+    }
 
-      const existingSupplier = await tx.supplier.findFirst({
-        where: { id: supplierId, businessId },
-      });
-      if (!existingSupplier) {
-        throw new Error("SUPPLIER_NOT_FOUND");
-      }
+    await ensureBusinessRecord(businessId);
 
-      const stockQuota = await checkUsageLimit(businessId, "limit.stock_items", items.length, tx);
-      if (!stockQuota.allowed) {
-        throw new Error(stockQuota.reason || "Stock inventory allowance reached for your plan tier.");
-      }
+    const purchase = await prisma.$transaction(
+      async (tx) => {
+        if (idempotencyKey) {
+          const dup = await tx.purchaseInvoice.findFirst({
+            where: { businessId, idempotencyKey: String(idempotencyKey) } as any,
+          });
+          if (dup) {
+            throw new Error("DUPLICATE_SUBMISSION: This purchase idempotencyKey was already inwarded.");
+          }
+        }
 
-      // 1. Create PurchaseInvoice with Items
-      const createdInvoice = await tx.purchaseInvoice.create({
-        data: {
-          businessId,
-          supplierId,
-          invoiceNumber,
-          supplierName,
-          itemsSubtotal: new Prisma.Decimal(itemsSubtotal),
-          totalMaking: new Prisma.Decimal(totalMaking),
-          totalGst: new Prisma.Decimal(totalGst),
-          grandTotal: new Prisma.Decimal(grandTotal),
-          amountPaid: new Prisma.Decimal(amountPaid),
-          balanceDue: new Prisma.Decimal(balanceDue),
-          paymentMethod,
-          status: Number(balanceDue) <= 0 ? "paid" : "credit",
-          items: {
-            create: items.map((item: any) => ({
-              description: item.description || item.title || item.name,
-              category: item.category || "Bullion",
-              metal: item.metal || "GOLD",
-              purity: item.purity || "24K",
-              grossWeight: new Prisma.Decimal(item.grossWeight),
-              stoneWeight: new Prisma.Decimal(item.stoneWeight || 0),
-              netWeight: new Prisma.Decimal(item.netWeight),
-              fineWeight: new Prisma.Decimal(item.fineWeight || item.netWeight),
-              metalRate: new Prisma.Decimal(item.metalRate),
-              makingRate: new Prisma.Decimal(item.makingRate || 0),
-              subtotal: new Prisma.Decimal(item.subtotal || item.totalPrice),
-              trayLocation: item.trayLocation || "Safe Vault #1",
-            })),
+        // Lock target supplier row rather than global businesses row unless stock quota requires counting.
+        await tx.$executeRaw`
+          SELECT id FROM "suppliers" WHERE id = ${String(supplierId)} AND "businessId" = ${businessId} FOR UPDATE
+        `;
+
+        const existingSupplier = await tx.supplier.findFirst({
+          where: { id: supplierId, businessId },
+        });
+        if (!existingSupplier) {
+          throw new Error("SUPPLIER_NOT_FOUND");
+        }
+
+        const stockQuota = await checkUsageLimit(businessId, "limit.stock_items", items.length, tx);
+        if (!stockQuota.allowed) {
+          throw new Error(stockQuota.reason || "Stock inventory allowance reached for your plan tier.");
+        }
+
+        const voucherNumber = await allocateFySequenceNumber(tx, businessId, "PUR");
+
+        const createdInvoice = await tx.purchaseInvoice.create({
+          data: {
+            businessId,
+            supplierId,
+            invoiceNumber,
+            supplierName,
+            itemsSubtotal: new Prisma.Decimal(itemsSubtotal),
+            totalMaking: new Prisma.Decimal(totalMaking),
+            totalGst: new Prisma.Decimal(totalGst),
+            grandTotal: new Prisma.Decimal(totalDec.toFixed(2)),
+            amountPaid: new Prisma.Decimal(paidDec.toFixed(2)),
+            balanceDue: new Prisma.Decimal(derivedDueDec.toFixed(2)),
+            paymentMethod,
+            status: derivedDueDec.lte(0) ? "paid" : "credit",
+            idempotencyKey: idempotencyKey ? String(idempotencyKey) : undefined,
+            voucherNumber,
+            createdById: session.id,
+            items: {
+              create: items.map((item: any) => ({
+                description: item.description || item.title || item.name,
+                category: item.category || "Bullion",
+                metal: item.metal || "GOLD",
+                purity: item.purity || "24K",
+                grossWeight: new Prisma.Decimal(item.grossWeight),
+                stoneWeight: new Prisma.Decimal(item.stoneWeight || 0),
+                netWeight: new Prisma.Decimal(item.netWeight),
+                fineWeight: new Prisma.Decimal(item.fineWeight || item.netWeight),
+                metalRate: new Prisma.Decimal(item.metalRate),
+                makingRate: new Prisma.Decimal(item.makingRate || 0),
+                subtotal: new Prisma.Decimal(item.subtotal || item.totalPrice),
+                trayLocation: item.trayLocation || "Safe Vault #1",
+              })),
+            },
+          } as any,
+          include: {
+            items: true,
           },
-        },
-        include: {
-          items: true,
-        },
-      });
-
-      // 2. Inward items into inventory stock
-      for (const item of items) {
-        let product = await tx.product.findFirst({
-          where: { businessId, name: item.description || item.title || item.name },
         });
 
-        if (!product) {
-          product = await tx.product.create({
+        for (const item of items) {
+          let product = await tx.product.findFirst({
+            where: { businessId, name: item.description || item.title || item.name },
+          });
+
+          if (!product) {
+            product = await tx.product.create({
+              data: {
+                businessId,
+                name: item.description || item.title || item.name,
+                category: item.category || "Bullion",
+                metal: item.metal || "GOLD",
+                defaultPurity: item.purity || "24K",
+                hsnCode: "7113",
+                standardMaking: new Prisma.Decimal(item.makingRate || 0),
+              },
+            });
+          }
+
+          const barcode = item.barcode || `PUR-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+          const sku = item.sku || `SKU-${Date.now()}`;
+
+          const stock = await tx.stockItem.create({
             data: {
               businessId,
-              name: item.description || item.title || item.name,
-              category: item.category || "Bullion",
+              branchId: session.branchId || undefined,
+              productId: product.id,
+              barcode,
+              sku,
+              title: item.description || item.title || item.name,
               metal: item.metal || "GOLD",
-              defaultPurity: item.purity || "24K",
-              hsnCode: "7113",
-              standardMaking: new Prisma.Decimal(item.makingRate || 0),
+              purityKey: item.purity || "24K",
+              grossWeight: new Prisma.Decimal(item.grossWeight),
+              stoneWeight: new Prisma.Decimal(item.stoneWeight || 0),
+              otherDeductions: new Prisma.Decimal(0),
+              netWeight: new Prisma.Decimal(item.netWeight),
+              fineGoldEq: new Prisma.Decimal(item.fineWeight || item.netWeight),
+              makingValue: new Prisma.Decimal(item.makingRate || 0),
+              acquisitionCost: new Prisma.Decimal(item.subtotal || item.totalPrice),
+              trayLocation: item.trayLocation || "Safe Vault #1",
+              status: "IN_SHOWCASE",
+              supplierId,
+            },
+          });
+
+          await tx.stockMovement.create({
+            data: {
+              stockItemId: stock.id,
+              fromStatus: "IN_SHOWCASE",
+              toStatus: "IN_SHOWCASE",
+              fromLocation: `SUPPLIER: ${supplierName}`,
+              toLocation: item.trayLocation || "Safe Vault #1",
+              reason: `Purchase Invoice ${invoiceNumber}`,
+              referenceType: "PURCHASE_INVOICE",
+              referenceId: createdInvoice.id,
             },
           });
         }
 
-        const barcode = item.barcode || `PUR-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-        const sku = item.sku || `SKU-${Date.now()}`;
+        if (derivedDueDec.gt(0)) {
+          await tx.supplier.update({
+            where: { id: supplierId },
+            data: {
+              outstandingDue: { increment: new Prisma.Decimal(derivedDueDec.toFixed(2)) },
+            },
+          });
+        }
 
-        const stock = await tx.stockItem.create({
-          data: {
-            businessId,
-            productId: product.id,
-            barcode,
-            sku,
-            title: item.description || item.title || item.name,
-            metal: item.metal || "GOLD",
-            purityKey: item.purity || "24K",
-            grossWeight: new Prisma.Decimal(item.grossWeight),
-            stoneWeight: new Prisma.Decimal(item.stoneWeight || 0),
-            otherDeductions: new Prisma.Decimal(0),
-            netWeight: new Prisma.Decimal(item.netWeight),
-            fineGoldEq: new Prisma.Decimal(item.fineWeight || item.netWeight),
-            makingValue: new Prisma.Decimal(item.makingRate || 0),
-            acquisitionCost: new Prisma.Decimal(item.subtotal || item.totalPrice),
-            trayLocation: item.trayLocation || "Safe Vault #1",
-            status: "IN_SHOWCASE",
-            supplierId,
-          },
+        // Authoritative Double-Entry Journal:
+        // Dr 1040 (Inventory / Bullion Safe = grandTotal)
+        // Cr Cash/Bank/UPI (amountPaid) + Cr 2010 (Supplier Payables = balanceDue)
+        const journalLines: JournalLineInput[] = [{ accountCode: "1040", debit: totalDec, credit: 0 }];
+        if (paidDec.gt(0)) {
+          journalLines.push({
+            accountCode: resolveCashBankAccountCode(paymentMethod),
+            debit: 0,
+            credit: paidDec,
+          });
+        }
+        if (derivedDueDec.gt(0)) {
+          journalLines.push({
+            accountCode: "2010",
+            debit: 0,
+            credit: derivedDueDec,
+          });
+        }
+
+        await postBalancedJournalEntry(tx, businessId, {
+          voucherNumber,
+          description: `Purchase Bill ${invoiceNumber} from ${supplierName}`,
+          date: createdInvoice.invoiceDate,
+          idempotencyKey: idempotencyKey ? `pur-jv:${idempotencyKey}` : undefined,
+          createdById: session.id,
+          lines: journalLines,
         });
 
-        await tx.stockMovement.create({
-          data: {
-            stockItemId: stock.id,
-            fromStatus: "IN_SHOWCASE",
-            toStatus: "IN_SHOWCASE",
-            fromLocation: `SUPPLIER: ${supplierName}`,
-            toLocation: item.trayLocation || "Safe Vault #1",
-            reason: `Purchase Invoice ${invoiceNumber}`,
-            referenceType: "PURCHASE_INVOICE",
-            referenceId: createdInvoice.id,
-          },
-        });
-      }
-
-      // 3. Update supplier balance if balanceDue > 0
-      if (Number(balanceDue) > 0) {
-        await tx.supplier.update({
-          where: { id: supplierId },
-          data: {
-            outstandingDue: { increment: new Prisma.Decimal(balanceDue) },
-          },
-        });
-      }
-
-      return createdInvoice;
-    }, { maxWait: 10000, timeout: 20000 });
+        return createdInvoice;
+      },
+      { maxWait: 10000, timeout: 20000 }
+    );
 
     return NextResponse.json({ success: true, purchase }, { status: 201 });
   } catch (error: any) {
@@ -201,8 +285,11 @@ export async function POST(request: Request) {
     if (msg.includes("SUPPLIER_NOT_FOUND")) {
       return NextResponse.json({ error: "Supplier not found for this business." }, { status: 404 });
     }
+    if (msg.includes("DUPLICATE_SUBMISSION:")) {
+      return NextResponse.json({ error: msg }, { status: 409 });
+    }
     if (msg.includes("allowance reached")) {
-      return NextResponse.json({ error: error?.message || "Stock quota reached." }, { status: 403 });
+      return NextResponse.json({ error: msg }, { status: 403 });
     }
     return NextResponse.json(
       { error: "Failed to inward wholesale purchase.", details: String(error) },

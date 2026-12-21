@@ -1,14 +1,21 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
+import Decimal from "decimal.js";
 import { mapDbKarigar, mapDbKarigarTxn, mapDbJobCard } from "@/lib/prismaMappers";
-import { ensureBusinessRecord, adjustAccountBalance } from "@/lib/prismaBusinessHelper";
-import { resolveRequestBusinessId, requirePermission, authErrorResponse } from "@/lib/authSessionHelper";
+import { ensureBusinessRecord } from "@/lib/prismaBusinessHelper";
+import { requirePermission, authErrorResponse } from "@/lib/authSessionHelper";
 import { checkFeatureAccess, checkUsageLimit } from "@/lib/entitlements/service";
+import {
+  postBalancedJournalEntry,
+  resolveCashBankAccountCode,
+} from "@/lib/accounting/journalService";
+import { allocateFySequenceNumber } from "@/lib/accounting/sequenceService";
 
 export async function GET(request: Request) {
   try {
-    const tenantId = await resolveRequestBusinessId(request);
+    const session = await requirePermission(request, "MANAGE_KARIGAR");
+    const tenantId = session.businessId;
 
     const [karigars, transactions, jobCards] = await Promise.all([
       prisma.karigar.findMany({ where: { businessId: tenantId }, orderBy: { name: "asc" } }),
@@ -84,6 +91,8 @@ export async function POST(request: Request) {
       }
     }
 
+    const idemKey = payload.idempotencyKey || body.idempotencyKey;
+
     if (action === "add_karigar") {
       const created = await prisma.karigar.create({
         data: {
@@ -100,8 +109,27 @@ export async function POST(request: Request) {
     if (action === "issue_metal") {
       const metalType = String(payload.metal || "gold").toUpperCase() === "SILVER" ? "SILVER" : "GOLD";
       const fine = Number(payload.fineWeight || 0);
+      if (!Number.isFinite(fine) || fine <= 0) {
+        return NextResponse.json(
+          { error: "VALIDATION_ERROR: Issued fine weight must be greater than 0g." },
+          { status: 400 }
+        );
+      }
 
       const res = await prisma.$transaction(async (tx) => {
+        if (idemKey) {
+          const dup = await tx.karigarTransaction.findFirst({
+            where: { karigarId: payload.karigarId, idempotencyKey: String(idemKey) } as any,
+          });
+          if (dup) {
+            throw new Error("DUPLICATE_SUBMISSION: This Karigar issue key was already processed.");
+          }
+        }
+
+        await tx.$executeRaw`
+          SELECT id FROM "karigars" WHERE id = ${String(payload.karigarId)} AND "businessId" = ${businessId} FOR UPDATE
+        `;
+
         const ownedKarigar = await tx.karigar.findFirst({
           where: { id: payload.karigarId, businessId },
           select: { id: true },
@@ -127,7 +155,9 @@ export async function POST(request: Request) {
             fineWeightDelta: new Prisma.Decimal(fine),
             ornamentName: payload.ornamentOrderName || undefined,
             notes: payload.notes || undefined,
-          },
+            idempotencyKey: idemKey ? String(idemKey) : undefined,
+            createdById: session.id,
+          } as any,
           include: { karigar: { select: { name: true } } },
         });
 
@@ -142,7 +172,7 @@ export async function POST(request: Request) {
     }
 
     if (action === "receive_ornament") {
-      if (payload.inwardToStock || payload.ornamentName) {
+      if (payload.inwardToStock !== false && (payload.inwardToStock || payload.ornamentName)) {
         const stockQuota = await checkUsageLimit(businessId, "limit.stock_items", 1);
         if (!stockQuota.allowed) {
           return NextResponse.json(
@@ -151,14 +181,25 @@ export async function POST(request: Request) {
           );
         }
       }
-      const metalType = String(payload.metal || "gold").toUpperCase() === "SILVER" ? "SILVER" : "GOLD";
-      let fineReturned = Number(payload.fineReturned || 0);
-      const netWeight = Number(payload.netWeight || payload.grossWeight || 0);
 
-      // Convert finished ornament net weight to 24K pure equivalent based on hallmarked purity
+      const metalType = String(payload.metal || "gold").toUpperCase() === "SILVER" ? "SILVER" : "GOLD";
+      const grossWeight = Number(payload.grossWeight || payload.netWeight || 0);
+      const stoneWeight = Math.max(0, Number(payload.stoneWeight || 0));
+      const netWeight = Number(
+        payload.netWeight !== undefined ? payload.netWeight : Math.max(0, grossWeight - stoneWeight)
+      );
+
+      if (grossWeight < netWeight + stoneWeight - 0.001 || netWeight < 0) {
+        return NextResponse.json(
+          { error: "VALIDATION_ERROR: Ornament netWeight + stoneWeight cannot exceed grossWeight." },
+          { status: 400 }
+        );
+      }
+
+      let fineReturned = Number(payload.fineReturned || 0);
       if (fineReturned <= 0 && netWeight > 0) {
         const purityStr = String(payload.purity || "22K").toUpperCase();
-        let purityPercent = 0.9167; // Default 22K (916)
+        let purityPercent = 0.9167;
         if (purityStr.includes("24K") || purityStr.includes("999")) purityPercent = 1.0;
         else if (purityStr.includes("22K") || purityStr.includes("916")) purityPercent = 0.9167;
         else if (purityStr.includes("18K") || purityStr.includes("750")) purityPercent = 0.75;
@@ -170,42 +211,85 @@ export async function POST(request: Request) {
         }
         fineReturned = Math.round(netWeight * purityPercent * 1000) / 1000;
       }
-      const labourDue = Number(payload.labourCharges || 0);
+
+      const labourDueDec = new Decimal(String(payload.labourCharges ?? 0)).toDecimalPlaces(
+        2,
+        Decimal.ROUND_HALF_UP
+      );
+      if (labourDueDec.isNegative()) {
+        return NextResponse.json(
+          { error: "VALIDATION_ERROR: Labour charges cannot be negative." },
+          { status: 400 }
+        );
+      }
 
       const res = await prisma.$transaction(async (tx) => {
+        if (idemKey) {
+          const dup = await tx.karigarTransaction.findFirst({
+            where: { karigarId: payload.karigarId, idempotencyKey: String(idemKey) } as any,
+          });
+          if (dup) {
+            throw new Error("DUPLICATE_SUBMISSION: This Karigar receipt key was already processed.");
+          }
+        }
+
+        await tx.$executeRaw`
+          SELECT id FROM "karigars" WHERE id = ${String(payload.karigarId)} AND "businessId" = ${businessId} FOR UPDATE
+        `;
+
         const ownedKarigar = await tx.karigar.findFirst({
           where: { id: payload.karigarId, businessId },
-          select: { id: true },
+          select: { id: true, name: true },
         });
         if (!ownedKarigar) {
           throw new Error("Security Exception: Karigar does not belong to this showroom.");
         }
+
         const karigar = await tx.karigar.update({
           where: { id: ownedKarigar.id },
           data: {
             ...(metalType === "SILVER"
               ? { pureSilverBalance: { decrement: new Prisma.Decimal(fineReturned) } }
               : { pureGoldBalanceGrams: { decrement: new Prisma.Decimal(fineReturned) } }),
-            labourBalanceDue: { increment: new Prisma.Decimal(labourDue) },
+            labourBalanceDue: { increment: new Prisma.Decimal(labourDueDec.toFixed(2)) },
           },
         });
+
+        let voucherNumber: string | undefined;
+        if (labourDueDec.gt(0)) {
+          voucherNumber = await allocateFySequenceNumber(tx, businessId, "KGR");
+          const debitAccount = payload.inwardToStock !== false ? "1040" : "4060";
+          await postBalancedJournalEntry(tx, businessId, {
+            voucherNumber,
+            description: `Karigar Ornament Received from ${ownedKarigar.name}: ${payload.ornamentName || "Finished Ornament"}`,
+            date: new Date(),
+            idempotencyKey: idemKey ? `kgr-jv:${idemKey}` : undefined,
+            createdById: session.id,
+            lines: [
+              { accountCode: debitAccount, debit: labourDueDec, credit: 0 },
+              { accountCode: "2020", debit: 0, credit: labourDueDec },
+            ],
+          });
+        }
 
         const txn = await tx.karigarTransaction.create({
           data: {
             karigarId: karigar.id,
             type: "RECEIVE_ORNAMENT",
             metal: metalType,
-            grossWeight: new Prisma.Decimal(payload.grossWeight || fineReturned),
-            netWeight: new Prisma.Decimal(payload.netWeight || fineReturned),
+            grossWeight: new Prisma.Decimal(grossWeight || fineReturned),
+            netWeight: new Prisma.Decimal(netWeight || fineReturned),
             fineWeightDelta: new Prisma.Decimal(-fineReturned),
             ornamentName: payload.ornamentName || "Finished Ornament",
-            labourAmount: new Prisma.Decimal(labourDue),
+            labourAmount: new Prisma.Decimal(labourDueDec.toFixed(2)),
+            voucherNumber,
+            idempotencyKey: idemKey ? String(idemKey) : undefined,
+            createdById: session.id,
             notes: payload.notes || undefined,
-          },
+          } as any,
           include: { karigar: { select: { name: true } } },
         });
 
-        // Inward finished ornament into central showcase StockItem if inward flag or name provided
         if (payload.inwardToStock !== false) {
           let product = await tx.product.findFirst({
             where: { businessId, name: payload.ornamentName || "Karigar Finished Ornament" },
@@ -227,28 +311,25 @@ export async function POST(request: Request) {
           await tx.stockItem.create({
             data: {
               businessId,
+              branchId: session.branchId || undefined,
               productId: product.id,
               barcode,
               sku: payload.sku || barcode,
               title: payload.ornamentName || "Karigar Finished Ornament",
               metal: metalType,
               purityKey: payload.purity || "22K",
-              grossWeight: new Prisma.Decimal(payload.grossWeight || fineReturned),
-              stoneWeight: new Prisma.Decimal(0),
+              grossWeight: new Prisma.Decimal(grossWeight || fineReturned),
+              stoneWeight: new Prisma.Decimal(stoneWeight),
               otherDeductions: new Prisma.Decimal(0),
-              netWeight: new Prisma.Decimal(payload.netWeight || fineReturned),
+              netWeight: new Prisma.Decimal(netWeight || fineReturned),
               fineGoldEq: new Prisma.Decimal(fineReturned),
               makingValue: new Prisma.Decimal(15),
-              acquisitionCost: new Prisma.Decimal(labourDue),
+              acquisitionCost: new Prisma.Decimal(labourDueDec.toFixed(2)),
               trayLocation: "Showcase Tray #1",
               status: "IN_SHOWCASE",
               huid: payload.huid || undefined,
             },
           });
-        }
-
-        if (labourDue > 0) {
-          await adjustAccountBalance(tx, businessId, "2020", labourDue);
         }
 
         return { karigar, txn };
@@ -262,38 +343,75 @@ export async function POST(request: Request) {
     }
 
     if (action === "pay_labour") {
-      const amount = Number(payload.amount || 0);
+      const amtDec = new Decimal(String(payload.amount ?? 0)).toDecimalPlaces(
+        2,
+        Decimal.ROUND_HALF_UP
+      );
+      if (!amtDec.isFinite() || amtDec.lte(0)) {
+        return NextResponse.json(
+          { error: "VALIDATION_ERROR: Karigar labour payment amount must be positive." },
+          { status: 400 }
+        );
+      }
+
+      const paymentMode = payload.paymentMode || "Cash";
       const res = await prisma.$transaction(async (tx) => {
+        if (idemKey) {
+          const dup = await tx.karigarTransaction.findFirst({
+            where: { karigarId: payload.karigarId, idempotencyKey: String(idemKey) } as any,
+          });
+          if (dup) {
+            throw new Error("DUPLICATE_SUBMISSION: This Karigar labour payment key was already processed.");
+          }
+        }
+
+        await tx.$executeRaw`
+          SELECT id FROM "karigars" WHERE id = ${String(payload.karigarId)} AND "businessId" = ${businessId} FOR UPDATE
+        `;
+
         const ownedKarigar = await tx.karigar.findFirst({
           where: { id: payload.karigarId, businessId },
-          select: { id: true },
+          select: { id: true, name: true },
         });
         if (!ownedKarigar) {
           throw new Error("Security Exception: Karigar does not belong to this showroom.");
         }
+
+        const voucherNumber = await allocateFySequenceNumber(tx, businessId, "KGR");
+        const cashAcct = resolveCashBankAccountCode(paymentMode);
+
+        await postBalancedJournalEntry(tx, businessId, {
+          voucherNumber,
+          description: `Karigar Labour Settlement for ${ownedKarigar.name} via ${paymentMode}`,
+          date: new Date(),
+          idempotencyKey: idemKey ? `kgr-jv:${idemKey}` : undefined,
+          createdById: session.id,
+          lines: [
+            { accountCode: "2020", debit: amtDec, credit: 0 },
+            { accountCode: cashAcct, debit: 0, credit: amtDec },
+          ],
+        });
+
         const karigar = await tx.karigar.update({
           where: { id: ownedKarigar.id },
-          data: { labourBalanceDue: { decrement: new Prisma.Decimal(amount) } },
+          data: { labourBalanceDue: { decrement: new Prisma.Decimal(amtDec.toFixed(2)) } },
         });
+
         const txn = await tx.karigarTransaction.create({
           data: {
             karigarId: karigar.id,
             type: "PAY_LABOUR",
             metal: "GOLD",
             fineWeightDelta: new Prisma.Decimal(0),
-            paymentAmount: new Prisma.Decimal(amount),
+            paymentAmount: new Prisma.Decimal(amtDec.toFixed(2)),
+            paymentMode,
+            voucherNumber,
+            idempotencyKey: idemKey ? String(idemKey) : undefined,
+            createdById: session.id,
             notes: payload.notes || undefined,
-          },
+          } as any,
           include: { karigar: { select: { name: true } } },
         });
-
-        const cashAcct = String(payload.paymentMode || "Cash").toLowerCase().includes("bank")
-          ? "1020"
-          : String(payload.paymentMode || "Cash").toLowerCase().includes("upi")
-          ? "1030"
-          : "1010";
-        await adjustAccountBalance(tx, businessId, cashAcct, -amount);
-        await adjustAccountBalance(tx, businessId, "2020", -amount);
 
         return { karigar, txn };
       });
@@ -336,8 +454,15 @@ export async function POST(request: Request) {
   } catch (error: any) {
     const authErr = authErrorResponse(error);
     if (authErr) return authErr;
-    if (String(error?.message || error).includes("allowance reached")) {
-      return NextResponse.json({ error: error?.message || "Plan quota reached." }, { status: 403 });
+    const msg = String(error?.message || error);
+    if (msg.includes("VALIDATION_ERROR:")) {
+      return NextResponse.json({ error: msg }, { status: 400 });
+    }
+    if (msg.includes("DUPLICATE_SUBMISSION:")) {
+      return NextResponse.json({ error: msg }, { status: 409 });
+    }
+    if (msg.includes("allowance reached")) {
+      return NextResponse.json({ error: msg }, { status: 403 });
     }
     return NextResponse.json(
       { error: "Failed to persist Karigar action.", details: String(error) },

@@ -23,12 +23,30 @@ import {
   mapDbStaffMember,
   mapDbStaffPayment,
   mapDbSettings,
+  redactSettingsForPermissions,
+  redactStockItemForPermissions,
 } from "@/lib/prismaMappers";
-import { resolveRequestBusinessId, authErrorResponse } from "@/lib/authSessionHelper";
+import {
+  requireMerchantSession,
+  getSessionPermissions,
+  requireBranchScope,
+  authErrorResponse,
+} from "@/lib/authSessionHelper";
 
 export async function GET(request: Request) {
   try {
-    const tenantId = await resolveRequestBusinessId(request);
+    const session = await requireMerchantSession(request);
+    const tenantId = session.businessId;
+    const perms = getSessionPermissions(session);
+    const branchId = await requireBranchScope(request, session);
+
+    const canAccounts = Boolean(perms.VIEW_OWNER_REPORTS);
+    const canGirvi = Boolean(perms.MANAGE_GIRVI || perms.VIEW_OWNER_REPORTS);
+    const canKarigar = Boolean(perms.MANAGE_KARIGAR);
+    const canPurchases = Boolean(perms.VIEW_PURCHASE_COSTS);
+    const canWholesale = Boolean(perms.VIEW_PURCHASE_COSTS || perms.MANAGE_INVENTORY);
+    const canRepairs = Boolean(perms.MANAGE_REPAIRS || perms.FINALIZE_RETAIL_BILL || perms.MANAGE_INVENTORY);
+    const canStaff = Boolean(perms.MANAGE_EMPLOYEES);
 
     const [
       business,
@@ -61,13 +79,13 @@ export async function GET(request: Request) {
         take: 20,
       }),
       prisma.stockItem.findMany({
-        where: { businessId: tenantId },
+        where: { businessId: tenantId, ...(branchId ? { branchId } : {}) },
         include: { product: true, variant: true, supplier: true },
         orderBy: { dateAcquired: "desc" },
         take: 500,
       }),
       prisma.invoice.findMany({
-        where: { businessId: tenantId },
+        where: { businessId: tenantId, ...(branchId ? { branchId } : {}) },
         include: { items: true, payments: true, customer: true },
         orderBy: { invoiceDate: "desc" },
         take: 200,
@@ -78,88 +96,120 @@ export async function GET(request: Request) {
         orderBy: { createdAt: "desc" },
         take: 500,
       }),
-      prisma.account.findMany({
-        where: { businessId: tenantId },
-        orderBy: { code: "asc" },
-      }),
-      prisma.shopExpense.findMany({
-        where: { businessId: tenantId },
-        orderBy: { date: "desc" },
-        take: 200,
-      }),
-      prisma.dailyCashClosing.findMany({
-        where: { businessId: tenantId },
-        orderBy: { date: "desc" },
-        take: 60,
-      }),
-      prisma.girviLoan.findMany({
-        where: { businessId: tenantId },
-        include: { pledgedOrnaments: true },
-        orderBy: { startDate: "desc" },
-        take: 200,
-      }),
-      prisma.karigar.findMany({
-        where: { businessId: tenantId },
-        orderBy: { name: "asc" },
-      }),
-      prisma.karigarTransaction.findMany({
-        where: { karigar: { businessId: tenantId } },
-        include: { karigar: { select: { name: true } } },
-        orderBy: { date: "desc" },
-        take: 200,
-      }),
-      prisma.jobCard.findMany({
-        where: { businessId: tenantId },
-        orderBy: { createdAt: "desc" },
-        take: 200,
-      }),
-      prisma.supplier.findMany({
-        where: { businessId: tenantId },
-        orderBy: { name: "asc" },
-      }),
-      prisma.purchaseInvoice.findMany({
-        where: { businessId: tenantId },
-        include: { items: true },
-        orderBy: { invoiceDate: "desc" },
-        take: 100,
-      }),
-      prisma.supplierPayment.findMany({
-        where: { businessId: tenantId },
-        include: { supplier: { select: { name: true } } },
-        orderBy: { date: "desc" },
-        take: 100,
-      }),
-      prisma.consignmentMemo.findMany({
-        where: { businessId: tenantId },
-        include: { items: true },
-        orderBy: { issueDate: "desc" },
-        take: 100,
-      }),
-      prisma.b2BPartner.findMany({
-        where: { businessId: tenantId },
-        include: { _count: { select: { memos: true } } },
-        orderBy: { businessName: "asc" },
-      }),
-      prisma.repairJob.findMany({
-        where: { businessId: tenantId },
-        orderBy: { intakeDate: "desc" },
-        take: 100,
-      }),
-      prisma.customBookingOrder.findMany({
-        where: { businessId: tenantId },
-        orderBy: { createdAt: "desc" },
-        take: 100,
-      }),
-      prisma.staffMember.findMany({
-        where: { businessId: tenantId },
-        orderBy: { name: "asc" },
-      }),
-      prisma.staffPayment.findMany({
-        where: { businessId: tenantId },
-        include: { staff: { select: { name: true } } },
-        orderBy: { date: "desc" },
-        take: 200,
-      }),
+      canAccounts
+        ? prisma.account.findMany({
+            where: { businessId: tenantId },
+            orderBy: { code: "asc" },
+          })
+        : Promise.resolve([]),
+      canAccounts
+        ? prisma.shopExpense.findMany({
+            where: { businessId: tenantId },
+            orderBy: { date: "desc" },
+            take: 200,
+          })
+        : Promise.resolve([]),
+      canAccounts
+        ? prisma.dailyCashClosing.findMany({
+            where: { businessId: tenantId },
+            orderBy: { date: "desc" },
+            take: 60,
+          })
+        : Promise.resolve([]),
+      canGirvi
+        ? prisma.girviLoan.findMany({
+            where: { businessId: tenantId },
+            include: { pledgedOrnaments: true },
+            orderBy: { startDate: "desc" },
+            take: 200,
+          })
+        : Promise.resolve([]),
+      canKarigar
+        ? prisma.karigar.findMany({
+            where: { businessId: tenantId },
+            orderBy: { name: "asc" },
+          })
+        : Promise.resolve([]),
+      canKarigar
+        ? prisma.karigarTransaction.findMany({
+            where: { karigar: { businessId: tenantId } },
+            include: { karigar: { select: { name: true } } },
+            orderBy: { date: "desc" },
+            take: 200,
+          })
+        : Promise.resolve([]),
+      canKarigar
+        ? prisma.jobCard.findMany({
+            where: { businessId: tenantId },
+            orderBy: { createdAt: "desc" },
+            take: 200,
+          })
+        : Promise.resolve([]),
+      canPurchases
+        ? prisma.supplier.findMany({
+            where: { businessId: tenantId },
+            orderBy: { name: "asc" },
+          })
+        : Promise.resolve([]),
+      canPurchases
+        ? prisma.purchaseInvoice.findMany({
+            where: { businessId: tenantId },
+            include: { items: true },
+            orderBy: { invoiceDate: "desc" },
+            take: 100,
+          })
+        : Promise.resolve([]),
+      canPurchases
+        ? prisma.supplierPayment.findMany({
+            where: { businessId: tenantId },
+            include: { supplier: { select: { name: true } } },
+            orderBy: { date: "desc" },
+            take: 100,
+          })
+        : Promise.resolve([]),
+      canWholesale
+        ? prisma.consignmentMemo.findMany({
+            where: { businessId: tenantId },
+            include: { items: true },
+            orderBy: { issueDate: "desc" },
+            take: 100,
+          })
+        : Promise.resolve([]),
+      canWholesale
+        ? prisma.b2BPartner.findMany({
+            where: { businessId: tenantId },
+            include: { _count: { select: { memos: true } } },
+            orderBy: { businessName: "asc" },
+          })
+        : Promise.resolve([]),
+      canRepairs
+        ? prisma.repairJob.findMany({
+            where: { businessId: tenantId },
+            orderBy: { intakeDate: "desc" },
+            take: 100,
+          })
+        : Promise.resolve([]),
+      canRepairs
+        ? prisma.customBookingOrder.findMany({
+            where: { businessId: tenantId },
+            orderBy: { createdAt: "desc" },
+            take: 100,
+          })
+        : Promise.resolve([]),
+      canStaff
+        ? prisma.staffMember.findMany({
+            where: { businessId: tenantId },
+            orderBy: { name: "asc" },
+          })
+        : Promise.resolve([]),
+      canStaff
+        ? prisma.staffPayment.findMany({
+            where: { businessId: tenantId },
+            include: { staff: { select: { name: true } } },
+            orderBy: { date: "desc" },
+            take: 200,
+          })
+        : Promise.resolve([]),
       prisma.showroomMasterSettings.findUnique({
         where: { businessId: tenantId },
       }),
@@ -172,7 +222,7 @@ export async function GET(request: Request) {
       tenantId,
       tenants: business ? [mapDbBusinessToTenant(business)] : [],
       rates: rateRecord,
-      stockItems: stockRaw.map(mapDbStockItem),
+      stockItems: stockRaw.map((row) => redactStockItemForPermissions(mapDbStockItem(row), perms)),
       invoices: invoicesRaw.map((inv) => mapDbInvoice(inv, business)),
       customers: customersRaw.map(mapDbCustomer),
       accounts: accountsRaw.map(mapDbAccount),
@@ -191,7 +241,7 @@ export async function GET(request: Request) {
       bookings: bookingsRaw.map(mapDbBooking),
       staff: staffRaw.map(mapDbStaffMember),
       staffPayments: staffPaymentsRaw.map(mapDbStaffPayment),
-      settings: mapDbSettings(settingsRaw, tenantId, business),
+      settings: redactSettingsForPermissions(mapDbSettings(settingsRaw, tenantId, business), perms),
     });
   } catch (error) {
     const authRes = authErrorResponse(error);

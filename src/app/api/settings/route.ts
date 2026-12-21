@@ -1,14 +1,24 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { mapDbSettings } from "@/lib/prismaMappers";
+import { mapDbSettings, redactSettingsForPermissions } from "@/lib/prismaMappers";
 import { ensureBusinessRecord } from "@/lib/prismaBusinessHelper";
-import { resolveRequestBusinessId, requirePermission, authErrorResponse } from "@/lib/authSessionHelper";
+import {
+  requireMerchantSession,
+  getSessionPermissions,
+  requirePermission,
+  authErrorResponse,
+} from "@/lib/authSessionHelper";
 import { checkFeatureAccess } from "@/lib/entitlements/service";
-import { encodeSettingsEnvelope } from "@/modules/settings/customization";
+import {
+  encodeSettingsEnvelope,
+  mergeWithCustomizationDefaults,
+} from "@/modules/settings/customization";
 
 export async function GET(request: Request) {
   try {
-    const tenantId = await resolveRequestBusinessId(request);
+    const session = await requireMerchantSession(request);
+    const tenantId = session.businessId;
+    const perms = getSessionPermissions(session);
 
     const [settings, business] = await Promise.all([
       prisma.showroomMasterSettings.findUnique({
@@ -21,7 +31,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({
       success: true,
-      settings: mapDbSettings(settings, tenantId, business),
+      settings: redactSettingsForPermissions(mapDbSettings(settings, tenantId, business), perms),
     });
   } catch (error) {
     const authErr = authErrorResponse(error);
@@ -90,6 +100,19 @@ export async function PATCH(request: Request) {
       body?.brandLogoConfig || body?.printConfig || body?.barcodeConfig || body?.experienceConfig
     );
 
+    const existingBusiness = hasRichCustomization
+      ? await prisma.business.findUnique({ where: { id: tenantId } })
+      : null;
+    const existingSettings = mapDbSettings(null, tenantId, existingBusiness);
+    const mergedCustomization = hasRichCustomization
+      ? mergeWithCustomizationDefaults(existingSettings, {
+          ...(body?.brandLogoConfig ? { brandLogoConfig: body.brandLogoConfig } : {}),
+          ...(body?.printConfig ? { printConfig: body.printConfig } : {}),
+          ...(body?.barcodeConfig ? { barcodeConfig: body.barcodeConfig } : {}),
+          ...(body?.experienceConfig ? { experienceConfig: body.experienceConfig } : {}),
+        })
+      : null;
+
     const [updated, updatedBusiness] = await Promise.all([
       prisma.showroomMasterSettings.upsert({
         where: { businessId: tenantId },
@@ -125,13 +148,13 @@ export async function PATCH(request: Request) {
           barcodeTagFormat,
         },
       }),
-      hasRichCustomization
+      mergedCustomization
         ? prisma.business.update({
             where: { id: tenantId },
             data: {
               name: businessName || undefined,
               legalEntityName: body?.legalFirmName || businessName || undefined,
-              logoUrl: encodeSettingsEnvelope(body),
+              logoUrl: encodeSettingsEnvelope(mergedCustomization),
             },
           })
         : prisma.business.findUnique({ where: { id: tenantId } }),

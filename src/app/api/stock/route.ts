@@ -1,17 +1,28 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
-import { resolveRequestBusinessId, requirePermission, authErrorResponse } from "@/lib/authSessionHelper";
+import {
+  requireMerchantSession,
+  getSessionPermissions,
+  requireBranchScope,
+  requirePermission,
+  authErrorResponse,
+} from "@/lib/authSessionHelper";
 import { checkFeatureAccess, checkUsageLimit } from "@/lib/entitlements/service";
+import { redactRawStockForPermissions } from "@/lib/prismaMappers";
 
 export async function GET(request: Request) {
   try {
-    const tenantId = await resolveRequestBusinessId(request);
+    const session = await requireMerchantSession(request);
+    const tenantId = session.businessId;
+    const perms = getSessionPermissions(session);
+    const branchId = await requireBranchScope(request, session);
     const { searchParams } = new URL(request.url);
     const status = searchParams.get("status");
     const metal = searchParams.get("metal");
 
     const where: any = { businessId: tenantId };
+    if (branchId) where.branchId = branchId;
     if (status) where.status = status;
     if (metal) where.metal = metal;
 
@@ -30,7 +41,8 @@ export async function GET(request: Request) {
       take: 200,
     });
 
-    return NextResponse.json({ success: true, count: items.length, items });
+    const sanitizedItems = items.map((item) => redactRawStockForPermissions(item, perms));
+    return NextResponse.json({ success: true, count: sanitizedItems.length, items: sanitizedItems });
   } catch (error) {
     const authErr = authErrorResponse(error);
     if (authErr) return authErr;
@@ -46,6 +58,7 @@ export async function POST(request: Request) {
     const body = await request.json();
     const session = await requirePermission(request, "MANAGE_INVENTORY", body);
     const resolvedBusinessId = session.businessId;
+    const branchId = await requireBranchScope(request, session, body);
     const {
       businessId = resolvedBusinessId,
       barcode,
@@ -281,6 +294,7 @@ export async function POST(request: Request) {
       const stock = await tx.stockItem.create({
         data: {
           businessId,
+          branchId: branchId || undefined,
           productId: product.id,
           variantId,
           barcode,
@@ -351,6 +365,7 @@ export async function PATCH(request: Request) {
     const body = await request.json();
     const session = await requirePermission(request, "MANAGE_INVENTORY", body);
     const businessId = session.businessId;
+    const scopedBranchId = await requireBranchScope(request, session, body);
     const {
       stockItemId,
       barcode,
@@ -393,6 +408,12 @@ export async function PATCH(request: Request) {
 
     if (!existing) {
       return NextResponse.json({ error: "Stock item not found" }, { status: 404 });
+    }
+    if (scopedBranchId && existing.branchId && existing.branchId !== scopedBranchId) {
+      return NextResponse.json(
+        { error: `Security Exception: Cross-branch stock modification forbidden for branch '${existing.branchId}'.` },
+        { status: 403 }
+      );
     }
 
     const access = await checkFeatureAccess(businessId, "module.inventory");

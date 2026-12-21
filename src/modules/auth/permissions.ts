@@ -20,6 +20,7 @@ export const ROLE_PERMISSIONS: Record<RoleType, Record<PermissionKey, boolean>> 
     MANAGE_INVENTORY: true,
     PROCESS_SALES_RETURN: true,
     MANAGE_CUSTOMERS: true,
+    MANAGE_REPAIRS: true,
     FINALIZE_RETAIL_BILL: true,
     DELETE_RECORDS: true,
   },
@@ -36,6 +37,7 @@ export const ROLE_PERMISSIONS: Record<RoleType, Record<PermissionKey, boolean>> 
     MANAGE_INVENTORY: true,
     PROCESS_SALES_RETURN: true,
     MANAGE_CUSTOMERS: true,
+    MANAGE_REPAIRS: true,
     FINALIZE_RETAIL_BILL: true,
     DELETE_RECORDS: false, // Owners only
   },
@@ -52,6 +54,7 @@ export const ROLE_PERMISSIONS: Record<RoleType, Record<PermissionKey, boolean>> 
     MANAGE_INVENTORY: true,
     PROCESS_SALES_RETURN: true,
     MANAGE_CUSTOMERS: true,
+    MANAGE_REPAIRS: true,
     FINALIZE_RETAIL_BILL: true,
     DELETE_RECORDS: false,
   },
@@ -68,6 +71,7 @@ export const ROLE_PERMISSIONS: Record<RoleType, Record<PermissionKey, boolean>> 
     MANAGE_INVENTORY: false,
     PROCESS_SALES_RETURN: false,
     MANAGE_CUSTOMERS: true,
+    MANAGE_REPAIRS: false,
     FINALIZE_RETAIL_BILL: false,
     DELETE_RECORDS: false,
   },
@@ -84,6 +88,7 @@ export const ROLE_PERMISSIONS: Record<RoleType, Record<PermissionKey, boolean>> 
     MANAGE_INVENTORY: false,
     PROCESS_SALES_RETURN: false,
     MANAGE_CUSTOMERS: false,
+    MANAGE_REPAIRS: false,
     FINALIZE_RETAIL_BILL: true,
     DELETE_RECORDS: false,
   },
@@ -100,6 +105,7 @@ export const ROLE_PERMISSIONS: Record<RoleType, Record<PermissionKey, boolean>> 
     MANAGE_INVENTORY: true,
     PROCESS_SALES_RETURN: false,
     MANAGE_CUSTOMERS: false,
+    MANAGE_REPAIRS: false,
     FINALIZE_RETAIL_BILL: false,
     DELETE_RECORDS: false,
   },
@@ -116,6 +122,7 @@ export const ROLE_PERMISSIONS: Record<RoleType, Record<PermissionKey, boolean>> 
     MANAGE_INVENTORY: false,
     PROCESS_SALES_RETURN: false,
     MANAGE_CUSTOMERS: false,
+    MANAGE_REPAIRS: true,
     FINALIZE_RETAIL_BILL: false,
     DELETE_RECORDS: false,
   },
@@ -123,6 +130,11 @@ export const ROLE_PERMISSIONS: Record<RoleType, Record<PermissionKey, boolean>> 
 
 export function hasPermission(role: RoleType, permission: PermissionKey): boolean {
   return ROLE_PERMISSIONS[role]?.[permission] ?? false;
+}
+
+export function getPermissionsListForRole(role: RoleType): PermissionKey[] {
+  const map = ROLE_PERMISSIONS[role] || ROLE_PERMISSIONS.SALESPERSON;
+  return (Object.keys(map) as PermissionKey[]).filter((k) => Boolean(map[k]));
 }
 
 export function getRoleBadgeColor(role: RoleType): "gold" | "emerald" | "coral" | "neutral" {

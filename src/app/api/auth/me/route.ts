@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireUserSession } from "@/lib/authSessionHelper";
+import { getPermissionsListForRole } from "@/modules/auth/permissions";
+import type { RoleType } from "@/modules/auth/types";
 import prisma from "@/lib/prisma";
 
 export async function GET(request: Request) {
@@ -9,11 +11,23 @@ export async function GET(request: Request) {
   }
 
   try {
-    const [business, teamUsers] = await Promise.all([
+    const [business, currentUser, teamUsers] = await Promise.all([
       prisma.business.findUnique({
         where: { id: auth.session.businessId },
         select: { id: true, name: true },
       }),
+      auth.session.id
+        ? prisma.user.findUnique({
+            where: { id: auth.session.id },
+            select: {
+              id: true,
+              role: true,
+              isActive: true,
+              branchId: true,
+              branch: { select: { name: true } },
+            },
+          })
+        : Promise.resolve(null),
       prisma.user.findMany({
         where: { businessId: auth.session.businessId, isActive: true },
         select: {
@@ -23,6 +37,7 @@ export async function GET(request: Request) {
           phone: true,
           role: true,
           businessId: true,
+          branchId: true,
           isActive: true,
           createdAt: true,
         },
@@ -37,10 +52,23 @@ export async function GET(request: Request) {
       );
     }
 
+    if (currentUser && !currentUser.isActive) {
+      return NextResponse.json(
+        { error: "Security Exception: User account is deactivated." },
+        { status: 403 }
+      );
+    }
+
+    const effectiveRole = (currentUser?.role || auth.session.role || "SALESPERSON") as RoleType;
+
     return NextResponse.json({
       authenticated: true,
       session: {
         ...auth.session,
+        role: effectiveRole,
+        permissions: getPermissionsListForRole(effectiveRole),
+        branchId: currentUser?.branchId ?? auth.session.branchId ?? null,
+        branchName: currentUser?.branch?.name || auth.session.branchName || "Main Showroom",
         businessName: business.name,
       },
       teamUsers: teamUsers.map((u) => ({

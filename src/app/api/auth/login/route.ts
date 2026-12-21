@@ -3,6 +3,8 @@ import prisma from "@/lib/prisma";
 import bcrypt from "bcryptjs";
 import { verifyAndValidateChallenge, getPhoneSearchVariations } from "@/lib/otpService";
 import { signUserSession } from "@/lib/authSessionHelper";
+import { getPermissionsListForRole } from "@/modules/auth/permissions";
+import type { RoleType } from "@/modules/auth/types";
 
 export async function POST(request: Request) {
   try {
@@ -47,7 +49,7 @@ export async function POST(request: Request) {
             ? { email: verified.target }
             : { OR: phoneVars.map((v) => ({ phone: { contains: v } })) }),
         },
-        include: { business: true },
+        include: { business: true, branch: true },
       });
 
       if (!user) {
@@ -78,9 +80,11 @@ export async function POST(request: Request) {
         email: user.email || "",
         phone: user.phone || "",
         role: user.role,
+        permissions: getPermissionsListForRole(user.role as RoleType),
         businessId: user.businessId,
         businessName: user.business?.name || "Showroom Workspace",
-        branchName: "Main Showroom",
+        branchId: user.branchId || null,
+        branchName: user.branch?.name || "Main Showroom",
       };
 
       const response = NextResponse.json({ success: true, session });
@@ -113,7 +117,7 @@ export async function POST(request: Request) {
           ...phoneVars.map((v) => ({ phone: { contains: v } })),
         ],
       },
-      include: { business: true },
+      include: { business: true, branch: true },
     });
 
     const resolvedUser = user;
@@ -151,9 +155,11 @@ export async function POST(request: Request) {
       email: resolvedUser.email || "",
       phone: resolvedUser.phone || "",
       role: resolvedUser.role,
+      permissions: getPermissionsListForRole(resolvedUser.role as RoleType),
       businessId: resolvedUser.businessId,
       businessName: resolvedUser.business?.name || "Showroom Workspace",
-      branchName: "Main Showroom",
+      branchId: resolvedUser.branchId || null,
+      branchName: resolvedUser.branch?.name || "Main Showroom",
     };
 
     const response = NextResponse.json({ success: true, session });

@@ -132,6 +132,18 @@ export async function queueInvoiceMutation(
     ? JSON.parse(paymentData)
     : [];
 
+  const derivedSubtotal = itemsArray.reduce(
+    (s: number, it: any) =>
+      s + Number(it?.itemSubtotal ?? it?.totalBeforeTax ?? it?.totalPrice ?? 0),
+    0
+  );
+  const resolvedSubtotal =
+    invoiceData.subtotal !== undefined
+      ? invoiceData.subtotal
+      : derivedSubtotal > 0
+      ? derivedSubtotal
+      : invoiceData.grandTotal ?? '0';
+
   const localInvoice: LocalOfflineInvoice = {
     id: clientInvoiceId,
     provisionalNumber,
@@ -140,8 +152,8 @@ export async function queueInvoiceMutation(
     customerName: invoiceData.customerName || 'Walk-in Customer',
     customerPhone: invoiceData.customerPhone || '',
     customerGstin: invoiceData.customerGstin ?? null,
-    subtotal: String(invoiceData.subtotal ?? '0'),
-    taxableAmount: String(invoiceData.taxableAmount ?? invoiceData.subtotal ?? '0'),
+    subtotal: String(resolvedSubtotal),
+    taxableAmount: String(invoiceData.taxableAmount ?? resolvedSubtotal),
     cgstAmount: String(invoiceData.cgstAmount ?? '0'),
     sgstAmount: String(invoiceData.sgstAmount ?? '0'),
     grandTotal: String(invoiceData.grandTotal ?? '0'),

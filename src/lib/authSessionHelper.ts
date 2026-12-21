@@ -1,17 +1,19 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { ROLE_PERMISSIONS } from "@/modules/auth/permissions";
+import { ROLE_PERMISSIONS, getPermissionsListForRole } from "@/modules/auth/permissions";
 import type { PermissionKey, RoleType } from "@/modules/auth/types";
 
 export interface ResolvedUserSession {
   id?: string;
   businessId: string;
+  branchId?: string | null;
+  branchName?: string;
   role?: string;
+  permissions?: PermissionKey[];
   fullName?: string;
   email?: string;
   phone?: string;
-  branchName?: string;
   iat?: number;
   exp?: number;
 }
@@ -157,7 +159,14 @@ export async function requireMerchantSession(
       try {
         const dbUser = await prisma.user.findUnique({
           where: { id: session.id },
-          select: { id: true, isActive: true, role: true, businessId: true },
+          select: {
+            id: true,
+            isActive: true,
+            role: true,
+            businessId: true,
+            branchId: true,
+            branch: { select: { name: true } },
+          },
         });
         if (!dbUser || !dbUser.isActive) {
           throw new Error("Security Exception: User account is deactivated or deleted.");
@@ -166,6 +175,11 @@ export async function requireMerchantSession(
           throw new Error("Security Exception: Tenant mismatch between user session and database.");
         }
         session.role = dbUser.role;
+        session.branchId = dbUser.branchId ?? null;
+        if (dbUser.branch?.name) {
+          session.branchName = dbUser.branch.name;
+        }
+        session.permissions = getPermissionsListForRole(dbUser.role as RoleType);
         lastError = undefined;
         break;
       } catch (e: any) {
@@ -221,6 +235,11 @@ export async function requireMerchantBusinessId(
   return session.businessId;
 }
 
+export function getSessionPermissions(session: ResolvedUserSession): Record<PermissionKey, boolean> {
+  const role = (session.role || "SALESPERSON") as RoleType;
+  return ROLE_PERMISSIONS[role] || ROLE_PERMISSIONS.SALESPERSON;
+}
+
 /**
  * Enforces role-based permission requirements on backend endpoints.
  */
@@ -238,6 +257,78 @@ export async function requirePermission(
   }
 
   return session;
+}
+
+/**
+ * Enforces that the caller holds at least one of the listed permissions.
+ */
+export async function requireAnyPermission(
+  request: Request,
+  allowedPermissions: PermissionKey[],
+  body?: any
+): Promise<ResolvedUserSession> {
+  const session = await requireMerchantSession(request, body);
+  const role = (session.role || "SALESPERSON") as RoleType;
+  const permissions = ROLE_PERMISSIONS[role];
+
+  const ok = permissions && allowedPermissions.some((perm) => Boolean(permissions[perm]));
+  if (!ok) {
+    throw new Error(
+      `Security Exception: Access denied. Role '${role}' lacks required permissions (${allowedPermissions.join(" | ")}).`
+    );
+  }
+
+  return session;
+}
+
+/**
+ * Resolves authoritative branch scope and rejects cross-branch tampering (403).
+ * Branch-assigned non-executive roles (non-OWNER/ADMIN with branchId) are locked to session.branchId.
+ */
+export async function requireBranchScope(
+  request: Request,
+  session: ResolvedUserSession,
+  body?: any
+): Promise<string | null> {
+  let queryBranch: string | null = null;
+  try {
+    const url = new URL(request.url);
+    queryBranch = url.searchParams.get("branchId")?.trim() || null;
+  } catch {}
+  const bodyBranch = typeof body?.branchId === "string" && body.branchId.trim() ? body.branchId.trim() : null;
+
+  if (queryBranch && bodyBranch && queryBranch !== bodyBranch) {
+    throw new Error("Security Exception: Ambiguous branchId parameters between URL query and request body.");
+  }
+  const requestedBranchId = queryBranch || bodyBranch || null;
+
+  const role = (session.role || "SALESPERSON").toUpperCase();
+  const isExecutive = role === "OWNER" || role === "ADMIN";
+  const assignedBranchId = session.branchId ? String(session.branchId).trim() : null;
+
+  if (!isExecutive && assignedBranchId) {
+    if (requestedBranchId && requestedBranchId !== assignedBranchId) {
+      throw new Error(
+        `Security Exception: Cross-branch access forbidden. You cannot access branch '${requestedBranchId}'.`
+      );
+    }
+    return assignedBranchId;
+  }
+
+  if (requestedBranchId) {
+    const branch = await prisma.branch.findFirst({
+      where: { id: requestedBranchId, businessId: session.businessId },
+      select: { id: true },
+    });
+    if (!branch) {
+      throw new Error(
+        `Security Exception: Branch '${requestedBranchId}' does not belong to your showroom.`
+      );
+    }
+    return branch.id;
+  }
+
+  return null;
 }
 
 /**
