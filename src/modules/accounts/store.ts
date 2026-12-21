@@ -446,13 +446,21 @@ export function recordDailyCashClosing(
   input: RecordCashClosingInput,
   tenantId?: string
 ): DailyCashClosing {
+  const dateStr = input.date || new Date().toISOString().split("T")[0];
+  const openingCash = input.openingCash ?? 0;
+  const cashSales = input.cashSales ?? 0;
+  const cashAdvances = input.cashAdvances ?? 0;
+  const supplierCashPaid = input.supplierCashPaid ?? 0;
+  const karigarCashPaid = input.karigarCashPaid ?? 0;
+  const cashExpenses = input.cashExpenses ?? 0;
+
   const expectedCash =
-    input.openingCash +
-    input.cashSales +
-    input.cashAdvances -
-    input.supplierCashPaid -
-    input.karigarCashPaid -
-    input.cashExpenses;
+    openingCash +
+    cashSales +
+    cashAdvances -
+    supplierCashPaid -
+    karigarCashPaid -
+    cashExpenses;
 
   const discrepancy = input.physicalCash - expectedCash;
   let status: CashClosingStatus = "tallied";
@@ -463,14 +471,14 @@ export function recordDailyCashClosing(
   }
 
   const closing: DailyCashClosing = {
-    id: `close-${input.date}`,
-    date: input.date,
-    openingCash: input.openingCash,
-    cashSales: input.cashSales,
-    cashAdvances: input.cashAdvances,
-    supplierCashPaid: input.supplierCashPaid,
-    karigarCashPaid: input.karigarCashPaid,
-    cashExpenses: input.cashExpenses,
+    id: `close-${dateStr}`,
+    date: dateStr,
+    openingCash,
+    cashSales,
+    cashAdvances,
+    supplierCashPaid,
+    karigarCashPaid,
+    cashExpenses,
     expectedCash,
     physicalCash: input.physicalCash,
     denominations: input.denominations,
@@ -483,7 +491,7 @@ export function recordDailyCashClosing(
 
   const existing = getSavedDailyClosings(tenantId);
   // Replace if exists for same date, otherwise prepend
-  const filtered = existing.filter((c) => c.date !== input.date);
+  const filtered = existing.filter((c) => c.date !== dateStr);
   const updated = [closing, ...filtered];
   saveDailyClosings(updated, tenantId);
 

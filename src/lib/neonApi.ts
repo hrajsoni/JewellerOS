@@ -16,15 +16,19 @@ import {
   Account,
   ShopExpense,
   DailyCashClosing,
+  ClosingPreviewData,
   RecordExpenseInput,
   RecordCashClosingInput,
 } from "../modules/accounts/types";
 import {
   StaffMember,
   StaffPaymentRecord,
+  StaffSalaryPeriodRecord,
   AddStaffInput,
   IssueAdvanceInput,
   PaySalaryInput,
+  UpdateStaffInput,
+  ReverseStaffPaymentInput,
 } from "../modules/staff/types";
 import {
   SupplierProfile,
@@ -75,6 +79,7 @@ export interface BootstrapPayload {
   bookings: CustomBookingOrder[];
   staff: StaffMember[];
   staffPayments: StaffPaymentRecord[];
+  staffSalaryPeriods?: StaffSalaryPeriodRecord[];
   settings: ShowroomMasterSettings;
 }
 
@@ -102,17 +107,16 @@ async function apiRequest<T = any>(
   }
 }
 
-async function apiAuthRequest<T = any>(
+async function apiRequestStrict<T = any>(
   url: string,
+  method: "GET" | "POST" | "PATCH" = "GET",
   body?: unknown
 ): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
-  if (typeof window === "undefined") {
-    return { ok: false, error: "Window unavailable" };
-  }
+  if (typeof window === "undefined") return { ok: false, error: "Window unavailable" };
   try {
     const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
+      method,
+      headers: body ? { "Content-Type": "application/json" } : undefined,
       body: body ? JSON.stringify(body) : undefined,
     });
     const json = await res.json().catch(() => ({}));
@@ -123,6 +127,13 @@ async function apiAuthRequest<T = any>(
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : "Network error" };
   }
+}
+
+async function apiAuthRequest<T = any>(
+  url: string,
+  body?: unknown
+): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
+  return apiRequestStrict<T>(url, "POST", body);
 }
 
 export const neonApi = {
@@ -379,6 +390,19 @@ export const neonApi = {
     });
   },
 
+  previewClosing(businessId: string, shiftLabel = "FULL_DAY", branchId?: string | null) {
+    const params = new URLSearchParams({
+      businessId,
+      previewClosing: "1",
+      shiftLabel,
+    });
+    if (branchId) params.set("branchId", branchId);
+    return apiRequestStrict<{ success: boolean; preview: ClosingPreviewData }>(
+      `/api/accounts?${params.toString()}`,
+      "GET"
+    );
+  },
+
   recordClosing(businessId: string, payload: RecordCashClosingInput) {
     return apiRequest("/api/accounts", "POST", {
       businessId,
@@ -387,12 +411,72 @@ export const neonApi = {
     });
   },
 
+  recordClosingStrict(businessId: string, payload: RecordCashClosingInput) {
+    return apiRequestStrict<{ success: boolean; closing: DailyCashClosing }>(
+      "/api/accounts",
+      "POST",
+      {
+        businessId,
+        action: "record_closing",
+        payload,
+      }
+    );
+  },
+
+  reverseClosingStrict(businessId: string, closingId: string, reason: string) {
+    return apiRequestStrict<{ success: boolean }>(
+      "/api/accounts",
+      "POST",
+      {
+        businessId,
+        action: "reverse_closing",
+        payload: { closingId, reason },
+      }
+    );
+  },
+
   staffAction(
     businessId: string,
-    action: "add_staff" | "issue_advance" | "pay_salary",
-    payload: AddStaffInput | IssueAdvanceInput | PaySalaryInput
+    action:
+      | "add_staff"
+      | "issue_advance"
+      | "pay_salary"
+      | "part_salary"
+      | "add_incentive"
+      | "add_deduction"
+      | "resignation_settlement"
+      | "reverse_payment",
+    payload:
+      | AddStaffInput
+      | IssueAdvanceInput
+      | PaySalaryInput
+      | ReverseStaffPaymentInput
   ) {
     return apiRequest("/api/staff", "POST", { businessId, action, payload });
+  },
+
+  staffActionStrict(
+    businessId: string,
+    action:
+      | "add_staff"
+      | "issue_advance"
+      | "pay_salary"
+      | "part_salary"
+      | "add_incentive"
+      | "add_deduction"
+      | "resignation_settlement"
+      | "reverse_payment",
+    payload:
+      | AddStaffInput
+      | IssueAdvanceInput
+      | PaySalaryInput
+      | ReverseStaffPaymentInput
+  ) {
+    return apiRequestStrict("/api/staff", "POST", { businessId, action, payload });
+  },
+
+  updateStaffStrict(businessId: string, payload: UpdateStaffInput) {
+    return apiRequestStrict("/api/staff", "PATCH", { businessId, ...payload });
   },
 
   addSupplier(businessId: string, payload: NewSupplierInput) {

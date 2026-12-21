@@ -26,6 +26,8 @@ import {
   StaffMember,
   StaffPaymentRecord,
   StaffRole,
+  StaffSalaryPeriodRecord,
+  StaffTransactionCategory,
 } from "../modules/staff/types";
 import {
   SupplierProfile,
@@ -369,7 +371,13 @@ export function mapDbExpense(e: any): ShopExpense {
 export function mapDbClosing(c: any): DailyCashClosing {
   return {
     id: c.id,
+    branchId: c.branchId ?? null,
+    branchScopeKey: c.branchScopeKey || "HEAD_OFFICE",
     date: c.date,
+    shiftLabel: c.shiftLabel || "FULL_DAY",
+    closingSequence: typeof c.closingSequence === "number" ? c.closingSequence : 1,
+    effectiveStartAt: c.effectiveStartAt ? new Date(c.effectiveStartAt).toISOString() : undefined,
+    effectiveEndAt: c.effectiveEndAt ? new Date(c.effectiveEndAt).toISOString() : undefined,
     openingCash: num(c.openingCash),
     cashSales: num(c.cashSales),
     cashAdvances: num(c.cashAdvances),
@@ -380,6 +388,12 @@ export function mapDbClosing(c: any): DailyCashClosing {
     physicalCash: num(c.physicalCash),
     discrepancy: num(c.discrepancy),
     status: c.status as DailyCashClosing["status"],
+    isLocked: typeof c.isLocked === "boolean" ? c.isLocked : c.status === "LOCKED",
+    approvedById: c.approvedById ?? null,
+    varianceReason: c.varianceReason ?? null,
+    reversedById: c.reversedById ?? null,
+    reversedAt: c.reversedAt ? new Date(c.reversedAt).toISOString() : null,
+    reversesClosingId: c.reversesClosingId ?? null,
     denominations: c.denominations || {
       count500: 0,
       count200: 0,
@@ -387,7 +401,7 @@ export function mapDbClosing(c: any): DailyCashClosing {
       count50: 0,
       count20: 0,
       count10: 0,
-      coins: 0,
+      coinsTotal: 0,
     },
     closedBy: c.closedBy,
     closedAt: c.closedAt ? new Date(c.closedAt).toISOString() : new Date().toISOString(),
@@ -685,6 +699,7 @@ export function mapDbBooking(b: any): CustomBookingOrder {
 export function mapDbStaffMember(s: any): StaffMember {
   return {
     id: s.id,
+    branchId: s.branchId ?? null,
     name: s.name,
     phone: s.phone,
     role: s.role as StaffRole,
@@ -696,15 +711,54 @@ export function mapDbStaffMember(s: any): StaffMember {
 }
 
 export function mapDbStaffPayment(sp: any): StaffPaymentRecord {
+  const category = (sp.transactionCategory || (sp.type === "advance" ? "ADVANCE" : "SALARY_SETTLEMENT")) as StaffTransactionCategory;
+  const legacyType: StaffPaymentRecord["type"] =
+    category === "INCENTIVE"
+      ? "incentive"
+      : sp.type === "advance" || category === "ADVANCE" || category === "LOAN" || category === "KHARCHA"
+        ? "advance"
+        : "salary_payout";
+  const effectiveDate = sp.paymentDate || sp.date;
   return {
     id: sp.id,
     staffId: sp.staffId,
     staffName: sp.staff?.name || "Staff",
-    date: sp.date ? new Date(sp.date).toISOString() : new Date().toISOString(),
-    type: sp.type === "advance" ? "advance" : "salary_payout",
+    date: effectiveDate ? new Date(effectiveDate).toISOString() : new Date().toISOString(),
+    paymentDate: sp.paymentDate ? new Date(sp.paymentDate).toISOString() : undefined,
+    type: legacyType,
+    transactionCategory: category,
     amount: num(sp.amount),
+    advanceDeducted: num(sp.advanceDeducted),
+    monthYear: sp.monthYear || undefined,
     paymentMethod: (sp.paymentMode as StaffPaymentRecord["paymentMethod"]) || "Cash",
+    voucherNumber: sp.voucherNumber || undefined,
+    reversedPaymentId: sp.reversedPaymentId ?? null,
+    salaryPeriodId: sp.salaryPeriodId ?? null,
     notes: sp.notes || undefined,
+  };
+}
+
+export function mapDbStaffSalaryPeriod(p: any): StaffSalaryPeriodRecord {
+  const grossEarnedSalary = num(p.grossEarnedSalary);
+  const incentivesTotal = num(p.incentivesTotal);
+  const deductionsTotal = num(p.deductionsTotal);
+  const paidCashOrBankTotal = num(p.paidCashOrBankTotal);
+  const advanceRecoveredTotal = num(p.advanceRecoveredTotal);
+  const remainingPayable = Math.max(
+    0,
+    Number((grossEarnedSalary + incentivesTotal - deductionsTotal - paidCashOrBankTotal - advanceRecoveredTotal).toFixed(2))
+  );
+  return {
+    id: p.id,
+    staffId: p.staffId,
+    monthYear: p.monthYear,
+    grossEarnedSalary,
+    incentivesTotal,
+    deductionsTotal,
+    paidCashOrBankTotal,
+    advanceRecoveredTotal,
+    remainingPayable,
+    status: (p.status as StaffSalaryPeriodRecord["status"]) || "OPEN",
   };
 }
 

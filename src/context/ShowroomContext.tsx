@@ -7,7 +7,7 @@ import { Customer } from "../modules/customers/types";
 import { GirviLoan } from "../modules/girvi/types";
 import { Karigar, KarigarTransaction, JobCard } from "../modules/karigar/types";
 import { Account, ShopExpense, DailyCashClosing } from "../modules/accounts/types";
-import { StaffMember, StaffPaymentRecord } from "../modules/staff/types";
+import { StaffMember, StaffPaymentRecord, StaffSalaryPeriodRecord } from "../modules/staff/types";
 import { SupplierProfile, PurchaseInvoice, SupplierPaymentRecord } from "../modules/suppliers/types";
 import { ConsignmentMemo, B2BPartnerProfile } from "../modules/wholesale/types";
 import { RepairJob, CustomBookingOrder } from "../modules/repairs/types";
@@ -45,6 +45,7 @@ export interface ShowroomContextType {
   bookings: CustomBookingOrder[];
   staff: StaffMember[];
   staffPayments: StaffPaymentRecord[];
+  staffSalaryPeriods: StaffSalaryPeriodRecord[];
   showroomSettings: ShowroomMasterSettings;
   updateShowroomSettingsLocal: (settings: ShowroomMasterSettings) => void;
   dbSyncStatus: "connecting" | "connected" | "syncing" | "offline";
@@ -124,6 +125,7 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [bookings, setBookings] = useState<CustomBookingOrder[]>([]);
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [staffPayments, setStaffPayments] = useState<StaffPaymentRecord[]>([]);
+  const [staffSalaryPeriods, setStaffSalaryPeriods] = useState<StaffSalaryPeriodRecord[]>([]);
   const [showroomSettings, setShowroomSettings] = useState<ShowroomMasterSettings>(() =>
     getSavedSettings(activeTenant.id)
   );
@@ -160,6 +162,7 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (data.bookings) setBookings(data.bookings);
     if (data.staff) setStaff(data.staff);
     if (data.staffPayments) setStaffPayments(data.staffPayments);
+    if (data.staffSalaryPeriods) setStaffSalaryPeriods(data.staffSalaryPeriods);
     if (data.settings) setShowroomSettings(data.settings);
   }, [user.businessId]);
 
@@ -339,6 +342,7 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         bookings,
         staff,
         staffPayments,
+        staffSalaryPeriods,
         showroomSettings,
         updateShowroomSettingsLocal,
         dbSyncStatus,

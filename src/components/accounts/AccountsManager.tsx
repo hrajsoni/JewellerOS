@@ -6,6 +6,8 @@ import {
   ShopExpense,
   RecordExpenseInput,
   DailyCashClosing,
+  ClosingPreviewData,
+  CashClosingShiftLabel,
   RecordCashClosingInput,
   CashDenominationBreakdown,
   ExpenseCategory,
@@ -16,6 +18,7 @@ import {
   recordDailyCashClosing as storeRecordClosing,
   getSavedJournalEntries,
 } from "../../modules/accounts/store";
+import { toIstDateString } from "../../lib/datePolicy";
 import { FinalizedInvoice } from "../../modules/invoicing/types";
 import { SupplierPaymentRecord } from "../../modules/suppliers/types";
 import { GirviLoan } from "../../modules/girvi/types";
@@ -48,6 +51,9 @@ import {
   Zap,
   Users,
   Printer,
+  RotateCcw,
+  RefreshCw,
+  AlertCircle,
 } from "lucide-react";
 
 export interface AccountsManagerProps {
@@ -60,7 +66,9 @@ export interface AccountsManagerProps {
   karigarTxns?: KarigarTransaction[];
   staffPayments?: StaffPaymentRecord[];
   onRecordExpense?: (input: RecordExpenseInput) => void;
-  onRecordClosing?: (input: RecordCashClosingInput) => void;
+  onRecordClosing?: (input: RecordCashClosingInput) => Promise<void> | void;
+  onPreviewClosing?: (shiftLabel: string) => Promise<ClosingPreviewData>;
+  onReverseClosing?: (closingId: string, reason: string) => Promise<void>;
   shopName: string;
   tenantId?: string;
   currentUser?: string;
@@ -77,6 +85,8 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
   staffPayments = [],
   onRecordExpense,
   onRecordClosing,
+  onPreviewClosing,
+  onReverseClosing,
   shopName,
   tenantId,
   currentUser = "Harshit Raj (Owner)",
@@ -116,12 +126,15 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
   const [expVoucher, setExpVoucher] = useState("");
   const [expNotes, setExpNotes] = useState("");
 
-  // Live Today Aggregates derived from actual shop activity (not hardcoded!)
-  const todayStr = new Date().toISOString().split("T")[0];
-  const lastClosing = dailyClosings[0];
+  // Live Today Aggregates derived in canonical IST (+05:30)
+  const todayStr = toIstDateString();
+  const latestLockedClosing = dailyClosings.find(
+    (c) => c.status !== "REVERSED" && !c.reversesClosingId && !dailyClosings.some((rev) => rev.reversesClosingId === c.id)
+  );
+  const lastClosing = latestLockedClosing || dailyClosings[0];
 
   const todayCashSales = invoices
-    .filter((inv) => inv.invoiceDate.startsWith(todayStr))
+    .filter((inv) => toIstDateString(inv.invoiceDate) === todayStr)
     .reduce(
       (sum, inv) =>
         sum +
@@ -132,7 +145,7 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
     );
 
   const todayDigitalSales = invoices
-    .filter((inv) => inv.invoiceDate.startsWith(todayStr))
+    .filter((inv) => toIstDateString(inv.invoiceDate) === todayStr)
     .reduce(
       (sum, inv) =>
         sum +
@@ -143,22 +156,31 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
     );
 
   const todaySupplierCash = supplierPayments
-    .filter((p) => p.date.startsWith(todayStr) && p.method === "Cash")
+    .filter((p) => toIstDateString(p.date) === todayStr && p.method === "Cash")
     .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
 
   const todayKarigarCash = karigarTxns
-    .filter((t) => t.date.startsWith(todayStr) && t.type === "labour_payment")
+    .filter((t) => toIstDateString(t.date) === todayStr && t.type === "labour_payment")
     .reduce((sum, t) => sum + Math.abs(Number(t.paymentAmount ?? t.labourAmount ?? 0)), 0);
 
   const todayExpensesTotal = expenses
-    .filter((e) => e.date.startsWith(todayStr))
+    .filter((e) => toIstDateString(e.date) === todayStr)
     .reduce((sum, e) => sum + e.amount, 0);
 
   const todayCashExpenses = expenses
-    .filter((e) => e.date.startsWith(todayStr) && e.paymentMode === "Cash")
+    .filter((e) => toIstDateString(e.date) === todayStr && e.paymentMode === "Cash")
     .reduce((sum, e) => sum + e.amount, 0);
 
-  // Daily Cash Closing Form State (auto-populated from live day totals)
+  // Daily Cash Closing Form & Server Preview State
+  const [shiftLabel, setShiftLabel] = useState<CashClosingShiftLabel>("FULL_DAY");
+  const [previewData, setPreviewData] = useState<ClosingPreviewData | null>(null);
+  const [isLoadingPreview, setIsLoadingPreview] = useState(false);
+  const [closingError, setClosingError] = useState<string | null>(null);
+  const [isClosingSubmitting, setIsClosingSubmitting] = useState(false);
+  const [reverseTarget, setReverseTarget] = useState<DailyCashClosing | null>(null);
+  const [reverseReason, setReverseReason] = useState("Cash drawer recount correction");
+  const [isReversing, setIsReversing] = useState(false);
+
   const [closingDate, setClosingDate] = useState(todayStr);
   const [openingCash, setOpeningCash] = useState(() =>
     String(lastClosing?.physicalCash ?? 50000)
@@ -168,9 +190,44 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
   const [supplierCash, setSupplierCash] = useState(() => String(todaySupplierCash));
   const [karigarCash, setKarigarCash] = useState(() => String(todayKarigarCash));
   const [cashExpensesVal, setCashExpensesVal] = useState(() => String(todayCashExpenses));
+  const [varianceReason, setVarianceReason] = useState("");
   const [closingNotes, setClosingNotes] = useState("");
 
+  const loadClosingPreview = React.useCallback(
+    async (shift: CashClosingShiftLabel) => {
+      if (!onPreviewClosing) return;
+      setIsLoadingPreview(true);
+      setClosingError(null);
+      try {
+        const preview = await onPreviewClosing(shift);
+        setPreviewData(preview);
+        setClosingDate(preview.istDate);
+        setOpeningCash(String(preview.openingCash));
+        setCashSales(String(preview.cashSales));
+        setCashAdvances(String(preview.cashAdvances));
+        setSupplierCash(String(preview.supplierCashPaid));
+        setKarigarCash(String(preview.karigarCashPaid));
+        setCashExpensesVal(String(preview.cashExpenses));
+      } catch (err) {
+        setClosingError(err instanceof Error ? err.message : "Failed to load server cash preview");
+      } finally {
+        setIsLoadingPreview(false);
+      }
+    },
+    [onPreviewClosing]
+  );
+
+  React.useEffect(() => {
+    if (onPreviewClosing && activeTab === "closing") {
+      void loadClosingPreview(shiftLabel);
+    }
+  }, [onPreviewClosing, activeTab, shiftLabel, loadClosingPreview]);
+
   const syncGallaFromTodayBills = () => {
+    if (onPreviewClosing) {
+      void loadClosingPreview(shiftLabel);
+      return;
+    }
     setOpeningCash(String(lastClosing?.physicalCash ?? 50000));
     setCashSales(String(todayCashSales));
     setSupplierCash(String(todaySupplierCash));
@@ -196,17 +253,19 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
     }));
   };
 
-  // Arithmetic for Closing
-  const numOpening = parseFloat(openingCash) || 0;
-  const numSales = parseFloat(cashSales) || 0;
-  const numAdvances = parseFloat(cashAdvances) || 0;
-  const numSupplier = parseFloat(supplierCash) || 0;
-  const numKarigar = parseFloat(karigarCash) || 0;
-  const numExp = parseFloat(cashExpensesVal) || 0;
+  // Arithmetic for Closing (server preview authoritative when available)
+  const numOpening = previewData ? previewData.openingCash : parseFloat(openingCash) || 0;
+  const numSales = previewData ? previewData.cashSales : parseFloat(cashSales) || 0;
+  const numAdvances = previewData ? previewData.cashAdvances : parseFloat(cashAdvances) || 0;
+  const numSupplier = previewData ? previewData.supplierCashPaid : parseFloat(supplierCash) || 0;
+  const numKarigar = previewData ? previewData.karigarCashPaid : parseFloat(karigarCash) || 0;
+  const numExp = previewData ? previewData.cashExpenses : parseFloat(cashExpensesVal) || 0;
 
-  const expectedCash = numOpening + numSales + numAdvances - numSupplier - numKarigar - numExp;
+  const expectedCash = previewData
+    ? previewData.expectedCash
+    : numOpening + numSales + numAdvances - numSupplier - numKarigar - numExp;
   const physicalCash = calculateDenominationTotal(denominations);
-  const discrepancy = physicalCash - expectedCash;
+  const discrepancy = Number((physicalCash - expectedCash).toFixed(2));
 
   // Key Aggregates
   const cashInDrawerAccount = accounts.find((a) => a.code === "1010");
@@ -245,11 +304,19 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
     setExpNotes("");
   };
 
-  const handleClosingSubmit = (e: React.FormEvent) => {
+  const handleClosingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setClosingError(null);
+
+    if (Math.abs(discrepancy) > 0.01 && !varianceReason.trim()) {
+      setClosingError("Please enter a variance explanation before locking a closing with shortage/excess.");
+      return;
+    }
 
     const input: RecordCashClosingInput = {
-      date: closingDate,
+      date: previewData?.istDate || closingDate,
+      shiftLabel,
+      targetEndAt: previewData?.effectiveEndAt,
       openingCash: numOpening,
       cashSales: numSales,
       cashAdvances: numAdvances,
@@ -258,25 +325,51 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
       cashExpenses: numExp,
       physicalCash,
       denominations,
+      varianceReason: varianceReason.trim() || undefined,
       notes: closingNotes.trim() || undefined,
       closedBy: currentUser,
     };
 
     if (onRecordClosing) {
-      onRecordClosing(input);
-    } else {
-      const recorded = storeRecordClosing(input, tenantId);
-      setDailyClosings((prev) => {
-        const filtered = prev.filter((c) => c.date !== recorded.date);
-        return [recorded, ...filtered];
-      });
-      // also update local cash in hand
-      setAccounts((prev) =>
-        prev.map((acc) => (acc.code === "1010" ? { ...acc, balance: physicalCash } : acc))
-      );
+      setIsClosingSubmitting(true);
+      try {
+        await onRecordClosing(input);
+        setIsClosingModalOpen(false);
+        setVarianceReason("");
+        if (onPreviewClosing) void loadClosingPreview(shiftLabel);
+      } catch (err) {
+        setClosingError(err instanceof Error ? err.message : "Failed to lock cash closing");
+      } finally {
+        setIsClosingSubmitting(false);
+      }
+      return;
     }
 
+    const recorded = storeRecordClosing(input, tenantId);
+    setDailyClosings((prev) => {
+      const filtered = prev.filter((c) => c.date !== recorded.date);
+      return [recorded, ...filtered];
+    });
+    setAccounts((prev) =>
+      prev.map((acc) => (acc.code === "1010" ? { ...acc, balance: physicalCash } : acc))
+    );
     setIsClosingModalOpen(false);
+  };
+
+  const handleReverseClosingSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reverseTarget || !onReverseClosing) return;
+    setClosingError(null);
+    setIsReversing(true);
+    try {
+      await onReverseClosing(reverseTarget.id, reverseReason.trim() || "Recount requested");
+      setReverseTarget(null);
+      if (onPreviewClosing) void loadClosingPreview(shiftLabel);
+    } catch (err) {
+      setClosingError(err instanceof Error ? err.message : "Failed to reverse cash closing");
+    } finally {
+      setIsReversing(false);
+    }
   };
 
   return (
@@ -366,17 +459,21 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
           <div className="text-sm font-semibold text-[var(--text-primary)] mt-1 flex items-center gap-1.5">
             <GlassBadge
               variant={
-                lastClosing?.status === "tallied"
+                lastClosing?.status === "REVERSED"
+                  ? "neutral"
+                  : lastClosing && Math.abs(lastClosing.discrepancy) < 0.01
                   ? "emerald"
-                  : lastClosing?.status === "shortage"
+                  : lastClosing && lastClosing.discrepancy < 0
                   ? "coral"
                   : "gold"
               }
               size="sm"
             >
-              {lastClosing?.status === "tallied"
+              {lastClosing?.status === "REVERSED"
+                ? "Reversed (रद्द)"
+                : lastClosing && Math.abs(lastClosing.discrepancy) < 0.01
                 ? "रोकड़ पूर्ण मिलान (Tallied)"
-                : lastClosing?.status === "shortage"
+                : lastClosing && lastClosing.discrepancy < 0
                 ? `कमी / Short (-₹${Math.abs(lastClosing.discrepancy)})`
                 : lastClosing
                 ? `फाजिल / Excess (+₹${lastClosing.discrepancy})`
@@ -384,7 +481,9 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
             </GlassBadge>
           </div>
           <span className="text-[10px] text-[var(--text-tertiary)] block">
-            {lastClosing ? `${lastClosing.date} by ${lastClosing.closedBy}` : "Pending first daily closing"}
+            {lastClosing
+              ? `${lastClosing.date} (${lastClosing.shiftLabel || "FULL_DAY"} #${lastClosing.closingSequence ?? 1}) by ${lastClosing.closedBy}`
+              : "Pending first daily closing"}
           </span>
         </div>
       </div>
@@ -497,21 +596,63 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
               <div>
                 <h3 className="text-base font-semibold text-[var(--text-primary)] flex items-center gap-2">
                   <Coins size={18} className="text-[#DFC488]" />
-                  Today&apos;s Cash Drawer Tally & Reconciliation (दैनिक रोकड़ मिलान)
+                  IST Shift Cash Drawer Tally & Reconciliation (दैनिक रोकड़ मिलान)
                 </h3>
                 <p className="text-xs text-[var(--text-tertiary)] mt-0.5">
-                  Reconcile opening cash + inflows - outflows against physical counter note count.
+                  {previewData
+                    ? `Server Window (${previewData.shiftLabel} · IST ${previewData.istDate}): ${new Date(previewData.effectiveStartAt).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" })} to ${new Date(previewData.effectiveEndAt).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" })}`
+                    : "Reconcile continuous shift opening cash + inflows - outflows against physical counter note count."}
                 </p>
               </div>
-              <GlassButton
-                variant="primary"
-                size="sm"
-                icon={<Lock size={14} />}
-                onClick={() => setIsClosingModalOpen(true)}
-              >
-                Open Full Tally Form
-              </GlassButton>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-lg bg-black/30 p-0.5 border border-white/[0.08] text-[11px]">
+                  {(["MORNING", "EVENING", "FULL_DAY"] as const).map((shift) => (
+                    <button
+                      key={shift}
+                      type="button"
+                      onClick={() => setShiftLabel(shift)}
+                      className={`px-2 py-1 rounded transition-colors ${
+                        shiftLabel === shift
+                          ? "bg-[#C5A059]/25 text-[#DFC488] font-semibold"
+                          : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {shift === "FULL_DAY" ? "Full Day" : shift === "MORNING" ? "Morning" : "Evening"}
+                    </button>
+                  ))}
+                </div>
+                {onPreviewClosing && (
+                  <GlassButton
+                    variant="secondary"
+                    size="sm"
+                    icon={<RefreshCw size={13} className={isLoadingPreview ? "animate-spin" : ""} />}
+                    onClick={() => void loadClosingPreview(shiftLabel)}
+                    disabled={isLoadingPreview}
+                  >
+                    Refresh IST Ledger
+                  </GlassButton>
+                )}
+                <GlassButton
+                  variant="primary"
+                  size="sm"
+                  icon={<Lock size={14} />}
+                  onClick={() => {
+                    setClosingError(null);
+                    setIsClosingModalOpen(true);
+                    if (onPreviewClosing) void loadClosingPreview(shiftLabel);
+                  }}
+                >
+                  Open Full Tally Form
+                </GlassButton>
+              </div>
             </div>
+
+            {closingError && (
+              <div className="p-3 rounded-xl bg-[var(--accent-coral)]/15 border border-[var(--accent-coral)]/40 text-xs text-[var(--accent-coral)] flex items-center gap-2">
+                <AlertCircle size={15} />
+                <span>{closingError}</span>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               {/* Left Column: Cash Flow Statement */}
@@ -711,13 +852,13 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
                 <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="border-b border-white/[0.06] text-[var(--text-secondary)] uppercase tracking-wider text-[11px] bg-white/[0.01]">
-                      <th className="py-3 px-4 font-semibold">Closing Date</th>
+                      <th className="py-3 px-4 font-semibold">IST Date & Shift</th>
                       <th className="py-3 px-4 font-semibold text-right">Opening Cash</th>
                       <th className="py-3 px-4 font-semibold text-right">Cash Sales</th>
                       <th className="py-3 px-4 font-semibold text-right">Outflows</th>
                       <th className="py-3 px-4 font-semibold text-right">Physical Count</th>
-                      <th className="py-3 px-4 font-semibold">Tally Status</th>
-                      <th className="py-3 px-4 font-semibold">Verified By</th>
+                      <th className="py-3 px-4 font-semibold">Tally & Lock</th>
+                      <th className="py-3 px-4 font-semibold">Verified By & Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/[0.04]">
@@ -730,15 +871,16 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
                     ) : (
                       dailyClosings.map((c) => {
                         const outflows = c.supplierCashPaid + c.karigarCashPaid + c.cashExpenses;
+                        const isReversed = c.status === "REVERSED" || Boolean(c.reversesClosingId) || dailyClosings.some((rev) => rev.reversesClosingId === c.id);
+                        const isLatestLocked = latestLockedClosing?.id === c.id && !isReversed;
+                        const isTallied = Math.abs(c.discrepancy) < 0.01;
                         return (
                           <tr key={c.id} className="hover:bg-white/[0.02] transition-colors">
                             <td className="py-3 px-4 font-mono font-medium text-[var(--text-primary)]">
-                              {new Date(c.date).toLocaleDateString("en-IN", {
-                                weekday: "short",
-                                day: "numeric",
-                                month: "short",
-                                year: "numeric",
-                              })}
+                              <div>{c.date}</div>
+                              <div className="text-[10px] text-[var(--text-tertiary)]">
+                                {c.shiftLabel || "FULL_DAY"} · #{c.closingSequence ?? 1}
+                              </div>
                             </td>
                             <td className="py-3 px-4 text-right font-mono">
                               {formatINR(c.openingCash)}
@@ -753,30 +895,45 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
                               {formatINR(c.physicalCash)}
                             </td>
                             <td className="py-3 px-4">
-                              <GlassBadge
-                                variant={
-                                  c.status === "tallied"
-                                    ? "emerald"
-                                    : c.status === "shortage"
-                                    ? "coral"
-                                    : "gold"
-                                }
-                                size="sm"
-                              >
-                                {c.status === "tallied"
-                                  ? "रोकड़ मिलान सही"
-                                  : c.status === "shortage"
-                                  ? `कमी: -₹${Math.abs(c.discrepancy)}`
-                                  : `अधिक: +₹${c.discrepancy}`}
-                              </GlassBadge>
+                              <div className="flex flex-wrap gap-1">
+                                <GlassBadge
+                                  variant={isReversed ? "neutral" : isTallied ? "emerald" : c.discrepancy < 0 ? "coral" : "gold"}
+                                  size="sm"
+                                >
+                                  {isReversed
+                                    ? "REVERSED"
+                                    : isTallied
+                                    ? "रोकड़ मिलान सही"
+                                    : c.discrepancy < 0
+                                    ? `कमी: -₹${Math.abs(c.discrepancy)}`
+                                    : `अधिक: +₹${c.discrepancy}`}
+                                </GlassBadge>
+                              </div>
                             </td>
                             <td className="py-3 px-4 text-[var(--text-secondary)]">
-                              <div>{c.closedBy}</div>
-                              {c.notes && (
-                                <div className="text-[10px] text-[var(--text-tertiary)] italic">
-                                  {c.notes}
+                              <div className="flex items-center justify-between gap-2">
+                                <div>
+                                  <div>{c.closedBy}</div>
+                                  {(c.varianceReason || c.notes) && (
+                                    <div className="text-[10px] text-[var(--text-tertiary)] italic">
+                                      {c.varianceReason || c.notes}
+                                    </div>
+                                  )}
                                 </div>
-                              )}
+                                {onReverseClosing && isLatestLocked && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setReverseTarget(c);
+                                      setReverseReason("Drawer recount needed");
+                                      setClosingError(null);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[var(--accent-coral)]/10 text-[var(--accent-coral)] hover:bg-[var(--accent-coral)]/20 text-[11px]"
+                                  >
+                                    <RotateCcw size={11} /> Reopen
+                                  </button>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         );
@@ -795,34 +952,42 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
                 ) : (
                   dailyClosings.map((c) => {
                     const outflows = c.supplierCashPaid + c.karigarCashPaid + c.cashExpenses;
+                    const isReversed = c.status === "REVERSED" || Boolean(c.reversesClosingId) || dailyClosings.some((rev) => rev.reversesClosingId === c.id);
+                    const isLatestLocked = latestLockedClosing?.id === c.id && !isReversed;
+                    const isTallied = Math.abs(c.discrepancy) < 0.01;
                     return (
                       <div key={c.id} className="pt-3 first:pt-0 space-y-2">
                         <div className="flex justify-between items-center">
                           <span className="font-mono font-medium text-xs text-[var(--text-primary)]">
-                            {new Date(c.date).toLocaleDateString("en-IN", {
-                              weekday: "short",
-                              day: "numeric",
-                              month: "short",
-                              year: "numeric",
-                            })}
+                            {c.date} · {c.shiftLabel || "FULL_DAY"} #{c.closingSequence ?? 1}
                           </span>
                           <GlassBadge
-                            variant={
-                              c.status === "tallied"
-                                ? "emerald"
-                                : c.status === "shortage"
-                                ? "coral"
-                                : "gold"
-                            }
+                            variant={isReversed ? "neutral" : isTallied ? "emerald" : c.discrepancy < 0 ? "coral" : "gold"}
                             size="sm"
                           >
-                            {c.status === "tallied"
+                            {isReversed
+                              ? "REVERSED"
+                              : isTallied
                               ? "मिलान सही"
-                              : c.status === "shortage"
+                              : c.discrepancy < 0
                               ? `कमी: -₹${Math.abs(c.discrepancy)}`
                               : `अधिक: +₹${c.discrepancy}`}
                           </GlassBadge>
                         </div>
+                        {onReverseClosing && isLatestLocked && (
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReverseTarget(c);
+                                setReverseReason("Drawer recount needed");
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[var(--accent-coral)]/10 text-[var(--accent-coral)] text-[11px]"
+                            >
+                              <RotateCcw size={11} /> Reopen Shift
+                            </button>
+                          </div>
+                        )}
                         <div className="grid grid-cols-2 gap-2 text-xs">
                           <div>
                             <span className="text-[10px] text-[var(--text-tertiary)] block">Opening Cash</span>
@@ -1456,69 +1621,112 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
         <GlassDialog
           isOpen={isClosingModalOpen}
           onClose={() => setIsClosingModalOpen(false)}
-          title="Daily Cash Closing & Drawer Tally (दैनिक रोकड़ मिलान)"
-          description="Reconcile daily cash counter inflows and outflows before locking the cashbook for the night."
+          title="IST Shift Cash Closing & Drawer Tally (दैनिक रोकड़ मिलान)"
+          description="Server-verified continuous cash drawer reconciliation with mandatory variance audit."
           maxWidth="lg"
         >
           <form onSubmit={handleClosingSubmit} className="space-y-4 text-xs">
+            {closingError && (
+              <div className="p-2.5 rounded-lg bg-[var(--accent-coral)]/15 border border-[var(--accent-coral)]/40 text-[var(--accent-coral)] flex items-center gap-2">
+                <AlertCircle size={14} />
+                <span>{closingError}</span>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <GlassSelect
+                label="Closing Shift (IST) *"
+                value={shiftLabel}
+                onChange={(val) => {
+                  const s = val as CashClosingShiftLabel;
+                  setShiftLabel(s);
+                  if (onPreviewClosing) void loadClosingPreview(s);
+                }}
+                options={[
+                  { value: "MORNING", label: "Morning Shift (प्रातः पाली)" },
+                  { value: "EVENING", label: "Evening Shift (संध्या पाली)" },
+                  { value: "FULL_DAY", label: "Full Day Close (पूर्ण दिवस)" },
+                ]}
+              />
               <GlassInput
-                label="Closing Date *"
+                label="IST Closing Date"
                 type="date"
-                value={closingDate}
+                value={previewData?.istDate || closingDate}
                 onChange={(e) => setClosingDate(e.target.value)}
-                required
-              />
-              <GlassInput
-                label="Opening Cash Balance (सुबह का गल्ला) *"
-                type="number"
-                prefixSymbol="₹"
-                value={openingCash}
-                onChange={(e) => setOpeningCash(e.target.value)}
+                disabled={Boolean(previewData)}
                 required
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <GlassInput
-                label="Counter Cash Billing (+)"
-                type="number"
-                prefixSymbol="₹"
-                value={cashSales}
-                onChange={(e) => setCashSales(e.target.value)}
-              />
-              <GlassInput
-                label="Customer Cash Advances (+)"
-                type="number"
-                prefixSymbol="₹"
-                value={cashAdvances}
-                onChange={(e) => setCashAdvances(e.target.value)}
-              />
-            </div>
-
-            <div className="grid grid-cols-3 gap-3">
-              <GlassInput
-                label="Supplier Cash Paid (-)"
-                type="number"
-                prefixSymbol="₹"
-                value={supplierCash}
-                onChange={(e) => setSupplierCash(e.target.value)}
-              />
-              <GlassInput
-                label="Karigar Labour Paid (-)"
-                type="number"
-                prefixSymbol="₹"
-                value={karigarCash}
-                onChange={(e) => setKarigarCash(e.target.value)}
-              />
-              <GlassInput
-                label="Shop Cash Expenses (-)"
-                type="number"
-                prefixSymbol="₹"
-                value={cashExpensesVal}
-                onChange={(e) => setCashExpensesVal(e.target.value)}
-              />
-            </div>
+            {previewData ? (
+              <div className="p-3 rounded-xl bg-black/40 border border-white/[0.06] space-y-2">
+                <div className="flex items-center justify-between text-[11px] text-[var(--text-tertiary)]">
+                  <span>Server-Verified Cash Ledger ({previewData.branchScopeKey})</span>
+                  <span className="font-mono">
+                    {new Date(previewData.effectiveStartAt).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" })} -{" "}
+                    {new Date(previewData.effectiveEndAt).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" })} IST
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 font-mono text-[11px]">
+                  <div>Opening: {formatINR(numOpening)}</div>
+                  <div className="text-[var(--accent-emerald)]">+Sales: {formatINR(numSales)}</div>
+                  <div className="text-[var(--accent-emerald)]">+Other In: {formatINR(numAdvances)}</div>
+                  <div className="text-[var(--accent-coral)]">-Supplier: {formatINR(numSupplier)}</div>
+                  <div className="text-[var(--accent-coral)]">-Karigar: {formatINR(numKarigar)}</div>
+                  <div className="text-[var(--accent-coral)]">-Expenses/Out: {formatINR(numExp)}</div>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <GlassInput
+                    label="Opening Cash Balance (सुबह का गल्ला) *"
+                    type="number"
+                    prefixSymbol="₹"
+                    value={openingCash}
+                    onChange={(e) => setOpeningCash(e.target.value)}
+                    required
+                  />
+                  <GlassInput
+                    label="Counter Cash Billing (+)"
+                    type="number"
+                    prefixSymbol="₹"
+                    value={cashSales}
+                    onChange={(e) => setCashSales(e.target.value)}
+                  />
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <GlassInput
+                    label="Customer Advances (+)"
+                    type="number"
+                    prefixSymbol="₹"
+                    value={cashAdvances}
+                    onChange={(e) => setCashAdvances(e.target.value)}
+                  />
+                  <GlassInput
+                    label="Supplier Cash (-)"
+                    type="number"
+                    prefixSymbol="₹"
+                    value={supplierCash}
+                    onChange={(e) => setSupplierCash(e.target.value)}
+                  />
+                  <GlassInput
+                    label="Karigar Cash (-)"
+                    type="number"
+                    prefixSymbol="₹"
+                    value={karigarCash}
+                    onChange={(e) => setKarigarCash(e.target.value)}
+                  />
+                  <GlassInput
+                    label="Shop Expenses (-)"
+                    type="number"
+                    prefixSymbol="₹"
+                    value={cashExpensesVal}
+                    onChange={(e) => setCashExpensesVal(e.target.value)}
+                  />
+                </div>
+              </>
+            )}
 
             <div className="p-3 rounded-xl bg-black/40 border border-white/[0.06] flex items-center justify-between font-semibold">
               <span className="text-[var(--text-secondary)]">Calculated Expected Cash (बही शेष):</span>
@@ -1614,9 +1822,19 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
               </span>
             </div>
 
+            {Math.abs(discrepancy) > 0.01 && (
+              <GlassInput
+                label="Discrepancy / Variance Reason (Required) *"
+                placeholder="Explain exact shortage or excess cause..."
+                value={varianceReason}
+                onChange={(e) => setVarianceReason(e.target.value)}
+                required
+              />
+            )}
+
             <GlassInput
-              label="Closing Remarks / Discrepancy Explanation"
-              placeholder="e.g. Perfectly tallied with counter drawer, closed at 8:45 PM..."
+              label="Closing Remarks"
+              placeholder="e.g. Shift handover notes..."
               value={closingNotes}
               onChange={(e) => setClosingNotes(e.target.value)}
             />
@@ -1625,8 +1843,40 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
               <GlassButton variant="ghost" type="button" onClick={() => setIsClosingModalOpen(false)}>
                 Cancel
               </GlassButton>
-              <GlassButton variant="primary" type="submit">
-                Lock & Settle Daily Cashbook
+              <GlassButton variant="primary" type="submit" disabled={isClosingSubmitting || isLoadingPreview}>
+                {isClosingSubmitting ? "Locking..." : "Lock & Settle Shift Cashbook"}
+              </GlassButton>
+            </div>
+          </form>
+        </GlassDialog>
+      )}
+
+      {/* Modal 3: Reverse Latest Locked Closing */}
+      {reverseTarget && (
+        <GlassDialog
+          isOpen={Boolean(reverseTarget)}
+          onClose={() => setReverseTarget(null)}
+          title={`Reopen & Reverse Closing (${reverseTarget.date} · ${reverseTarget.shiftLabel || "FULL_DAY"})`}
+          description="Reverses the latest locked closing with an offsetting audit record so you can recount and re-close."
+          maxWidth="sm"
+        >
+          <form onSubmit={handleReverseClosingSubmit} className="space-y-4 text-xs">
+            <div className="p-3 rounded-lg bg-black/40 border border-white/[0.06] font-mono text-[11px] space-y-1">
+              <div>Sequence: #{reverseTarget.closingSequence ?? 1}</div>
+              <div>Counted Cash: {formatINR(reverseTarget.physicalCash)}</div>
+            </div>
+            <GlassInput
+              label="Reversal Reason *"
+              value={reverseReason}
+              onChange={(e) => setReverseReason(e.target.value)}
+              required
+            />
+            <div className="flex justify-end gap-2 pt-2">
+              <GlassButton variant="ghost" type="button" onClick={() => setReverseTarget(null)}>
+                Cancel
+              </GlassButton>
+              <GlassButton variant="primary" type="submit" disabled={isReversing}>
+                {isReversing ? "Reversing..." : "Reverse & Reopen Shift"}
               </GlassButton>
             </div>
           </form>

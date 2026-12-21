@@ -6,7 +6,7 @@ import { AccountsManager } from "../../components/accounts/AccountsManager";
 import { useShowroom } from "../../context/ShowroomContext";
 import { useAuth } from "../../modules/auth/AuthContext";
 import { RecordExpenseInput, RecordCashClosingInput } from "../../modules/accounts/types";
-import { recordExpense, recordDailyCashClosing } from "../../modules/accounts/store";
+import { recordExpense } from "../../modules/accounts/store";
 import { neonApi } from "../../lib/neonApi";
 
 function AccountsContent() {
@@ -33,10 +33,20 @@ function AccountsContent() {
   };
 
   const handleRecordClosing = async (input: RecordCashClosingInput) => {
-    const res = await neonApi.recordClosing(activeTenant.id, input);
-    if (!res) {
-      recordDailyCashClosing(input, activeTenant.id);
-    }
+    const res = await neonApi.recordClosingStrict(activeTenant.id, input);
+    if (!res.ok) throw new Error(res.error);
+    await refreshData();
+  };
+
+  const handlePreviewClosing = async (shiftLabel: string) => {
+    const res = await neonApi.previewClosing(activeTenant.id, shiftLabel);
+    if (!res.ok) throw new Error(res.error);
+    return res.data.preview;
+  };
+
+  const handleReverseClosing = async (closingId: string, reason: string) => {
+    const res = await neonApi.reverseClosingStrict(activeTenant.id, closingId, reason);
+    if (!res.ok) throw new Error(res.error);
     await refreshData();
   };
 
@@ -53,6 +63,8 @@ function AccountsContent() {
         staffPayments={staffPayments}
         onRecordExpense={handleRecordExpense}
         onRecordClosing={handleRecordClosing}
+        onPreviewClosing={handlePreviewClosing}
+        onReverseClosing={handleReverseClosing}
         shopName={activeTenant.businessName}
         tenantId={activeTenant.id}
         currentUser={user.fullName}

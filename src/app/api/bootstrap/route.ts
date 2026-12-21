@@ -22,6 +22,7 @@ import {
   mapDbBooking,
   mapDbStaffMember,
   mapDbStaffPayment,
+  mapDbStaffSalaryPeriod,
   mapDbSettings,
   redactSettingsForPermissions,
   redactStockItemForPermissions,
@@ -70,6 +71,7 @@ export async function GET(request: Request) {
       bookingsRaw,
       staffRaw,
       staffPaymentsRaw,
+      staffSalaryPeriodsRaw,
       settingsRaw,
     ] = await Promise.all([
       prisma.business.findUnique({ where: { id: tenantId } }),
@@ -112,8 +114,8 @@ export async function GET(request: Request) {
       canAccounts
         ? prisma.dailyCashClosing.findMany({
             where: { businessId: tenantId },
-            orderBy: { date: "desc" },
-            take: 60,
+            orderBy: [{ closingSequence: "desc" }, { closedAt: "desc" }],
+            take: 80,
           })
         : Promise.resolve([]),
       canGirvi
@@ -210,6 +212,13 @@ export async function GET(request: Request) {
             take: 200,
           })
         : Promise.resolve([]),
+      canStaff
+        ? prisma.staffSalaryPeriod.findMany({
+            where: { businessId: tenantId },
+            orderBy: { monthYear: "desc" },
+            take: 300,
+          })
+        : Promise.resolve([]),
       prisma.showroomMasterSettings.findUnique({
         where: { businessId: tenantId },
       }),
@@ -241,6 +250,7 @@ export async function GET(request: Request) {
       bookings: bookingsRaw.map(mapDbBooking),
       staff: staffRaw.map(mapDbStaffMember),
       staffPayments: staffPaymentsRaw.map(mapDbStaffPayment),
+      staffSalaryPeriods: staffSalaryPeriodsRaw.map(mapDbStaffSalaryPeriod),
       settings: redactSettingsForPermissions(mapDbSettings(settingsRaw, tenantId, business), perms),
     });
   } catch (error) {

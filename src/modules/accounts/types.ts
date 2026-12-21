@@ -54,37 +54,71 @@ export interface CashDenominationBreakdown {
   coinsTotal: number;
 }
 
-export type CashClosingStatus = "draft" | "tallied" | "shortage" | "excess" | "closed";
+export type CashClosingStatus = "draft" | "tallied" | "shortage" | "excess" | "closed" | "LOCKED" | "REVERSED";
+
+export type CashClosingShiftLabel = "MORNING" | "EVENING" | "FULL_DAY";
 
 export interface DailyCashClosing {
   id: string;
-  date: string; // YYYY-MM-DD
-  openingCash: number; // Opening cash in hand at morning
+  branchId?: string | null;
+  branchScopeKey?: string;
+  date: string; // YYYY-MM-DD (IST)
+  shiftLabel?: string;
+  closingSequence?: number;
+  effectiveStartAt?: string;
+  effectiveEndAt?: string;
+  openingCash: number; // Opening cash in hand at window start
   cashSales: number; // Inward counter cash sales
   cashAdvances: number; // Customer advance receipts in cash
   supplierCashPaid: number; // Wholesale supplier payments in cash
   karigarCashPaid: number; // Labour payments to karigars in cash
   cashExpenses: number; // Petty shop expenses in cash
-  expectedCash: number; // Calculated: opening + sales + advances - supplier - karigar - expenses
+  expectedCash: number; // Server-calculated: opening + inflows - outflows
   physicalCash: number; // Physical count from cash drawer
   denominations: CashDenominationBreakdown;
   discrepancy: number; // physicalCash - expectedCash (0 = match, -ve = short, +ve = excess)
   status: CashClosingStatus;
+  isLocked?: boolean;
+  approvedById?: string | null;
+  varianceReason?: string | null;
+  reversedById?: string | null;
+  reversedAt?: string | null;
+  reversesClosingId?: string | null;
   closedBy: string;
   closedAt: string;
   notes?: string;
 }
 
-export interface RecordCashClosingInput {
-  date: string;
+export interface ClosingPreviewData {
+  branchScopeKey: string;
+  istDate: string;
+  shiftLabel: string;
+  effectiveStartAt: string;
+  effectiveEndAt: string;
   openingCash: number;
   cashSales: number;
   cashAdvances: number;
   supplierCashPaid: number;
   karigarCashPaid: number;
   cashExpenses: number;
+  expectedCash: number;
+}
+
+export interface RecordCashClosingInput {
+  date?: string;
+  branchId?: string | null;
+  shiftLabel?: string;
+  targetEndAt?: string;
+  openingCash?: number;
+  cashSales?: number;
+  cashAdvances?: number;
+  supplierCashPaid?: number;
+  karigarCashPaid?: number;
+  cashExpenses?: number;
   physicalCash: number;
   denominations: CashDenominationBreakdown;
+  varianceReason?: string;
+  approvedById?: string;
   notes?: string;
   closedBy: string;
 }
