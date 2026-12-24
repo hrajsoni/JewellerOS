@@ -113,7 +113,7 @@ export const GlassSidebar: React.FC<GlassSidebarProps> = ({
   return (
     <aside
       className={cn(
-        "shrink-0 flex flex-col h-full lg:h-screen lg:sticky lg:top-0 border-r border-[var(--border-subtle)] bg-[var(--surface-sidebar)] p-3 select-none z-30 transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
+        "shrink-0 flex flex-col h-full lg:h-screen lg:sticky lg:top-0 border-r border-[var(--border-subtle)] bg-[var(--surface-sidebar)] p-3 select-none z-30 transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]",
         isCompact ? "w-[68px]" : "w-[228px]"
       )}
     >

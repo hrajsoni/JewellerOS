@@ -1021,6 +1021,7 @@ Fine Gold Eq (24ct): ${formatGrams(calculationResult.fineWeight)} = ${formatINR(
                   initial={{ opacity: 0, y: -6 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
                   className="p-3 rounded-xl bg-[#C5A059]/15 border border-[#C5A059]/30 text-xs text-[#DFC488] flex items-center justify-between shadow-lg"
                 >
                   <span className="flex items-center gap-1.5 font-medium truncate">
@@ -1134,10 +1135,10 @@ Fine Gold Eq (24ct): ${formatGrams(calculationResult.fineWeight)} = ${formatINR(
       <AnimatePresence>
         {cartItems.length > 0 && (
           <motion.div
-            initial={{ y: 80, opacity: 0 }}
+            initial={{ y: 24, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 80, opacity: 0 }}
-            transition={{ type: "spring", stiffness: 350, damping: 28 }}
+            exit={{ y: 24, opacity: 0 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
             className="fixed bottom-16 lg:bottom-6 left-1/2 -translate-x-1/2 z-40 max-w-xl w-[92%] sm:w-auto"
           >
             <div className="p-3 sm:px-5 sm:py-3.5 rounded-2xl bg-[var(--surface-primary)]/95 backdrop-blur-xl border border-[#C5A059]/40 shadow-[0_16px_50px_rgba(0,0,0,0.85)] flex items-center justify-between gap-4 sm:gap-6">

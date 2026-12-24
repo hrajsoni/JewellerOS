@@ -68,7 +68,7 @@ export const FastRoleSwitcher: React.FC = () => {
 
       {/* Dropdown Menu */}
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-xl bg-[var(--surface-primary)] border border-[var(--border-strong)] shadow-2xl p-2 z-50 animate-in fade-in zoom-in-95 duration-100">
+        <div className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-xl bg-[var(--surface-primary)] border border-[var(--border-strong)] shadow-2xl p-2 z-50 animate-in fade-in zoom-in-95 duration-150 ease-out">
           <div className="px-2 py-1.5 border-b border-[var(--border-subtle)] mb-1">
             <div className="text-[10px] text-[var(--text-tertiary)] uppercase tracking-wider font-semibold">
               Current Session

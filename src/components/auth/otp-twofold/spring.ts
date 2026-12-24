@@ -32,18 +32,18 @@ export function springTimeAt(spring: Spring, value: number) {
   return T;
 }
 
-/** The motion vocabulary of the field. */
+/** The motion vocabulary of the field — calibrated for crisp, deliberate showroom pacing. */
 export const SPRINGS = {
   /** A digit dropping into its slot. */
-  drop: { damping: 0.62, frequency: 2.6 },
+  drop: { damping: 0.66, frequency: 2.7 },
   /** The chip moving to the next slot: it leaves as the figure lands, so it never sits under the next one. */
-  chip: { damping: 0.86, frequency: 3.4 },
-  /** A complete half tipping back level on the dash (one soft rebound). */
-  tip: { damping: 0.42, frequency: 2 },
-  /** The fold: heavy and sure, about 4 % overshoot. */
-  fold: { damping: 0.72, frequency: 1.05 },
-  /** A wrong code: the halves ease apart and back, no overshoot. */
-  part: { damping: 0.92, frequency: 1.6 },
+  chip: { damping: 0.86, frequency: 3.3 },
+  /** A complete half tipping back level on the dash (one clean executive rebound). */
+  tip: { damping: 0.54, frequency: 2.25 },
+  /** The fold: poised and authoritative, ~3% overshoot. */
+  fold: { damping: 0.76, frequency: 1.32 },
+  /** A wrong code: the halves ease apart and back, zero bounce. */
+  part: { damping: 0.9, frequency: 1.85 },
   /** Buttons and text that rise into place. */
-  rise: { damping: 0.78, frequency: 1.9 },
+  rise: { damping: 0.82, frequency: 2.1 },
 } satisfies Record<string, Spring>;

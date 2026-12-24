@@ -188,7 +188,7 @@ export const GlassSelect: React.FC<GlassSelectProps> = ({
               transform: coords.openUpward ? "translateY(-100%)" : undefined,
               zIndex: 9999,
             }}
-            className="rounded-xl border border-[var(--glass-elevated-border)] bg-[var(--glass-elevated-bg)] shadow-[var(--glass-elevated-shadow)] p-1.5 max-h-64 overflow-y-auto animate-in fade-in zoom-in-95 duration-100"
+            className="rounded-xl border border-[var(--glass-elevated-border)] bg-[var(--glass-elevated-bg)] shadow-[var(--glass-elevated-shadow)] p-1.5 max-h-64 overflow-y-auto animate-in fade-in zoom-in-95 duration-150 ease-out"
           >
             {options.length === 0 ? (
               <div className="px-3 py-2 text-xs text-[var(--text-tertiary)] text-center">

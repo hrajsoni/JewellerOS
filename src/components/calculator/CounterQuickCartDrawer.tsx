@@ -205,7 +205,7 @@ export const CounterQuickCartDrawer: React.FC<CounterQuickCartDrawerProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
             onClick={onClose}
             className="fixed inset-0 bg-black/70 backdrop-blur-sm"
           />
@@ -215,7 +215,7 @@ export const CounterQuickCartDrawer: React.FC<CounterQuickCartDrawerProps> = ({
             initial={{ x: "100%" }}
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
-            transition={{ type: "spring", damping: 28, stiffness: 300 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
             className="relative w-full max-w-xl h-full bg-[var(--surface-primary)] border-l border-white/[0.08] shadow-2xl flex flex-col z-10 overflow-hidden text-[var(--text-primary)]"
           >
             {/* Header */}

@@ -56,4 +56,4 @@ export const GRAVITY = 1160;
 /** Over its last px a digit is swallowed by the joint (shrinks and fades). */
 export const ABSORB = 26;
 /** How fast green flows from the joint to the tips (px/s). */
-export const GREEN_SPEED = 200;
+export const GREEN_SPEED = 240;

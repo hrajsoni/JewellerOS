@@ -25,7 +25,7 @@ const PART = { duration: springDuration(SPRINGS.part), ease: springEase(SPRINGS.
 const POUR_AT = 0.04 + springTimeAt(SPRINGS.fold, 15 / TICK.angleShort);
 const POUR_T = Math.sqrt((2 * slotDist(0)) / GRAVITY) + 0.02;
 export const SEAT_AT = POUR_AT + POUR_T;
-const POUR_SETTLE = 0.45;
+const POUR_SETTLE = 0.34;
 
 export function dropIn(f: Fold, i: number, char: string, delay = 0, reduce = false) {
   const D = f.digits[i];
@@ -136,7 +136,7 @@ export function join(f: Fold, reduce = false) {
   return t;
 }
 
-export const NOTCH = 0.34;
+export const NOTCH = 0.28;
 
 export function notch(f: Fold, n: number, reduce = false) {
   const t = timeline(f);
@@ -182,17 +182,17 @@ export function success(f: Fold, hooks: SuccessHooks, reduce = false) {
   );
   t.to(L, { green: TICK.short, duration: TICK.short / GREEN_SPEED, ease: "power1.inOut" }, SEAT_AT + 0.02);
   t.to(R, { green: TICK.long, duration: TICK.long / GREEN_SPEED, ease: "power1.inOut" }, SEAT_AT + 0.02);
-  t.to(H, { shadowOk: 1, lift: 1, duration: 0.45, ease: "power1.out" }, SEAT_AT);
+  t.to(H, { shadowOk: 1, lift: 1, duration: 0.36, ease: "power1.out" }, SEAT_AT);
   t.call(hooks.onSeat, [], SEAT_AT);
-  t.call(hooks.onText, [], SEAT_AT + 0.26);
+  t.call(hooks.onText, [], SEAT_AT + 0.2);
   t.fromTo(
     H,
     { ring: 52, ringAlpha: 0.5 },
-    { ring: 124, ringAlpha: 0, duration: 0.9, ease: "power2.out", immediateRender: false },
-    SEAT_AT + 0.5
+    { ring: 124, ringAlpha: 0, duration: 0.72, ease: "power2.out", immediateRender: false },
+    SEAT_AT + 0.36
   );
-  t.call(hooks.onActions, [], SEAT_AT + 0.56);
-  t.call(hooks.onDone, [], SEAT_AT + 1.2);
+  t.call(hooks.onActions, [], SEAT_AT + 0.42);
+  t.call(hooks.onDone, [], SEAT_AT + 0.85);
   return t;
 }
 
@@ -263,24 +263,24 @@ export function failure(f: Fold, hooks: FailureHooks, reduce = false) {
     t.to(f.arms, { a: OUTER, duration: 0.34, ease: "power2.inOut" }, 0.24);
     t.to(f.arms, { bloom: 0, duration: 0.1, ease: "power2.in" }, 0.5);
   }
-  t.set(f.arms, { ink: 0, a: INNER, b: OUTER, bloom: 1 }, 0.62);
+  t.set(f.arms, { ink: 0, a: INNER, b: OUTER, bloom: 1 }, 0.52);
   for (let n = 0; n < LENGTH; n++) {
     const D = f.digits[LENGTH - 1 - n];
-    t.to(D, { drop: 10, alpha: 0, duration: 0.18 * k, ease: "power2.in" }, 1.0 + n * 0.045 * k);
-    t.to(D, { dot: 1, duration: 0.14, ease: "power2.out" }, 1.08 + n * 0.045 * k);
+    t.to(D, { drop: 10, alpha: 0, duration: 0.16 * k, ease: "power2.in" }, 0.72 + n * 0.04 * k);
+    t.to(D, { dot: 1, duration: 0.13, ease: "power2.out" }, 0.79 + n * 0.04 * k);
   }
-  t.call(hooks.onEvidence, [], 1.05);
-  t.to(H, { bang: 0, dot: 0, duration: 0.22, ease: "power2.in" }, 1.36);
-  t.set(H, { dotErr: 0 }, 1.6);
+  t.call(hooks.onEvidence, [], 0.76);
+  t.to(H, { bang: 0, dot: 0, duration: 0.2, ease: "power2.in" }, 1.0);
+  t.set(H, { dotErr: 0 }, 1.2);
   t.fromTo(
     H,
     { dash: 0, dashErr: 1, dashInk: 1 },
-    { dash: 1, duration: 0.2, ease: "power2.out", immediateRender: false },
-    1.5
+    { dash: 1, duration: 0.18, ease: "power2.out", immediateRender: false },
+    1.1
   );
-  t.to(H, { dashErr: 0, dashInk: 0.3, duration: 0.3, ease: "power1.inOut" }, 1.62);
-  if (reduce) t.to(f.arms, { apart: 0, duration: 0.2 }, 1.38);
-  else t.to(f.arms, { apart: 0, ...PART }, 1.38);
+  t.to(H, { dashErr: 0, dashInk: 0.3, duration: 0.26, ease: "power1.inOut" }, 1.22);
+  if (reduce) t.to(f.arms, { apart: 0, duration: 0.18 }, 1.02);
+  else t.to(f.arms, { apart: 0, ...PART }, 1.02);
   t.call(
     () => {
       for (const D of f.digits) Object.assign(D, { char: "", drop: 0, shift: 0 });
@@ -288,7 +288,7 @@ export function failure(f: Fold, hooks: FailureHooks, reduce = false) {
       hooks.onReady();
     },
     [],
-    1.6
+    1.18
   );
   return t;
 }

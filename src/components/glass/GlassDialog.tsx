@@ -46,8 +46,11 @@ export const GlassDialog: React.FC<GlassDialogProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
       {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-black/50 dark:bg-black/70 backdrop-blur-sm transition-opacity duration-200"
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 0.16, ease: ZAJNO_EASE }}
+        className="fixed inset-0 bg-black/50 dark:bg-black/70 backdrop-blur-sm"
         onClick={onClose}
       />
 
@@ -56,9 +59,9 @@ export const GlassDialog: React.FC<GlassDialogProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        initial={{ opacity: 0, scale: 0.98, y: 8 }}
+        initial={{ opacity: 0, scale: 0.985, y: 6 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ duration: 0.22, ease: ZAJNO_EASE }}
+        transition={{ duration: 0.2, ease: ZAJNO_EASE }}
         className={cn(
           "relative z-10 w-full max-h-[90dvh] flex flex-col rounded-2xl glass-elevated p-4 sm:p-6 text-[var(--text-primary)] shadow-2xl",
           maxWidth === "sm" && "max-w-sm",

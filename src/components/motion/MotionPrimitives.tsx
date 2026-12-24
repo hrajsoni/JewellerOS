@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { motion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import { ArrowUpRight, ArrowDownRight } from "lucide-react";
 import { cn } from "../../lib/utils";
 
@@ -24,16 +24,23 @@ export interface AnimatedNumberProps {
  */
 export const AnimatedNumber: React.FC<AnimatedNumberProps> = ({
   value,
-  durationMs = 750,
+  durationMs = 520,
   formatter = (v) => Math.round(v).toLocaleString("en-IN"),
   className,
 }) => {
+  const prefersReduced = useReducedMotion();
   const [displayVal, setDisplayVal] = useState<number>(0);
   const prevRef = useRef<number>(0);
 
   useEffect(() => {
     const startVal = prevRef.current;
     const endVal = Number.isFinite(value) ? value : 0;
+    if (prefersReduced || durationMs <= 0 || startVal === endVal) {
+      prevRef.current = endVal;
+      const frame = requestAnimationFrame(() => setDisplayVal(endVal));
+      return () => cancelAnimationFrame(frame);
+    }
+
     const startTime = performance.now();
     let rafId: number;
 
@@ -54,7 +61,7 @@ export const AnimatedNumber: React.FC<AnimatedNumberProps> = ({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [value, durationMs]);
+  }, [value, durationMs, prefersReduced]);
 
   return <span className={cn("num-tabular", className)}>{formatter(displayVal)}</span>;
 };
@@ -64,12 +71,13 @@ export const PageTransition: React.FC<{
   routeKey?: string;
   className?: string;
 }> = ({ children, routeKey, className }) => {
+  const prefersReduced = useReducedMotion();
   return (
     <motion.div
       key={routeKey}
-      initial={{ opacity: 0, y: 8 }}
+      initial={prefersReduced ? false : { opacity: 0, y: 5 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.28, ease: ZAJNO_EASE }}
+      transition={prefersReduced ? { duration: 0.01 } : { duration: 0.2, ease: ZAJNO_EASE }}
       className={className}
     >
       {children}
@@ -90,16 +98,23 @@ export const SkymetricsCard: React.FC<SkymetricsCardProps> = ({
   className,
   onClick,
 }) => {
+  const prefersReduced = useReducedMotion();
   return (
     <motion.div
-      initial={{ opacity: 0, y: 10 }}
+      initial={prefersReduced ? false : { opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{
-        duration: 0.34,
-        delay: Math.min(index * 0.045, 0.35),
-        ease: ZAJNO_EASE,
-      }}
-      whileHover={{ y: -1.5, transition: { duration: 0.16, ease: ZAJNO_EASE } }}
+      transition={
+        prefersReduced
+          ? { duration: 0.01 }
+          : {
+              duration: 0.24,
+              delay: Math.min(index * 0.03, 0.18),
+              ease: ZAJNO_EASE,
+            }
+      }
+      whileHover={
+        prefersReduced ? undefined : { y: -1.5, transition: { duration: 0.16, ease: ZAJNO_EASE } }
+      }
       onClick={onClick}
       className={cn(
         "rounded-xl bg-[var(--surface-primary)] border border-[var(--border-subtle)] shadow-[var(--glass-panel-shadow)] transition-colors duration-150 hover:border-[var(--border-strong)]",

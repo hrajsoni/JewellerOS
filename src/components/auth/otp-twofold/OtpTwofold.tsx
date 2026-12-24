@@ -373,7 +373,7 @@ export function OtpTwofold({
         if (s === 1)
           busyUntil.current = Math.max(
             busyUntil.current,
-            now() + delay + (reduce ? 0.24 : 0.74)
+            now() + delay + (reduce ? 0.18 : 0.48)
           );
       }
     }
@@ -408,7 +408,7 @@ export function OtpTwofold({
     let notches = 0;
     let winding: gsap.core.Timeline | null = null;
     const joinAt = Math.max(now(), busyUntil.current);
-    const earliestAnswer = joinAt + 0.28 + C.NOTCH;
+    const earliestAnswer = joinAt + 0.22 + C.NOTCH;
     const wind = () => {
       if (run !== runRef.current || (answered && notches > 0)) return;
       notches++;
@@ -422,7 +422,7 @@ export function OtpTwofold({
     at(joinAt, () => {
       if (run !== runRef.current) return;
       track(C.join(f, reduce));
-      at(now() + 0.28, wind);
+      at(now() + 0.22, wind);
     });
 
     let result: VerifyResult | null = null;
@@ -507,7 +507,7 @@ export function OtpTwofold({
       setStageNow(left > 0 ? "entry" : "locked");
       setNotice(left > 0 ? { kind: "wrong", left } : { kind: "locked" });
       if (left === 0 && fieldRef.current)
-        dimTween.current = track(gsap.to(fieldRef.current, { opacity: 0.4, duration: 0.4, delay: 1.7 }));
+        dimTween.current = track(gsap.to(fieldRef.current, { opacity: 0.4, duration: 0.35, delay: 1.2 }));
       failTl.current = track(
         C.failure(
           f,

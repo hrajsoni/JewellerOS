@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
+import { AnimatePresence, motion } from "framer-motion";
 import { useAuth } from "../../modules/auth/AuthContext";
 import { useShowroom } from "../../context/ShowroomContext";
 import { GlassSidebar } from "../glass/GlassSidebar";
@@ -11,7 +12,7 @@ import { MetalRatesModal } from "../rates/MetalRatesModal";
 import { LoginModal, AuthGateScreen } from "../auth/LoginModal";
 import { CommandPalette } from "../search/CommandPalette";
 import { SyncConsoleModal } from "../offline/SyncConsoleModal";
-import { PageTransition } from "../motion/MotionPrimitives";
+import { PageTransition, ZAJNO_EASE } from "../motion/MotionPrimitives";
 import { registerNewTenant } from "../../modules/tenants/store";
 import { RegisterJewellerInput } from "../../modules/tenants/types";
 import {
@@ -130,45 +131,57 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
       </div>
 
       {/* Mobile & Tablet Drawer */}
-      {isMobileMenuOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div
-            className="fixed inset-0 bg-black/50 backdrop-blur-sm"
-            onClick={() => setIsMobileMenuOpen(false)}
-          />
-          <div className="relative w-64 max-w-[82vw] h-full bg-[var(--surface-primary)] border-r border-[var(--border-subtle)] flex flex-col z-10 shadow-2xl">
-            <div className="flex items-center justify-between px-4 py-2.5 border-b border-[var(--border-subtle)] shrink-0">
-              <span className="font-semibold tracking-wider text-xs uppercase text-[var(--text-primary)]">
-                Navigation
-              </span>
-              <button
-                onClick={() => setIsMobileMenuOpen(false)}
-                className="p-1.5 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-secondary)]"
-                aria-label="Close menu"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <div className="flex-1 min-h-0 overflow-hidden">
-              <GlassSidebar
-                currentTheme={theme}
-                onSelectTheme={setThemeMode}
-                onToggleTheme={toggleTheme}
-                shopName={activeTenant.businessName}
-                logoConfig={showroomSettings.brandLogoConfig}
-                ownerName={activeTenant.ownerName}
-                activeTab={pathname}
-                onSelectTab={handleSelectTab}
-                isDrawer
-                onOpenShowroomSwitcher={() => {
-                  setIsMobileMenuOpen(false);
-                  setIsTenantModalOpen(true);
-                }}
-              />
-            </div>
+      <AnimatePresence>
+        {isMobileMenuOpen && (
+          <div className="fixed inset-0 z-50 lg:hidden flex">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18, ease: ZAJNO_EASE }}
+              className="fixed inset-0 bg-black/50 backdrop-blur-sm"
+              onClick={() => setIsMobileMenuOpen(false)}
+            />
+            <motion.div
+              initial={{ x: "-100%" }}
+              animate={{ x: 0 }}
+              exit={{ x: "-100%" }}
+              transition={{ duration: 0.24, ease: ZAJNO_EASE }}
+              className="relative w-64 max-w-[82vw] h-full bg-[var(--surface-primary)] border-r border-[var(--border-subtle)] flex flex-col z-10 shadow-2xl"
+            >
+              <div className="flex items-center justify-between px-4 py-2.5 border-b border-[var(--border-subtle)] shrink-0">
+                <span className="font-semibold tracking-wider text-xs uppercase text-[var(--text-primary)]">
+                  Navigation
+                </span>
+                <button
+                  onClick={() => setIsMobileMenuOpen(false)}
+                  className="p-1.5 rounded-lg text-[var(--text-tertiary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-secondary)]"
+                  aria-label="Close menu"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="flex-1 min-h-0 overflow-hidden">
+                <GlassSidebar
+                  currentTheme={theme}
+                  onSelectTheme={setThemeMode}
+                  onToggleTheme={toggleTheme}
+                  shopName={activeTenant.businessName}
+                  logoConfig={showroomSettings.brandLogoConfig}
+                  ownerName={activeTenant.ownerName}
+                  activeTab={pathname}
+                  onSelectTab={handleSelectTab}
+                  isDrawer
+                  onOpenShowroomSwitcher={() => {
+                    setIsMobileMenuOpen(false);
+                    setIsTenantModalOpen(true);
+                  }}
+                />
+              </div>
+            </motion.div>
           </div>
-        </div>
-      )}
+        )}
+      </AnimatePresence>
 
       {/* Main Workspace Body */}
       <div className="flex-1 flex flex-col min-w-0">

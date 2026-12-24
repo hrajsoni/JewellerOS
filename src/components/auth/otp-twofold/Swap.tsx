@@ -55,8 +55,8 @@ export function Swap({
       else
         gsap.fromTo(
           el,
-          { y: 7, opacity: 0 },
-          { y: 0, opacity: 1, duration: 0.28, delay: 0.1 + delay, ease: "power3.out" }
+          { y: 6, opacity: 0 },
+          { y: 0, opacity: 1, duration: 0.24, delay: 0.06 + delay, ease: "power3.out" }
         );
     }
   });
