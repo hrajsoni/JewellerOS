@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { StockItem, JewelleryCategory, StockStatus, StockMovementRecord } from "../../modules/inventory/types";
 import { formatINR, formatGrams } from "../../lib/formatters";
+import { mapDbStockItem, redactStockItemForPermissions } from "../../lib/prismaMappers";
 import { GlassButton } from "../glass/GlassButton";
 import { GlassInput } from "../glass/GlassInput";
 import { GlassSelect } from "../glass/GlassSelect";
@@ -38,6 +39,11 @@ import {
   History,
   X,
   Pencil,
+  ChevronLeft,
+  ChevronRight,
+  SlidersHorizontal,
+  RotateCcw,
+  Loader2,
 } from "lucide-react";
 import { useAuth } from "../../modules/auth/AuthContext";
 
@@ -85,12 +91,47 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
   currentGoldRate,
   shopName = "Sandhya Jewellers",
 }) => {
-  const { user, hasPermission } = useAuth();
+  const { user, hasPermission, isAuthenticated } = useAuth();
   const canViewCosts = hasPermission("VIEW_PURCHASE_COSTS");
 
+  // Search, combined faceted filters, sort & pagination state
   const [searchQuery, setSearchQuery] = useState("");
   const [metalFilter, setMetalFilter] = useState<"all" | "gold" | "silver">("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [categoryFilter, setCategoryFilter] = useState<string>("all");
+  const [purityFilter, setPurityFilter] = useState<string>("all");
+  const [minWeightFilter, setMinWeightFilter] = useState<string>("");
+  const [maxWeightFilter, setMaxWeightFilter] = useState<string>("");
+  const [trayLocationFilter, setTrayLocationFilter] = useState<string>("");
+  const [sortBy, setSortBy] = useState<"dateAcquired" | "netWeight" | "grossWeight" | "title" | "sku">("dateAcquired");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [page, setPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(50);
+
+  // Server-backed search state (holds only current page when active)
+  const [serverSearchEnabled, setServerSearchEnabled] = useState<boolean>(false);
+  const [serverItems, setServerItems] = useState<StockItem[] | null>(null);
+  const [serverTotalCount, setServerTotalCount] = useState<number>(0);
+  const [serverTotalPages, setServerTotalPages] = useState<number>(1);
+  const [serverFacets, setServerFacets] = useState<{
+    metals: Record<string, number>;
+    categories: Record<string, number>;
+    purities: Record<string, number>;
+    statuses: Record<string, number>;
+  } | null>(null);
+  const [serverSummary, setServerSummary] = useState<{
+    totalActiveCount: number;
+    goldNetWeight: number;
+    silverNetWeight: number;
+    totalAcquisitionCost: number | null;
+  } | null>(null);
+  const [isSearchingServer, setIsSearchingServer] = useState<boolean>(false);
+  const [serverSearchError, setServerSearchError] = useState<string | null>(null);
+  const [queryTimeMs, setQueryTimeMs] = useState<number | null>(null);
+  const [serverRefreshSeq, setServerRefreshSeq] = useState<number>(0);
+  const activeSearchAbortRef = useRef<AbortController | null>(null);
+  const activeScanAbortRef = useRef<AbortController | null>(null);
+  const hasMountedRef = useRef<boolean>(false);
 
   // Barcode Gun Quick Scan State
   const [barcodeInput, setBarcodeInput] = useState("");
@@ -225,11 +266,202 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
     }
   };
 
-  // Barcode Scanner Handler
-  const handleBarcodeScan = (e: React.FormEvent) => {
+  // Refresh current server search page when stockItems mutate after initial mount
+  useEffect(() => {
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      return;
+    }
+    if (isAuthenticated) {
+      setServerRefreshSeq((s) => s + 1);
+    }
+  }, [stockItems, isAuthenticated]);
+
+  const mapServerStockItem = useCallback(
+    (row: any): StockItem => {
+      const mapped = mapDbStockItem(row);
+      return canViewCosts
+        ? mapped
+        : redactStockItemForPermissions(mapped, { VIEW_PURCHASE_COSTS: false });
+    },
+    [canViewCosts]
+  );
+
+  // Debounced (250ms) Server Search with AbortController
+  useEffect(() => {
+    if (!isAuthenticated) {
+      activeSearchAbortRef.current?.abort();
+      setServerSearchEnabled(false);
+      setServerItems(null);
+      setServerFacets(null);
+      setServerSummary(null);
+      setIsSearchingServer(false);
+      setServerSearchError(null);
+      setQueryTimeMs(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    activeSearchAbortRef.current?.abort();
+    activeSearchAbortRef.current = controller;
+
+    const timer = setTimeout(async () => {
+      setIsSearchingServer(true);
+      setServerSearchError(null);
+      try {
+        const qs = new URLSearchParams();
+        if (searchQuery.trim()) qs.set("q", searchQuery.trim());
+        if (metalFilter !== "all") qs.set("metal", metalFilter.toUpperCase());
+        if (statusFilter !== "all") qs.set("status", statusFilter.toUpperCase());
+        if (categoryFilter !== "all") qs.set("category", categoryFilter);
+        if (purityFilter !== "all") qs.set("purity", purityFilter);
+        if (minWeightFilter.trim()) qs.set("minWeight", minWeightFilter.trim());
+        if (maxWeightFilter.trim()) qs.set("maxWeight", maxWeightFilter.trim());
+        if (trayLocationFilter.trim()) qs.set("trayLocation", trayLocationFilter.trim());
+        qs.set("sortBy", sortBy);
+        qs.set("sortDir", sortDir);
+        qs.set("page", String(page));
+        qs.set("limit", String(pageSize));
+
+        const res = await fetch(`/api/products/search?${qs.toString()}`, {
+          method: "GET",
+          credentials: "include",
+          signal: controller.signal,
+        });
+
+        if (res.status === 401) {
+          setServerSearchEnabled(false);
+          setServerItems(null);
+          return;
+        }
+
+        if (!res.ok) {
+          throw new Error(`Search request failed (${res.status})`);
+        }
+
+        const headerTime = res.headers.get("X-Query-Time-Ms");
+        const data = await res.json();
+        if (controller.signal.aborted) return;
+
+        const mappedItems = Array.isArray(data.items)
+          ? data.items.map(mapServerStockItem)
+          : [];
+
+        const toFacetMap = (list: unknown): Record<string, number> => {
+          const map: Record<string, number> = {};
+          if (Array.isArray(list)) {
+            for (const entry of list) {
+              if (entry && typeof entry.value === "string") {
+                map[entry.value] = Number(entry.count || 0);
+              }
+            }
+          }
+          return map;
+        };
+
+        setServerSearchEnabled(true);
+        setServerItems(mappedItems);
+        setServerTotalCount(Number(data.totalCount ?? mappedItems.length));
+        setServerTotalPages(Number(data.pagination?.totalPages ?? 1));
+        setServerFacets({
+          metals: toFacetMap(data.facets?.metals),
+          categories: toFacetMap(data.facets?.categories),
+          purities: toFacetMap(data.facets?.purities),
+          statuses: toFacetMap(data.facets?.statuses),
+        });
+        if (data.summary) {
+          setServerSummary({
+            totalActiveCount: Number(data.summary.totalActiveCount ?? 0),
+            goldNetWeight: Number(data.summary.goldNetWeight ?? 0),
+            silverNetWeight: Number(data.summary.silverNetWeight ?? 0),
+            totalAcquisitionCost:
+              canViewCosts && data.summary.totalAcquisitionCost !== null
+                ? Number(data.summary.totalAcquisitionCost)
+                : null,
+          });
+        }
+        const parsedTiming =
+          typeof data.timingMs === "number"
+            ? data.timingMs
+            : headerTime
+            ? Number(headerTime)
+            : null;
+        setQueryTimeMs(Number.isFinite(parsedTiming) ? parsedTiming : null);
+      } catch (err: any) {
+        if (err?.name === "AbortError") return;
+        setServerSearchError(err?.message || "Server search unavailable; showing local stock.");
+        setServerSearchEnabled(false);
+        setServerItems(null);
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsSearchingServer(false);
+        }
+      }
+    }, 250);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    isAuthenticated,
+    searchQuery,
+    metalFilter,
+    statusFilter,
+    categoryFilter,
+    purityFilter,
+    minWeightFilter,
+    maxWeightFilter,
+    trayLocationFilter,
+    sortBy,
+    sortDir,
+    page,
+    pageSize,
+    serverRefreshSeq,
+    canViewCosts,
+    mapServerStockItem,
+  ]);
+
+  // Barcode Scanner Handler (uses exactBarcode=1 fast-path when server-connected)
+  const handleBarcodeScan = async (e: React.FormEvent) => {
     e.preventDefault();
-    const query = barcodeInput.trim().toLowerCase();
+    const rawQuery = barcodeInput.trim();
+    const query = rawQuery.toLowerCase();
     if (!query) return;
+
+    if (isAuthenticated) {
+      activeScanAbortRef.current?.abort();
+      const controller = new AbortController();
+      activeScanAbortRef.current = controller;
+      try {
+        const exactRes = await fetch(
+          `/api/products/search?exactBarcode=1&q=${encodeURIComponent(rawQuery)}&limit=1`,
+          { credentials: "include", signal: controller.signal }
+        );
+        if (exactRes.ok) {
+          const exactData = await exactRes.json();
+          if (Array.isArray(exactData.items) && exactData.items.length > 0) {
+            setScannedItem(mapServerStockItem(exactData.items[0]));
+            setBarcodeInput("");
+            return;
+          }
+        }
+        const skuRes = await fetch(
+          `/api/products/search?q=${encodeURIComponent(rawQuery)}&limit=1`,
+          { credentials: "include", signal: controller.signal }
+        );
+        if (skuRes.ok) {
+          const skuData = await skuRes.json();
+          if (Array.isArray(skuData.items) && skuData.items.length > 0) {
+            setScannedItem(mapServerStockItem(skuData.items[0]));
+            setBarcodeInput("");
+            return;
+          }
+        }
+      } catch (err: any) {
+        if (err?.name === "AbortError") return;
+      }
+    }
 
     const found = stockItems.find(
       (item) =>
@@ -246,42 +478,179 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
     }
   };
 
-  // Filtered items
-  const filtered = stockItems.filter((item) => {
-    const q = searchQuery.toLowerCase();
-    const matchesSearch =
-      item.sku.toLowerCase().includes(q) ||
-      (item.barcode && item.barcode.toLowerCase().includes(q)) ||
-      item.name.toLowerCase().includes(q) ||
-      item.trayLocation.toLowerCase().includes(q);
-    const matchesMetal = metalFilter === "all" || item.metal === metalFilter;
-    const matchesStatus = statusFilter === "all" || item.status === statusFilter;
-    return matchesSearch && matchesMetal && matchesStatus;
-  });
+  // Local fallback filtering & pagination (used when offline / unauthenticated)
+  const localFiltered = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const minW = minWeightFilter.trim() !== "" ? Number(minWeightFilter) : NaN;
+    const maxW = maxWeightFilter.trim() !== "" ? Number(maxWeightFilter) : NaN;
+    const trayQ = trayLocationFilter.trim().toLowerCase();
 
-  // Calculate aggregate weights & piece counts
+    const matched = stockItems.filter((item) => {
+      const matchesSearch =
+        !q ||
+        item.sku.toLowerCase().includes(q) ||
+        (item.barcode && item.barcode.toLowerCase().includes(q)) ||
+        (item.huid && item.huid.toLowerCase().includes(q)) ||
+        item.name.toLowerCase().includes(q) ||
+        item.trayLocation.toLowerCase().includes(q);
+      const matchesMetal = metalFilter === "all" || item.metal === metalFilter;
+      const matchesStatus = statusFilter === "all" || item.status === statusFilter;
+      const matchesCategory =
+        categoryFilter === "all" ||
+        item.category.toLowerCase() === categoryFilter.toLowerCase();
+      const matchesPurity =
+        purityFilter === "all" ||
+        String(item.purity).toLowerCase() === purityFilter.toLowerCase();
+      const matchesMinWeight = Number.isNaN(minW) || item.netWeight >= minW;
+      const matchesMaxWeight = Number.isNaN(maxW) || item.netWeight <= maxW;
+      const matchesTray =
+        !trayQ || item.trayLocation.toLowerCase().includes(trayQ);
+
+      return (
+        matchesSearch &&
+        matchesMetal &&
+        matchesStatus &&
+        matchesCategory &&
+        matchesPurity &&
+        matchesMinWeight &&
+        matchesMaxWeight &&
+        matchesTray
+      );
+    });
+
+    return [...matched].sort((a, b) => {
+      const dir = sortDir === "asc" ? 1 : -1;
+      let cmp = 0;
+      if (sortBy === "netWeight") cmp = a.netWeight - b.netWeight;
+      else if (sortBy === "grossWeight") cmp = a.grossWeight - b.grossWeight;
+      else if (sortBy === "title") cmp = a.name.localeCompare(b.name);
+      else if (sortBy === "sku") cmp = a.sku.localeCompare(b.sku);
+      else cmp = String(a.dateAdded || "").localeCompare(String(b.dateAdded || ""));
+      if (cmp !== 0) return cmp * dir;
+      return a.id.localeCompare(b.id) * dir;
+    });
+  }, [
+    stockItems,
+    searchQuery,
+    metalFilter,
+    statusFilter,
+    categoryFilter,
+    purityFilter,
+    minWeightFilter,
+    maxWeightFilter,
+    trayLocationFilter,
+    sortBy,
+    sortDir,
+  ]);
+
+  const isServerActive = serverSearchEnabled && serverItems !== null;
+  const effectiveTotalCount = isServerActive ? serverTotalCount : localFiltered.length;
+  const effectiveTotalPages = isServerActive
+    ? Math.max(1, serverTotalPages)
+    : Math.max(1, Math.ceil(localFiltered.length / pageSize));
+  const clampedPage = Math.min(page, effectiveTotalPages);
+
+  const displayedItems = useMemo(() => {
+    if (isServerActive && serverItems) {
+      return serverItems;
+    }
+    const startIdx = (clampedPage - 1) * pageSize;
+    return localFiltered.slice(startIdx, startIdx + pageSize);
+  }, [isServerActive, serverItems, localFiltered, clampedPage, pageSize]);
+
+  const hasActiveFilters = Boolean(
+    searchQuery.trim() ||
+      metalFilter !== "all" ||
+      statusFilter !== "all" ||
+      categoryFilter !== "all" ||
+      purityFilter !== "all" ||
+      minWeightFilter.trim() ||
+      maxWeightFilter.trim() ||
+      trayLocationFilter.trim()
+  );
+
+  const resetAllFilters = () => {
+    setSearchQuery("");
+    setMetalFilter("all");
+    setStatusFilter("all");
+    setCategoryFilter("all");
+    setPurityFilter("all");
+    setMinWeightFilter("");
+    setMaxWeightFilter("");
+    setTrayLocationFilter("");
+    setSortBy("dateAcquired");
+    setSortDir("desc");
+    setPage(1);
+  };
+
+  const categoryOptions = useMemo(() => {
+    const defaults = [
+      "Chains",
+      "Bangles & Kadas",
+      "Rings",
+      "Necklaces & Sets",
+      "Earrings & Jhumkas",
+      "Mangalsutras",
+      "Pendants",
+      "Coins & Bullion",
+      "Silver Articles & Payal",
+      "Other",
+    ];
+    if (serverFacets && Object.keys(serverFacets.categories).length > 0) {
+      return Object.entries(serverFacets.categories)
+        .sort((a, b) => b[1] - a[1])
+        .map(([cat, count]) => ({ value: cat, label: `${cat} (${count})` }));
+    }
+    return defaults.map((cat) => ({ value: cat, label: cat }));
+  }, [serverFacets]);
+
+  const purityOptions = useMemo(() => {
+    const defaults = ["24K", "22K", "23K", "18K", "14K", "999", "925", "900"];
+    if (serverFacets && Object.keys(serverFacets.purities).length > 0) {
+      return Object.entries(serverFacets.purities)
+        .sort((a, b) => b[1] - a[1])
+        .map(([p, count]) => ({ value: p, label: `${p} (${count})` }));
+    }
+    return defaults.map((p) => ({ value: p, label: p }));
+  }, [serverFacets]);
+
+  // Calculate aggregate weights & piece counts (server summary when active, local fallback otherwise)
   const activeStockItems = stockItems.filter((i) => i.status !== "sold");
 
-  const totalGoldGrams = activeStockItems
+  const localGoldGrams = activeStockItems
     .filter((i) => i.metal === "gold")
     .reduce((acc, i) => acc + i.netWeight, 0);
 
-  const totalSilverGrams = activeStockItems
+  const localSilverGrams = activeStockItems
     .filter((i) => i.metal === "silver")
     .reduce((acc, i) => acc + i.netWeight, 0);
 
-  const totalValuation = activeStockItems.reduce((acc, i) => acc + i.acquisitionCost, 0);
+  const localValuation = activeStockItems.reduce((acc, i) => acc + i.acquisitionCost, 0);
 
-  const totalActivePieces = activeStockItems.reduce((acc, i) => {
-    if (i.stockMode === "bulk_weight" && i.isUncountedBulk && !i.pieceCount) {
-      return acc;
-    }
-    return acc + (i.pieceCount && i.pieceCount > 0 ? i.pieceCount : 1);
-  }, 0);
+  const totalGoldGrams =
+    isServerActive && serverSummary ? serverSummary.goldNetWeight : localGoldGrams;
+  const totalSilverGrams =
+    isServerActive && serverSummary ? serverSummary.silverNetWeight : localSilverGrams;
+  const totalValuation =
+    isServerActive && serverSummary
+      ? serverSummary.totalAcquisitionCost ?? 0
+      : localValuation;
 
-  const uncountedBulkLots = activeStockItems.filter(
-    (i) => i.stockMode === "bulk_weight" && i.isUncountedBulk && !i.pieceCount
-  ).length;
+  const totalActivePieces =
+    isServerActive && serverSummary
+      ? serverSummary.totalActiveCount
+      : activeStockItems.reduce((acc, i) => {
+          if (i.stockMode === "bulk_weight" && i.isUncountedBulk && !i.pieceCount) {
+            return acc;
+          }
+          return acc + (i.pieceCount && i.pieceCount > 0 ? i.pieceCount : 1);
+        }, 0);
+
+  const uncountedBulkLots = isServerActive
+    ? 0
+    : activeStockItems.filter(
+        (i) => i.stockMode === "bulk_weight" && i.isUncountedBulk && !i.pieceCount
+      ).length;
 
   const handleAddItem = (e: React.FormEvent) => {
     e.preventDefault();
@@ -577,86 +946,219 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
       </div>
 
       {/* Filter and Search Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Metal Filter */}
-          <div className="p-1 rounded-lg bg-[var(--surface-secondary)] border border-[var(--border-subtle)] flex items-center gap-1">
-            <button
-              onClick={() => setMetalFilter("all")}
-              className={`px-3 py-1 rounded text-xs transition-colors ${
-                metalFilter === "all"
-                  ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              All Metals
-            </button>
-            <button
-              onClick={() => setMetalFilter("gold")}
-              className={`px-3 py-1 rounded text-xs transition-colors ${
-                metalFilter === "gold"
-                  ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              Gold
-            </button>
-            <button
-              onClick={() => setMetalFilter("silver")}
-              className={`px-3 py-1 rounded text-xs transition-colors ${
-                metalFilter === "silver"
-                  ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              Silver
-            </button>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Metal Filter */}
+            <div className="p-1 rounded-lg bg-[var(--surface-secondary)] border border-[var(--border-subtle)] flex items-center gap-1">
+              <button
+                onClick={() => {
+                  setMetalFilter("all");
+                  setPage(1);
+                }}
+                className={`px-3 py-1 rounded text-xs transition-colors ${
+                  metalFilter === "all"
+                    ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                All Metals
+              </button>
+              <button
+                onClick={() => {
+                  setMetalFilter("gold");
+                  setPage(1);
+                }}
+                className={`px-3 py-1 rounded text-xs transition-colors ${
+                  metalFilter === "gold"
+                    ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                Gold{serverFacets?.metals.GOLD !== undefined ? ` (${serverFacets.metals.GOLD})` : ""}
+              </button>
+              <button
+                onClick={() => {
+                  setMetalFilter("silver");
+                  setPage(1);
+                }}
+                className={`px-3 py-1 rounded text-xs transition-colors ${
+                  metalFilter === "silver"
+                    ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                Silver{serverFacets?.metals.SILVER !== undefined ? ` (${serverFacets.metals.SILVER})` : ""}
+              </button>
+            </div>
+
+            {/* Status Filter */}
+            <div className="p-1 rounded-lg bg-[var(--surface-secondary)] border border-[var(--border-subtle)] flex items-center gap-1">
+              <button
+                onClick={() => {
+                  setStatusFilter("all");
+                  setPage(1);
+                }}
+                className={`px-2.5 py-1 rounded text-xs transition-colors ${
+                  statusFilter === "all"
+                    ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                All ({isServerActive ? totalActivePieces : stockItems.length})
+              </button>
+              <button
+                onClick={() => {
+                  setStatusFilter("in_showcase");
+                  setPage(1);
+                }}
+                className={`px-2.5 py-1 rounded text-xs transition-colors ${
+                  statusFilter === "in_showcase"
+                    ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                Showcase{serverFacets?.statuses.IN_SHOWCASE !== undefined ? ` (${serverFacets.statuses.IN_SHOWCASE})` : ""}
+              </button>
+              <button
+                onClick={() => {
+                  setStatusFilter("in_vault");
+                  setPage(1);
+                }}
+                className={`px-2.5 py-1 rounded text-xs transition-colors ${
+                  statusFilter === "in_vault"
+                    ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold"
+                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                Vault Safe{serverFacets?.statuses.IN_VAULT !== undefined ? ` (${serverFacets.statuses.IN_VAULT})` : ""}
+              </button>
+            </div>
           </div>
 
-          {/* Status Filter */}
-          <div className="p-1 rounded-lg bg-[var(--surface-secondary)] border border-[var(--border-subtle)] flex items-center gap-1">
-            <button
-              onClick={() => setStatusFilter("all")}
-              className={`px-2.5 py-1 rounded text-xs transition-colors ${
-                statusFilter === "all"
-                  ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              All ({stockItems.length})
-            </button>
-            <button
-              onClick={() => setStatusFilter("in_showcase")}
-              className={`px-2.5 py-1 rounded text-xs transition-colors ${
-                statusFilter === "in_showcase"
-                  ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              Showcase
-            </button>
-            <button
-              onClick={() => setStatusFilter("in_vault")}
-              className={`px-2.5 py-1 rounded text-xs transition-colors ${
-                statusFilter === "in_vault"
-                  ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              Vault Safe
-            </button>
+          {/* Search */}
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <div className="w-full sm:w-72">
+              <GlassInput
+                placeholder="Search SKU, barcode, HUID, name..."
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setPage(1);
+                }}
+                prefixSymbol={
+                  isSearchingServer ? (
+                    <Loader2 size={14} className="text-[#DFC488] animate-spin" />
+                  ) : (
+                    <Search size={14} className="text-[var(--text-tertiary)]" />
+                  )
+                }
+              />
+            </div>
           </div>
         </div>
 
-        {/* Search */}
-        <div className="w-full sm:w-64">
-          <GlassInput
-            placeholder="Search SKU, barcode, tray..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            prefixSymbol={<Search size={14} className="text-[var(--text-tertiary)]" />}
+        {/* Combined Faceted Filters: Category, Purity, Weight Range, Tray Location & Sort */}
+        <div className="p-3 rounded-xl bg-[var(--surface-secondary)]/70 border border-[var(--border-subtle)] grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2 items-end">
+          <GlassSelect
+            label="Category"
+            value={categoryFilter}
+            onChange={(val) => {
+              setCategoryFilter(val);
+              setPage(1);
+            }}
+            options={[{ value: "all", label: "All Categories" }, ...categoryOptions]}
           />
+
+          <GlassSelect
+            label="Purity"
+            value={purityFilter}
+            onChange={(val) => {
+              setPurityFilter(val);
+              setPage(1);
+            }}
+            options={[{ value: "all", label: "All Purities" }, ...purityOptions]}
+          />
+
+          <GlassInput
+            label="Min Net Wt (g)"
+            type="number"
+            step="0.1"
+            min="0"
+            placeholder="0.0g"
+            value={minWeightFilter}
+            onChange={(e) => {
+              setMinWeightFilter(e.target.value);
+              setPage(1);
+            }}
+          />
+
+          <GlassInput
+            label="Max Net Wt (g)"
+            type="number"
+            step="0.1"
+            min="0"
+            placeholder="500.0g"
+            value={maxWeightFilter}
+            onChange={(e) => {
+              setMaxWeightFilter(e.target.value);
+              setPage(1);
+            }}
+          />
+
+          <GlassInput
+            label="Tray / Vault"
+            placeholder="e.g. Tray #2"
+            value={trayLocationFilter}
+            onChange={(e) => {
+              setTrayLocationFilter(e.target.value);
+              setPage(1);
+            }}
+          />
+
+          <GlassSelect
+            label="Sort By"
+            value={`${sortBy}:${sortDir}`}
+            onChange={(val) => {
+              const [field, dir] = val.split(":");
+              setSortBy(field as typeof sortBy);
+              setSortDir((dir === "asc" ? "asc" : "desc") as typeof sortDir);
+              setPage(1);
+            }}
+            options={[
+              { value: "dateAcquired:desc", label: "Newest First" },
+              { value: "dateAcquired:asc", label: "Oldest First" },
+              { value: "netWeight:desc", label: "Net Wt (High-Low)" },
+              { value: "netWeight:asc", label: "Net Wt (Low-High)" },
+              { value: "title:asc", label: "Name (A-Z)" },
+              { value: "sku:asc", label: "SKU (A-Z)" },
+            ]}
+          />
+
+          <div className="flex items-center justify-between lg:justify-end gap-2 h-[38px]">
+            {hasActiveFilters ? (
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-white/[0.04] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[#C5A059]/40 transition-colors"
+              >
+                <RotateCcw size={12} />
+                <span>Reset</span>
+              </button>
+            ) : (
+              <span className="inline-flex items-center gap-1 text-[11px] text-[var(--text-tertiary)]">
+                <SlidersHorizontal size={12} />
+                <span>{isServerActive ? "DB Indexed" : "Local Mode"}</span>
+              </span>
+            )}
+          </div>
         </div>
+
+        {serverSearchError && (
+          <div className="text-[11px] text-amber-400 px-1">
+            {serverSearchError}
+          </div>
+        )}
       </div>
 
       {/* Stock Table */}
@@ -678,14 +1180,16 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-white/[0.04]">
-              {filtered.length === 0 ? (
+              {displayedItems.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-8 text-center text-[var(--text-tertiary)]">
-                    No matching jewellery pieces in stock.
+                    {isSearchingServer
+                      ? "Searching showroom inventory..."
+                      : "No matching jewellery pieces in stock."}
                   </td>
                 </tr>
               ) : (
-                filtered.map((item) => (
+                displayedItems.map((item) => (
                   <tr
                     key={item.id}
                     className="hover:bg-white/[0.02] transition-colors group"
@@ -798,6 +1302,65 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
               )}
             </tbody>
           </table>
+        </div>
+
+        {/* Pagination Controls */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 border-t border-[var(--border-subtle)] bg-[var(--surface-secondary)]/60 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-[var(--text-secondary)]">
+            <span>
+              {effectiveTotalCount === 0
+                ? "0 items"
+                : `Showing ${(clampedPage - 1) * pageSize + 1}–${Math.min(
+                    clampedPage * pageSize,
+                    effectiveTotalCount
+                  )} of ${effectiveTotalCount} items`}
+            </span>
+            {isServerActive && queryTimeMs !== null && (
+              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white/[0.04] border border-[var(--border-subtle)] text-[#DFC488]">
+                {queryTimeMs} ms
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <select
+              aria-label="Items per page"
+              value={pageSize}
+              onChange={(e) => {
+                setPageSize(Number(e.target.value));
+                setPage(1);
+              }}
+              className="px-2 py-1 rounded-lg bg-[var(--surface-primary)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[#C5A059]"
+            >
+              <option value={25}>25 / page</option>
+              <option value={50}>50 / page</option>
+              <option value={100}>100 / page</option>
+            </select>
+
+            <button
+              type="button"
+              disabled={clampedPage <= 1 || isSearchingServer}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--surface-primary)] border border-[var(--border-subtle)] text-[var(--text-primary)] disabled:opacity-40 disabled:cursor-not-allowed hover:border-[#C5A059]/50 transition-colors"
+            >
+              <ChevronLeft size={13} />
+              <span>Prev</span>
+            </button>
+
+            <span className="font-mono text-[11px] text-[var(--text-secondary)] px-1">
+              Page {clampedPage} / {effectiveTotalPages}
+            </span>
+
+            <button
+              type="button"
+              disabled={clampedPage >= effectiveTotalPages || isSearchingServer}
+              onClick={() => setPage((p) => Math.min(effectiveTotalPages, p + 1))}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--surface-primary)] border border-[var(--border-subtle)] text-[var(--text-primary)] disabled:opacity-40 disabled:cursor-not-allowed hover:border-[#C5A059]/50 transition-colors"
+            >
+              <span>Next</span>
+              <ChevronRight size={13} />
+            </button>
+          </div>
         </div>
       </div>
 

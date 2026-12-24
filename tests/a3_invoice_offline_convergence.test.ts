@@ -262,10 +262,18 @@ function createRollbackCapableMockPrisma(businessId: string) {
       },
     },
     offlineOutboxMutation: {
-      findUnique: async ({ where }: any) =>
-        st.offlineMutations.get(where.idempotencyKey) || null,
+      findUnique: async ({ where }: any) => {
+        const k =
+          where.idempotencyKey ||
+          where.businessId_idempotencyKey?.idempotencyKey;
+        return st.offlineMutations.get(k) || null;
+      },
       upsert: async ({ where, update, create }: any) => {
-        const existing = st.offlineMutations.get(where.idempotencyKey);
+        const k =
+          where.idempotencyKey ||
+          where.businessId_idempotencyKey?.idempotencyKey ||
+          create.idempotencyKey;
+        const existing = st.offlineMutations.get(k);
         if (existing) {
           existing.status = update.status;
           existing.lastError = update.lastError;
@@ -273,7 +281,7 @@ function createRollbackCapableMockPrisma(businessId: string) {
           return existing;
         }
         const rec = { id: nextId("mut"), ...create };
-        st.offlineMutations.set(where.idempotencyKey, rec);
+        st.offlineMutations.set(k, rec);
         return rec;
       },
       create: async ({ data }: any) => {

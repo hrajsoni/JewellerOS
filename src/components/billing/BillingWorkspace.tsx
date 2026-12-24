@@ -11,9 +11,15 @@ import {
   SalesReturnRecord,
 } from "../../modules/invoicing/types";
 import { StockItem } from "../../modules/inventory/types";
+import { CustomBookingOrder } from "../../modules/repairs/types";
 import { calculateGoldPricing, calculateSilverPricing } from "../../modules/pricing/engine";
 import { GoldPurityKey, SilverPurityKey } from "../../modules/pricing/types";
 import { formatINR, formatGrams } from "../../lib/formatters";
+import {
+  generateIdempotencyKey,
+  type InvoiceSubmissionState,
+  type InvoiceSubmissionOutcome,
+} from "../../lib/invoicing/posSubmissionLifecycle";
 import { GlassButton } from "../glass/GlassButton";
 import { GlassInput } from "../glass/GlassInput";
 import { SalesReturnModal } from "./SalesReturnModal";
@@ -32,16 +38,18 @@ import {
   Smartphone,
   Building,
   Barcode,
+  AlertTriangle,
 } from "lucide-react";
 
 export interface BillingWorkspaceProps {
   draftItems: InvoiceLineItem[];
   onRemoveItem: (id: string) => void;
   onNavigateToCalculator: () => void;
-  onFinalizeInvoice: (invoice: FinalizedInvoice) => void;
+  onFinalizeInvoice: (invoice: FinalizedInvoice) => Promise<InvoiceSubmissionOutcome | void> | void;
   gold24kRate: number;
   silverRate?: number;
   stockItems?: StockItem[];
+  activeBookings?: CustomBookingOrder[];
   onAddScannedItem?: (item: InvoiceLineItem) => void;
   onReturnProcessed?: (record: SalesReturnRecord) => void;
   shopDetails: {
@@ -65,6 +73,7 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
   gold24kRate,
   silverRate = 95000,
   stockItems = [],
+  activeBookings = [],
   onAddScannedItem,
   onReturnProcessed,
   shopDetails,
@@ -91,6 +100,24 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
   // Fast Barcode / SKU Scanner State
   const [scanCode, setScanCode] = useState("");
   const [scanStatus, setScanStatus] = useState<{ ok: boolean; msg: string } | null>(null);
+  const scanInputRef = React.useRef<HTMLInputElement>(null);
+  const handleFinalizeRef = React.useRef<(() => void) | null>(null);
+
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        scanInputRef.current?.focus();
+      } else if ((e.ctrlKey && e.key === "Enter") || e.key === "F9") {
+        e.preventDefault();
+        handleFinalizeRef.current?.();
+      } else if (e.key === "Escape") {
+        setScanStatus(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const handleBarcodeScanSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -203,10 +230,15 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
 
   // Concession & Tax (Default TRUE for statutory compliance under CGST Section 15)
   const [discountTotal, setDiscountTotal] = useState("0");
+  const [selectedBookingId, setSelectedBookingId] = useState("");
   const [applyGst, setApplyGst] = useState(initialApplyGst);
   const [customerState, setCustomerState] = useState(shopDetails.state || "Rajasthan");
   const [customerPan, setCustomerPan] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const isSubmittingRef = React.useRef(false);
+  const [draftIdempotencyKey, setDraftIdempotencyKey] = useState<string>(() => generateIdempotencyKey());
+  const [submissionState, setSubmissionState] = useState<InvoiceSubmissionState>("DRAFT");
+  const [submissionError, setSubmissionError] = useState<string | null>(null);
 
   // Payment Recording
   const [primaryPaymentMode, setPrimaryPaymentMode] = useState<PaymentMethod>("UPI");
@@ -264,8 +296,15 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
   const sgstAmount = isInterState ? 0 : (applyGst ? Math.round((gstAmount / 2) * 100) / 100 : 0);
   const igstAmount = isInterState ? (applyGst ? gstAmount : 0) : 0;
 
-  // Old gold exchange credit is applied against the gross invoice total as payment tender
-  const grandTotal = Math.max(0, invoiceGrossTotal - oldGoldTotalCredit);
+  const selectedBooking = activeBookings.find((b) => b.id === selectedBookingId);
+  const maxRedeemableBooking = selectedBooking ? selectedBooking.advanceReceivedAmount : 0;
+  const bookingAdvanceApplied = Math.min(
+    maxRedeemableBooking,
+    Math.max(0, invoiceGrossTotal - oldGoldTotalCredit)
+  );
+
+  // Old gold exchange & redeemed custom booking advance apply against gross total
+  const grandTotal = Math.max(0, invoiceGrossTotal - oldGoldTotalCredit - bookingAdvanceApplied);
 
   // Split calculations
   const cashNum = parseFloat(cashPart) || 0;
@@ -315,8 +354,10 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
     setOldGoldItems(oldGoldItems.filter((i) => i.id !== id));
   };
 
-  const handleFinalize = () => {
-    const invoiceNumber = `INV-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+  const handleFinalize = async () => {
+    if (isSubmittingRef.current || isSubmitting || draftItems.length === 0 || isCashExceedingLimit) return;
+    if (requiresPan && !customerPan.trim()) return;
+
     const invoiceDate = new Date().toISOString().split("T")[0];
 
     let payments: PaymentRecord[] = [];
@@ -382,7 +423,10 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
 
     const finalized: FinalizedInvoice = {
       id: `inv-${Date.now()}`,
-      invoiceNumber,
+      invoiceNumber: `PENDING-${draftIdempotencyKey.slice(0, 8).toUpperCase()}`,
+      idempotencyKey: draftIdempotencyKey,
+      schemaVersion: "1.0",
+      submissionState: "SUBMITTING",
       invoiceDate,
       createdAt: new Date().toISOString(),
       customer: {
@@ -417,18 +461,46 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
       totalPaid,
       balanceDue,
       status,
+      bookingOrderId: selectedBooking?.id,
+      bookingAdvanceApplied: bookingAdvanceApplied > 0 ? bookingAdvanceApplied : undefined,
+      rateSnapshot: {
+        gold24kPer10g: gold24kRate,
+        silverPerKg: silverRate,
+      },
       shopSnapshot: shopDetails,
     };
 
-    if (isSubmitting || draftItems.length === 0 || isCashExceedingLimit) return;
-    if (requiresPan && !customerPan.trim()) return;
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
+    setSubmissionState("SUBMITTING");
+    setSubmissionError(null);
     try {
-      onFinalizeInvoice(finalized);
+      const outcome = await onFinalizeInvoice(finalized);
+      if (outcome?.submissionState === "REJECTED" || outcome?.submissionState === "CONFLICT") {
+        setSubmissionState(outcome.submissionState);
+        setSubmissionError(
+          outcome.error || "Invoice submission was rejected. Your cart is preserved for correction."
+        );
+      } else {
+        setSubmissionState(outcome?.submissionState || "CONFIRMED");
+        setSubmissionError(null);
+        // Generate a fresh key only after confirmation or durable offline queueing
+        setDraftIdempotencyKey(generateIdempotencyKey());
+      }
+    } catch (err: any) {
+      setSubmissionState("REJECTED");
+      setSubmissionError(err?.message || "Unexpected submission error. Please retry.");
     } finally {
+      isSubmittingRef.current = false;
       setIsSubmitting(false);
     }
   };
+
+  React.useEffect(() => {
+    handleFinalizeRef.current = () => {
+      void handleFinalize();
+    };
+  });
 
   return (
     <div className="space-y-6">
@@ -536,8 +608,9 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
                       className="absolute left-3 top-1/2 -translate-y-1/2 text-[#C5A059] pointer-events-none"
                     />
                     <input
+                      ref={scanInputRef}
                       type="text"
-                      placeholder="Scan tag barcode or enter SKU (e.g. 8909160001) & press Enter..."
+                      placeholder="Scan tag barcode or SKU [Alt+S] & press Enter (Finalize: Ctrl+Enter / F9)..."
                       value={scanCode}
                       onChange={(e) => setScanCode(e.target.value)}
                       className="w-full pl-9 pr-3 py-2 text-xs font-mono rounded-lg bg-black/40 border border-white/[0.08] text-[var(--text-primary)] placeholder-[var(--text-tertiary)] focus:outline-none focus:border-[#C5A059]/70"
@@ -917,6 +990,41 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
                 </div>
               )}
 
+              {activeBookings.length > 0 && (
+                <div className="p-2.5 rounded-lg bg-[#C5A059]/10 border border-[#C5A059]/25 space-y-1.5 text-xs">
+                  <label className="text-[11px] font-semibold text-[#DFC488] block">
+                    Redeem Custom Booking Advance (ऑर्डर अग्रिम समायोजन)
+                  </label>
+                  <select
+                    value={selectedBookingId}
+                    onChange={(e) => {
+                      const bId = e.target.value;
+                      setSelectedBookingId(bId);
+                      const matched = activeBookings.find((b) => b.id === bId);
+                      if (matched) {
+                        setCustomerName(matched.customerName);
+                        setCustomerPhone(matched.customerPhone);
+                      }
+                    }}
+                    className="w-full px-2 py-1.5 rounded bg-black/40 border border-white/[0.1] text-xs text-[var(--text-primary)]"
+                  >
+                    <option value="">-- No booking order attached --</option>
+                    {activeBookings.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.bookingNumber} · {b.customerName} (Adv {formatINR(b.advanceReceivedAmount)}
+                        {b.fixedGoldRate ? ` · Locked ₹${b.fixedGoldRate}/10g` : ""})
+                      </option>
+                    ))}
+                  </select>
+                  {bookingAdvanceApplied > 0 && (
+                    <div className="flex justify-between text-[var(--accent-emerald)] font-medium pt-0.5">
+                      <span>Booking Advance Applied (GL 2030):</span>
+                      <span className="font-mono">−{formatINR(bookingAdvanceApplied)}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Statutory Income Tax Notices */}
               {isCashExceedingLimit && (
                 <div className="p-2.5 bg-red-500/10 border border-red-500/30 rounded-lg text-xs text-red-400">
@@ -1135,7 +1243,24 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
             </div>
 
             {/* Actions */}
-            <div className="space-y-2 pt-2">
+            <div className="space-y-2.5 pt-2">
+              {(submissionState === "REJECTED" || submissionState === "CONFLICT") && submissionError && (
+                <div className="p-3 rounded-xl border border-red-500/35 bg-red-500/10 text-xs text-red-400 space-y-1">
+                  <div className="flex items-center gap-1.5 font-semibold text-red-300">
+                    <AlertTriangle size={14} className="shrink-0" />
+                    <span>
+                      {submissionState === "CONFLICT"
+                        ? "Stock / Payload Conflict"
+                        : "Server Rejected Invoice"}
+                    </span>
+                  </div>
+                  <p className="leading-relaxed">{submissionError}</p>
+                  <p className="text-[10px] text-[var(--text-tertiary)] font-mono">
+                    Cart preserved · Idempotency Key: {draftIdempotencyKey.slice(0, 12)}...
+                  </p>
+                </div>
+              )}
+
               <GlassButton
                 variant="primary"
                 size="lg"
@@ -1150,7 +1275,11 @@ export const BillingWorkspace: React.FC<BillingWorkspaceProps> = ({
                   (requiresPan && !customerPan.trim())
                 }
               >
-                {isSubmitting ? "Finalizing Bill..." : "Finalize & Generate Tax Bill"}
+                {isSubmitting
+                  ? "Confirming with Server..."
+                  : submissionState === "REJECTED" || submissionState === "CONFLICT"
+                  ? "Retry Same Submission Safely"
+                  : "Finalize & Generate Tax Bill"}
               </GlassButton>
             </div>
           </div>

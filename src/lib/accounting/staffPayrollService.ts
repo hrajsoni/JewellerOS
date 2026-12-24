@@ -47,6 +47,7 @@ export async function issueStaffAdvanceOrKharcha(
     paymentDate?: Date | string;
     notes?: string;
     idempotencyKey?: string;
+    branchId?: string | null;
     createdById?: string;
   }
 ) {
@@ -90,6 +91,8 @@ export async function issueStaffAdvanceOrKharcha(
     voucherNumber,
     description: `${category === "KHARCHA" ? "Shop Kharcha" : category === "LOAN" ? "Staff Loan" : "Staff Advance"} for ${existingStaff.name} via ${params.paymentMethod || "Cash"}`,
     date: paymentDate,
+    branchId: params.branchId ?? null,
+    transactionType: category === "KHARCHA" ? "STAFF_KHARCHA" : "STAFF_ADVANCE",
     idempotencyKey: params.idempotencyKey ? `stf-jv:${params.idempotencyKey}` : undefined,
     createdById: params.createdById,
     lines: [
@@ -142,6 +145,7 @@ export async function processSalaryPeriodPayout(
     paymentDate?: Date | string;
     notes?: string;
     idempotencyKey?: string;
+    branchId?: string | null;
     createdById?: string;
   }
 ) {
@@ -184,6 +188,8 @@ export async function processSalaryPeriodPayout(
         voucherPrefix: "PAY",
         description: `Monthly Salary Accrual (${monthYear}) for ${existingStaff.name}`,
         date: paymentDate,
+        branchId: params.branchId ?? null,
+        transactionType: "SALARY_ACCRUAL",
         idempotencyKey: `accrual:${businessId}:${existingStaff.id}:${monthYear}`,
         createdById: params.createdById,
         lines: [
@@ -226,6 +232,8 @@ export async function processSalaryPeriodPayout(
       voucherNumber,
       description: `Salary Incentive (${monthYear}) accrued for ${existingStaff.name}`,
       date: paymentDate,
+      branchId: params.branchId ?? null,
+      transactionType: "SALARY_INCENTIVE",
       idempotencyKey: params.idempotencyKey ? `stf-jv:${params.idempotencyKey}` : undefined,
       createdById: params.createdById,
       lines: [
@@ -277,6 +285,8 @@ export async function processSalaryPeriodPayout(
       voucherNumber,
       description: `Salary Deduction (${monthYear}) for ${existingStaff.name}`,
       date: paymentDate,
+      branchId: params.branchId ?? null,
+      transactionType: "SALARY_DEDUCTION",
       idempotencyKey: params.idempotencyKey ? `stf-jv:${params.idempotencyKey}` : undefined,
       createdById: params.createdById,
       lines: [
@@ -355,6 +365,8 @@ export async function processSalaryPeriodPayout(
     voucherNumber,
     description: `${category === "PART_SALARY" ? "Part Salary" : category === "RESIGNATION_SETTLEMENT" ? "Final Resignation Settlement" : "Salary Settlement"} (${monthYear}) for ${existingStaff.name}`,
     date: paymentDate,
+    branchId: params.branchId ?? null,
+    transactionType: "STAFF_SALARY",
     idempotencyKey: params.idempotencyKey ? `stf-jv:${params.idempotencyKey}` : undefined,
     createdById: params.createdById,
     lines,

@@ -7,12 +7,30 @@ import { ensureBusinessRecord, postBalancedJournalEntry } from "@/lib/prismaBusi
 import {
   requirePermission,
   requireAnyPermission,
-  authErrorResponse,
 } from "@/lib/authSessionHelper";
 import { checkFeatureAccess, checkUsageLimit } from "@/lib/entitlements/service";
+import {
+  ApiContractError,
+  PaginationQuerySchema,
+  WholesaleActionSchema,
+  WholesalePatchSchema,
+  apiErrorResponse,
+  apiSuccessResponse,
+  getOrCreateRequestId,
+  parseJsonBody,
+  parseQueryParams,
+  validateWithSchema,
+} from "@/lib/api/contracts";
+import {
+  inferCustodyLocationFromTray,
+  recordMetalMovementInTx,
+  recordMetalTransferPairInTx,
+} from "@/lib/metal/custodyService";
 
 export async function GET(request: Request) {
+  const requestId = getOrCreateRequestId(request);
   try {
+    const query = parseQueryParams(request, PaginationQuerySchema);
     const session = await requireAnyPermission(request, ["VIEW_PURCHASE_COSTS", "MANAGE_INVENTORY"]);
     const tenantId = session.businessId;
 
@@ -21,7 +39,7 @@ export async function GET(request: Request) {
         where: { businessId: tenantId },
         include: { items: true },
         orderBy: { issueDate: "desc" },
-        take: 100,
+        take: query.limit ?? 100,
       }),
       prisma.b2BPartner.findMany({
         where: { businessId: tenantId },
@@ -30,41 +48,44 @@ export async function GET(request: Request) {
       }),
     ]);
 
-    return NextResponse.json({
-      success: true,
-      memos: memos.map(mapDbMemo),
-      partners: partners.map(mapDbB2BPartner),
-    });
-  } catch (error) {
-    const authErr = authErrorResponse(error);
-    if (authErr) return authErr;
-    return NextResponse.json(
-      { error: "Failed to fetch wholesale memos.", details: String(error) },
-      { status: 500 }
+    return apiSuccessResponse(
+      {
+        memos: memos.map(mapDbMemo),
+        partners: partners.map(mapDbB2BPartner),
+      },
+      { requestId }
     );
+  } catch (error) {
+    return apiErrorResponse(error, requestId, {
+      route: "GET /api/wholesale",
+      fallbackMessage: "Failed to fetch wholesale memos.",
+    });
   }
 }
 
 export async function POST(request: Request) {
+  const requestId = getOrCreateRequestId(request);
   try {
-    const body = await request.json();
-    const session = await requirePermission(request, "MANAGE_INVENTORY", body);
+    const rawBody = await parseJsonBody(request);
+    const session = await requirePermission(request, "MANAGE_INVENTORY", rawBody);
     const businessId = session.businessId;
-    if (body?.businessId && body.businessId !== businessId) {
-      return NextResponse.json(
-        { error: "Cross-tenant businessId mismatch is strictly forbidden." },
-        { status: 403 }
+    if (rawBody?.businessId && rawBody.businessId !== businessId) {
+      throw new ApiContractError(
+        "FORBIDDEN",
+        "Cross-tenant businessId mismatch is strictly forbidden."
       );
     }
-    const { action, payload = {} } = body;
 
     const access = await checkFeatureAccess(businessId, "module.consignment");
     if (!access.allowed) {
-      return NextResponse.json(
-        { error: access.reason || "Wholesale & consignment module requires Growth or Enterprise plan." },
-        { status: 403 }
+      throw new ApiContractError(
+        "ENTITLEMENT_RESTRICTED",
+        access.reason || "Wholesale & consignment module requires Growth or Enterprise plan."
       );
     }
+
+    const body = validateWithSchema(WholesaleActionSchema, rawBody);
+    const { action, payload = {} as Record<string, any> } = body;
 
     await ensureBusinessRecord(businessId);
 
@@ -270,6 +291,26 @@ export async function POST(request: Request) {
           },
         });
 
+        await recordMetalMovementInTx(tx, {
+          businessId,
+          branchId: stock.branchId || null,
+          custodyLocation: alreadySold
+            ? "EXTERNAL_SOLD"
+            : inferCustodyLocationFromTray(stockStatus, trayLocation),
+          ownershipType: "BUSINESS_OWNED",
+          metal: normalizedMetal,
+          purityKey: purity,
+          grossWeightDelta: grossWeight,
+          netWeightDelta: netWeight,
+          fineWeightDelta: fineWeight,
+          movementKind: alreadySold ? "SALE" : "INWARD",
+          stockItemId: stock.id,
+          sourceType: "WHOLESALE",
+          sourceId: stock.id,
+          actorId: session.id || null,
+          notes: `Local wholesale inward (${localName})`,
+        });
+
         return stock;
       });
 
@@ -363,51 +404,60 @@ export async function POST(request: Request) {
             })
             .catch(() => {});
         }
+        await recordMetalTransferPairInTx(tx, {
+          businessId,
+          fromLocation: "SHOWCASE",
+          toLocation: "WHOLESALE_MEMO",
+          metal: String(it.metal || "gold").toUpperCase() === "SILVER" ? "SILVER" : "GOLD",
+          purityKey: it.purity || "22K",
+          grossWeight: Number(it.grossWeight || it.netWeight || 0),
+          netWeight: Number(it.netWeight || 0),
+          fineWeight: Number(it.fineWeight || 0) || undefined,
+          movementKind: "WHOLESALE_MEMO_OUT",
+          stockItemId: it.stockItemId || null,
+          sourceType: "WHOLESALE",
+          sourceId: created.id,
+          actorId: session.id || null,
+          notes: `Wholesale memo dispatch ${memoNumber} to ${partnerName}: ${it.name}`,
+        });
       }
 
       return created;
     });
 
-    return NextResponse.json({ success: true, memo: mapDbMemo(memo) }, { status: 201 });
+    return apiSuccessResponse({ memo: mapDbMemo(memo) }, { status: 201, requestId });
   } catch (error: any) {
-    const authErr = authErrorResponse(error);
-    if (authErr) return authErr;
-    if (String(error?.message || error).includes("allowance reached")) {
-      return NextResponse.json({ error: error?.message || "Plan quota reached." }, { status: 403 });
-    }
-    return NextResponse.json(
-      { error: "Failed to create wholesale memo.", details: String(error) },
-      { status: 500 }
-    );
+    return apiErrorResponse(error, requestId, {
+      route: "POST /api/wholesale",
+      fallbackMessage: "Failed to create wholesale memo.",
+    });
   }
 }
 
 export async function PATCH(request: Request) {
+  const requestId = getOrCreateRequestId(request);
   try {
-    const body = await request.json();
-    const session = await requirePermission(request, "MANAGE_INVENTORY", body);
+    const rawBody = await parseJsonBody(request);
+    const session = await requirePermission(request, "MANAGE_INVENTORY", rawBody);
     const businessId = session.businessId;
 
     const access = await checkFeatureAccess(businessId, "module.consignment");
     if (!access.allowed) {
-      return NextResponse.json(
-        { error: access.reason || "Wholesale & consignment module requires Growth or Enterprise plan." },
-        { status: 403 }
+      throw new ApiContractError(
+        "ENTITLEMENT_RESTRICTED",
+        access.reason || "Wholesale & consignment module requires Growth or Enterprise plan."
       );
     }
 
+    const body = validateWithSchema(WholesalePatchSchema, rawBody);
     const { action, memoId, itemIds = [], invoiceNumber, returnedWeight, returnedPieces, soldLines, notes } = body;
-
-    if (!memoId) {
-      return NextResponse.json({ error: "memoId is required." }, { status: 400 });
-    }
 
     const existingMemo = await prisma.consignmentMemo.findFirst({
       where: { id: memoId, businessId },
       include: { items: true },
     });
     if (!existingMemo) {
-      return NextResponse.json({ error: "Wholesale memo not found." }, { status: 404 });
+      throw new ApiContractError("NOT_FOUND", "Wholesale memo not found.");
     }
 
     if (action === "settle_lenden") {
@@ -530,6 +580,43 @@ export async function PATCH(request: Request) {
 
         if (newRows.length > 0) {
           await tx.consignmentMemoItem.createMany({ data: newRows });
+        }
+
+        if (retWt > 0) {
+          await recordMetalTransferPairInTx(tx, {
+            businessId,
+            fromLocation: "WHOLESALE_MEMO",
+            toLocation: "SHOWCASE",
+            metal: avgMetal,
+            purityKey: avgPurity,
+            grossWeight: retWt,
+            netWeight: retWt,
+            fineWeight:
+              activeWeight > 0 ? Number(((activeFine * retWt) / activeWeight).toFixed(3)) : retWt,
+            movementKind: "WHOLESALE_MEMO_RETURN",
+            sourceType: "WHOLESALE",
+            sourceId: memoId,
+            actorId: session.id || null,
+            notes: `Wholesale memo weight returned (${existingMemo.memoNumber})`,
+          });
+        }
+
+        for (const sl of parsedSoldLines) {
+          await recordMetalTransferPairInTx(tx, {
+            businessId,
+            fromLocation: "WHOLESALE_MEMO",
+            toLocation: "EXTERNAL_SOLD",
+            metal: avgMetal,
+            purityKey: `${sl.tunchPercent}%`,
+            grossWeight: sl.weight,
+            netWeight: sl.weight,
+            fineWeight: sl.fineGoldWeight,
+            movementKind: "WHOLESALE_MEMO_SALE",
+            sourceType: "WHOLESALE",
+            sourceId: memoId,
+            actorId: session.id || null,
+            notes: `Wholesale memo sold & billed (${existingMemo.memoNumber}: ${sl.itemName})`,
+          });
         }
 
         // Restore any linked StockItem if fully returned/settled and weight returned > 0
@@ -699,6 +786,22 @@ export async function PATCH(request: Request) {
               .updateMany({ where: { id: it.stockItemId, businessId }, data: { status: stockStatus } })
               .catch(() => {});
           }
+          await recordMetalTransferPairInTx(tx, {
+            businessId,
+            fromLocation: "WHOLESALE_MEMO",
+            toLocation: action === "convert" ? "EXTERNAL_SOLD" : "SHOWCASE",
+            metal: it.metal,
+            purityKey: it.purity,
+            grossWeight: Number(it.grossWeight || it.netWeight || 0),
+            netWeight: Number(it.netWeight || 0),
+            fineWeight: Number(it.fineWeight || 0) || undefined,
+            movementKind: action === "convert" ? "WHOLESALE_MEMO_SALE" : "WHOLESALE_MEMO_RETURN",
+            stockItemId: it.stockItemId || null,
+            sourceType: "WHOLESALE",
+            sourceId: memoId,
+            actorId: session.id || null,
+            notes: `Wholesale memo item ${action} (${existingMemo.memoNumber}: ${it.name})`,
+          });
         }
       }
 
@@ -723,16 +826,11 @@ export async function PATCH(request: Request) {
       });
     });
 
-    return NextResponse.json({ success: true, memo: mapDbMemo(updated) });
+    return apiSuccessResponse({ memo: mapDbMemo(updated) }, { requestId });
   } catch (error: any) {
-    const authErr = authErrorResponse(error);
-    if (authErr) return authErr;
-    if (String(error?.message || error).includes("quota reached") || String(error?.message || error).includes("allowance reached")) {
-      return NextResponse.json({ error: error?.message || "Plan quota reached." }, { status: 403 });
-    }
-    return NextResponse.json(
-      { error: "Failed to update wholesale memo.", details: String(error) },
-      { status: 500 }
-    );
+    return apiErrorResponse(error, requestId, {
+      route: "PATCH /api/wholesale",
+      fallbackMessage: "Failed to update wholesale memo.",
+    });
   }
 }

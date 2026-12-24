@@ -1,15 +1,30 @@
-import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import {
   requireMerchantSession,
   requireBranchScope,
   requirePermission,
-  authErrorResponse,
 } from "@/lib/authSessionHelper";
+import {
+  ApiContractError,
+  PaginationQuerySchema,
+  SalesReturnPatchSchema,
+  apiErrorResponse,
+  apiSuccessResponse,
+  getOrCreateRequestId,
+  parseJsonBody,
+  parseQueryParams,
+  validateWithSchema,
+} from "@/lib/api/contracts";
+import {
+  inferCustodyLocationFromTray,
+  recordMetalTransferPairInTx,
+} from "@/lib/metal/custodyService";
 
 export async function GET(request: Request) {
+  const requestId = getOrCreateRequestId(request);
   try {
+    const query = parseQueryParams(request, PaginationQuerySchema);
     const session = await requireMerchantSession(request);
     const tenantId = session.businessId;
     const branchId = await requireBranchScope(request, session);
@@ -22,38 +37,38 @@ export async function GET(request: Request) {
         customer: true,
       },
       orderBy: { invoiceDate: "desc" },
-      take: 100,
+      take: query.limit ?? 100,
     });
 
-    return NextResponse.json({ success: true, invoices });
+    return apiSuccessResponse({ invoices }, { requestId });
   } catch (error) {
-    const authRes = authErrorResponse(error);
-    if (authRes) return authRes;
-    return NextResponse.json(
-      { error: "Failed to fetch invoices from database.", details: String(error) },
-      { status: 500 }
-    );
+    return apiErrorResponse(error, requestId, {
+      route: "GET /api/invoices",
+      fallbackMessage: "Failed to fetch invoices from database.",
+    });
   }
 }
 
 import { mapPaymentMethodToDb } from "@/lib/prismaMappers";
 import {
   ensureBusinessRecord,
-  postBalancedJournalEntry,
   normalizeGstin,
 } from "@/lib/prismaBusinessHelper";
+import { postBalancedJournalEntry } from "@/lib/accounting/journalService";
 import { checkFeatureAccess } from "@/lib/entitlements/service";
 import {
   finalizeInvoiceInTransaction,
   validateAndNormalizeInvoicePayload,
   InvoiceValidationError,
+  InvoicePermissionError,
   InvoiceQuotaError,
   SyncConflictError,
 } from "@/lib/invoicing/finalizeInvoiceService";
 
 export async function POST(request: Request) {
+  const requestId = getOrCreateRequestId(request);
   try {
-    const body = await request.json();
+    const body = await parseJsonBody<Record<string, any>>(request);
     const session = await requirePermission(request, "FINALIZE_RETAIL_BILL", body);
     const resolvedBusinessId = session.businessId;
     const scopedBranchId = await requireBranchScope(request, session, body);
@@ -63,14 +78,14 @@ export async function POST(request: Request) {
     // Check subscription status BEFORE input validation so suspended/expired tenants fail closed cleanly (403)
     const posAccess = await checkFeatureAccess(businessId, "module.pos");
     if (!posAccess.allowed) {
-      return NextResponse.json(
-        { error: posAccess.reason || "Subscription does not permit invoice creation." },
-        { status: 403 }
+      throw new ApiContractError(
+        "ENTITLEMENT_RESTRICTED",
+        posAccess.reason || "Subscription does not permit invoice creation."
       );
     }
 
     // Authoritative Server-Side Invoice Arithmetic & Overpayment Verification
-    validateAndNormalizeInvoicePayload(body);
+    validateAndNormalizeInvoicePayload(body, { sessionRole: session.role });
 
     await ensureBusinessRecord(businessId);
 
@@ -83,53 +98,42 @@ export async function POST(request: Request) {
         const finalized = await finalizeInvoiceInTransaction(tx, {
           businessId,
           branchId: scopedBranchId,
-          createdById: body.createdById || session.id,
+          sessionRole: session.role,
+          createdById: session.id,
           payload: body,
           movementSourceLabel: "Retail Invoice",
           idempotencyKey: body.idempotencyKey ? String(body.idempotencyKey) : undefined,
           forceJournalFailForTest: forceJournalFail,
         });
-        return finalized.invoice;
+        return finalized;
       },
       { maxWait: 20000, timeout: 90000 }
     );
 
-    return NextResponse.json({ success: true, invoice: result }, { status: 201 });
-  } catch (error: any) {
-    const authRes = authErrorResponse(error);
-    if (authRes) return authRes;
-    if (error instanceof SyncConflictError || String(error?.message || "").includes("Double-Selling Conflict:")) {
-      return NextResponse.json({ error: error?.message || String(error) }, { status: 409 });
-    }
-    if (
-      error instanceof InvoiceQuotaError ||
-      String(error?.message || "").includes("limit exceeded") ||
-      String(error?.message || "").includes("suspended") ||
-      String(error?.message || "").includes("expired")
-    ) {
-      return NextResponse.json({ error: error?.message || String(error) }, { status: 403 });
-    }
-    if (
-      error instanceof InvoiceValidationError ||
-      String(error?.message || "").startsWith("Validation Error:") ||
-      String(error?.message || "").startsWith("Security Exception:")
-    ) {
-      return NextResponse.json({ error: error?.message || String(error) }, { status: 400 });
-    }
-    return NextResponse.json(
-      { error: "Failed to persist invoice transaction.", details: String(error) },
-      { status: 500 }
+    return apiSuccessResponse(
+      {
+        invoice: result.invoice,
+        officialInvoiceNumber: result.officialInvoiceNumber,
+        idempotentReplay: Boolean((result as any).idempotentReplay),
+      },
+      { status: (result as any).idempotentReplay ? 200 : 201, requestId }
     );
+  } catch (error: any) {
+    return apiErrorResponse(error, requestId, {
+      route: "POST /api/invoices",
+      fallbackMessage: "Failed to persist invoice transaction.",
+    });
   }
 }
 
 export async function PATCH(request: Request) {
+  const requestId = getOrCreateRequestId(request);
   try {
-    const body = await request.json();
-    const session = await requirePermission(request, "PROCESS_SALES_RETURN", body);
+    const rawBody = await parseJsonBody(request);
+    const session = await requirePermission(request, "PROCESS_SALES_RETURN", rawBody);
     const businessId = session.businessId;
+    const body = validateWithSchema(SalesReturnPatchSchema, rawBody);
     const {
-      action,
       creditNoteNumber,
       originalInvoiceNumber,
       returnedItems = [],
@@ -138,26 +142,9 @@ export async function PATCH(request: Request) {
       customerPhone,
     } = body;
 
-    if (action !== "sales_return" || !originalInvoiceNumber || !creditNoteNumber) {
-      return NextResponse.json(
-        { error: "Valid action='sales_return', creditNoteNumber, and originalInvoiceNumber are required." },
-        { status: 400 }
-      );
-    }
-
-    if (!Array.isArray(returnedItems) || returnedItems.length === 0) {
-      return NextResponse.json(
-        { error: "At least one returned item from the original invoice is required." },
-        { status: 400 }
-      );
-    }
-
     const refundAmt = Number(totalRefundAmount || 0);
     if (!Number.isFinite(refundAmt) || refundAmt < 0) {
-      return NextResponse.json(
-        { error: "Validation Error: Refund amount cannot be negative." },
-        { status: 400 }
-      );
+      throw new ApiContractError("VALIDATION_ERROR", "Validation Error: Refund amount cannot be negative.");
     }
 
     await ensureBusinessRecord(businessId);
@@ -284,6 +271,24 @@ export async function PATCH(request: Request) {
             },
           });
 
+          await recordMetalTransferPairInTx(tx, {
+            businessId,
+            branchId: invoice.branchId || matchedStock.branchId || null,
+            fromLocation: "EXTERNAL_SOLD",
+            toLocation: inferCustodyLocationFromTray(toStatus, toLocation),
+            metal: matchedStock.metal,
+            purityKey: matchedStock.purityKey,
+            grossWeight: Number(matchedStock.grossWeight || 0),
+            netWeight: Number(matchedStock.netWeight || 0),
+            fineWeight: Number(matchedStock.fineGoldEq || matchedStock.netWeight || 0),
+            movementKind: "SALES_RETURN",
+            stockItemId: matchedStock.id,
+            sourceType: "SALES_RETURN",
+            sourceId: creditNoteNumber,
+            actorId: session.id || null,
+            notes: `Sales Return ${creditNoteNumber} on Invoice ${originalInvoiceNumber}`,
+          });
+
           restockedIds.push(matchedStock.id);
         }
       }
@@ -317,6 +322,8 @@ export async function PATCH(request: Request) {
           voucherNumber: `VCH-CN-${creditNoteNumber}`,
           description: `Sales Return ${creditNoteNumber} against Invoice ${originalInvoiceNumber}`,
           date: new Date(),
+          branchId: invoice.branchId || null,
+          transactionType: "POS_RETURN",
           lines: [
             { accountCode: "3010", debit: refundAmt, credit: 0 },
             { accountCode: creditAcct, debit: 0, credit: refundAmt },
@@ -345,23 +352,11 @@ export async function PATCH(request: Request) {
       return { restockedIds, returnedInvoiceItemIds, creditNoteNumber, refundAmt };
     }, { maxWait: 15000, timeout: 60000 });
 
-    return NextResponse.json({ success: true, ...summary });
+    return apiSuccessResponse({ ...summary }, { requestId });
   } catch (error: any) {
-    const authRes = authErrorResponse(error);
-    if (authRes) return authRes;
-    const msg = error?.message || "";
-    if (msg.startsWith("DUPLICATE_RETURN:") || msg.startsWith("INVALID_RETURN_STATE:")) {
-      return NextResponse.json({ error: msg }, { status: 409 });
-    }
-    if (msg.startsWith("INVOICE_NOT_FOUND:")) {
-      return NextResponse.json({ error: msg }, { status: 404 });
-    }
-    if (msg.startsWith("EXCESSIVE_REFUND:") || msg.startsWith("RETURN_ITEM_MISMATCH:")) {
-      return NextResponse.json({ error: msg }, { status: 400 });
-    }
-    return NextResponse.json(
-      { error: "Failed to persist sales return.", details: String(error) },
-      { status: 500 }
-    );
+    return apiErrorResponse(error, requestId, {
+      route: "PATCH /api/invoices",
+      fallbackMessage: "Failed to persist sales return.",
+    });
   }
 }

@@ -1,5 +1,5 @@
 import React from "react";
-import { ArrowUpRight, TrendingUp, Search, Menu, Sun, Moon } from "lucide-react";
+import { ArrowUpRight, TrendingUp, Search, Menu, Sun, Moon, CloudOff, RefreshCw } from "lucide-react";
 import { GlassButton } from "../glass/GlassButton";
 import { ThemeSelector } from "../glass/ThemeSelector";
 import { ShowroomBrandMark } from "../glass/ShowroomBrandMark";
@@ -24,6 +24,9 @@ export interface TopRateBarProps {
   theme?: AppThemeId;
   onSelectTheme?: (theme: AppThemeId) => void;
   onToggleTheme?: () => void;
+  outboxAttentionCount?: number;
+  isOffline?: boolean;
+  onOpenSyncConsole?: () => void;
 }
 
 export const TopRateBar: React.FC<TopRateBarProps> = ({
@@ -43,6 +46,9 @@ export const TopRateBar: React.FC<TopRateBarProps> = ({
   theme = "light",
   onSelectTheme,
   onToggleTheme,
+  outboxAttentionCount = 0,
+  isOffline = false,
+  onOpenSyncConsole,
 }) => {
   const gold22kRate = Math.round((gold24kRate / 24) * 22);
   const perGramMode = rateDisplayUnit === "per_1g";
@@ -179,6 +185,27 @@ export const TopRateBar: React.FC<TopRateBarProps> = ({
                 {getThemeOption(theme).isDark ? <Sun size={15} /> : <Moon size={15} />}
               </button>
             )
+          )}
+
+          {onOpenSyncConsole && (
+            <button
+              type="button"
+              onClick={onOpenSyncConsole}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                outboxAttentionCount > 0 || isOffline
+                  ? "bg-amber-500/15 border-amber-500/35 text-amber-600 dark:text-amber-300"
+                  : "bg-[var(--surface-secondary)] hover:bg-[var(--surface-tertiary)] border-[var(--border-subtle)] text-[var(--text-secondary)]"
+              }`}
+              title="Open Offline Sync & Conflict Console"
+            >
+              {isOffline ? <CloudOff size={13} /> : <RefreshCw size={13} />}
+              <span className="hidden md:inline text-[11px]">Sync</span>
+              {outboxAttentionCount > 0 && (
+                <span className="min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-black text-[10px] font-bold flex items-center justify-center">
+                  {outboxAttentionCount}
+                </span>
+              )}
+            </button>
           )}
 
           <div className="hidden sm:block">

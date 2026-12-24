@@ -1,94 +1,131 @@
-import prisma from "../../src/lib/prisma";
+import { PrismaClient, RoleType, SubscriptionStatus, BillingInterval } from "@prisma/client";
+import bcrypt from "bcryptjs";
 import { seedSaasPlatform } from "../../src/lib/seedPlans";
 import { seedDefaultAccountsForBusiness } from "../../src/lib/prismaBusinessHelper";
-import { RoleType, SubscriptionStatus, BillingInterval } from "@prisma/client";
-import bcrypt from "bcryptjs";
+import {
+  resolveIsolatedTestDatabaseUrl,
+  verifyLiveTestDatabaseIdentity,
+} from "./testDbGuard";
 
 let _fixturesPromise: Promise<void> | null = null;
 
 /**
- * Deterministic, idempotent CI/Test fixture seeder so unit & integration tests
- * run cleanly against an empty ephemeral PostgreSQL database without relying on
- * pre-existing developer Neon state.
+ * Deterministic, idempotent CI/Test fixture seeder guarded by `testDbGuard`.
+ * Refuses to write unless TEST_DATABASE_URL / QA_DATABASE_URL and
+ * TEST_EXPECTED_DB_NAME / QA_EXPECTED_DB_NAME are explicitly configured and
+ * confirmed via SELECT current_database().
  */
 export async function ensureCiFixtures(): Promise<void> {
   if (_fixturesPromise) return _fixturesPromise;
   _fixturesPromise = (async () => {
-    await seedSaasPlatform(prisma);
+    const guardOpts = {
+      allowSharedWithAppEnv: process.env.JEWELBILL_INTEGRATION_VERIFIED === "1",
+    };
+    const resolved = resolveIsolatedTestDatabaseUrl(guardOpts);
+    // Point application-level prisma helper at the verified isolated test DB only AFTER guard passes
+    process.env.DATABASE_URL = resolved.databaseUrl;
 
-    const biz = await prisma.business.upsert({
-      where: { id: "tenant-sandhya-jaipur" },
-      update: {},
-      create: {
-        id: "tenant-sandhya-jaipur",
-        name: "Sandhya Jewellers",
-        legalEntityName: "Sandhya Jewellers Private Limited",
-        gstin: "08AAAAJ1234F1Z8",
-        phone: "+91 94140 12345",
-        email: "sandhya.jewellers.jpr@gmail.com",
-        address: "142 Sarafa Bazar, M.I. Road",
-        city: "Jaipur",
-        state: "Rajasthan",
-        pincode: "302001",
-        currency: "INR",
-      },
+    const testPrisma = new PrismaClient({
+      datasources: { db: { url: resolved.databaseUrl } },
     });
 
-    await prisma.branch.upsert({
-      where: { businessId_code: { businessId: biz.id, code: "MAIN-01" } },
-      update: {},
-      create: {
-        businessId: biz.id,
-        name: "Main Flagship Showroom",
-        code: "MAIN-01",
-        phone: "+91 94140 12345",
-        address: "142 Sarafa Bazar, Jaipur",
-        isMainVault: true,
-      },
-    });
+    try {
+      await verifyLiveTestDatabaseIdentity(testPrisma, guardOpts);
+      await seedSaasPlatform(testPrisma);
 
-    const existingOwner = await prisma.user.findFirst({
-      where: { businessId: biz.id, role: RoleType.OWNER },
-    });
-    if (!existingOwner) {
-      const pinHash = await bcrypt.hash("1234", 8);
-      await prisma.user.create({
-        data: {
-          businessId: biz.id,
-          fullName: "Sandhya Soni",
-          email: "owner@sandhya-ci.local",
+      const biz = await testPrisma.business.upsert({
+        where: { id: "tenant-sandhya-jaipur" },
+        update: {},
+        create: {
+          id: "tenant-sandhya-jaipur",
+          name: "Sandhya Jewellers",
+          legalEntityName: "Sandhya Jewellers Private Limited",
+          gstin: "08AAAAJ1234F1Z8",
           phone: "+91 94140 12345",
-          passwordHash: pinHash,
-          role: RoleType.OWNER,
-          isActive: true,
+          email: "sandhya.jewellers.jpr@gmail.com",
+          address: "142 Sarafa Bazar, M.I. Road",
+          city: "Jaipur",
+          state: "Rajasthan",
+          pincode: "302001",
+          currency: "INR",
         },
       });
-    }
 
-    await seedDefaultAccountsForBusiness(prisma as any, biz.id);
-
-    const growthPlan = await prisma.plan.findUnique({ where: { slug: "growth" } });
-    if (growthPlan) {
-      const existingSub = await prisma.businessSubscription.findFirst({
-        where: { businessId: biz.id },
+      await testPrisma.branch.upsert({
+        where: { businessId_code: { businessId: biz.id, code: "MAIN-01" } },
+        update: {},
+        create: {
+          businessId: biz.id,
+          name: "Main Flagship Showroom",
+          code: "MAIN-01",
+          phone: "+91 94140 12345",
+          address: "142 Sarafa Bazar, Jaipur",
+          isMainVault: true,
+        },
       });
-      if (!existingSub) {
-        const now = new Date();
-        const nextMonth = new Date(now);
-        nextMonth.setMonth(nextMonth.getMonth() + 1);
-        await prisma.businessSubscription.create({
+
+      const existingOwner = await testPrisma.user.findFirst({
+        where: { businessId: biz.id, role: RoleType.OWNER },
+      });
+      if (!existingOwner) {
+        const pinHash = await bcrypt.hash("1234", 8);
+        await testPrisma.user.create({
           data: {
             businessId: biz.id,
-            planId: growthPlan.id,
-            status: SubscriptionStatus.ACTIVE,
-            billingInterval: BillingInterval.MONTHLY,
-            agreedPrice: growthPlan.monthlyPrice,
-            currentPeriodStart: now,
-            currentPeriodEnd: nextMonth,
+            fullName: "Sandhya Soni",
+            email: "owner@sandhya-ci.local",
+            phone: "+91 94140 12345",
+            passwordHash: pinHash,
+            role: RoleType.OWNER,
+            isActive: true,
           },
         });
       }
+
+      await seedDefaultAccountsForBusiness(testPrisma as any, biz.id);
+
+      const growthPlan = await testPrisma.plan.findUnique({ where: { slug: "growth" } });
+      if (growthPlan) {
+        const existingSub = await testPrisma.businessSubscription.findFirst({
+          where: { businessId: biz.id },
+        });
+        if (!existingSub) {
+          const now = new Date();
+          const nextMonth = new Date(now);
+          nextMonth.setMonth(nextMonth.getMonth() + 1);
+          await testPrisma.businessSubscription.create({
+            data: {
+              businessId: biz.id,
+              planId: growthPlan.id,
+              status: SubscriptionStatus.ACTIVE,
+              billingInterval: BillingInterval.MONTHLY,
+              agreedPrice: growthPlan.monthlyPrice,
+              currentPeriodStart: now,
+              currentPeriodEnd: nextMonth,
+            },
+          });
+        }
+      }
+    } finally {
+      await testPrisma.$disconnect();
     }
   })();
   return _fixturesPromise;
+}
+
+/**
+ * Deletes only verified namespaced test businesses/records inside an isolated test DB.
+ */
+export async function cleanupCiTestBusinesses(
+  prismaClient: PrismaClient,
+  businessIdPrefix = "ci-test-"
+): Promise<number> {
+  if (!businessIdPrefix || businessIdPrefix.length < 4) {
+    throw new Error("SAFETY ABORT: Cleanup prefix must be at least 4 characters.");
+  }
+  await verifyLiveTestDatabaseIdentity(prismaClient);
+  const res = await prismaClient.business.deleteMany({
+    where: { id: { startsWith: businessIdPrefix } },
+  });
+  return res.count;
 }

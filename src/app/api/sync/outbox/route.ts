@@ -1,28 +1,30 @@
-import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { ensureBusinessRecord } from '@/lib/prismaBusinessHelper';
 import {
   requirePermission,
   requireBranchScope,
-  authErrorResponse,
 } from '@/lib/authSessionHelper';
 import {
   processServerOutboxBatch,
   type ServerSyncMutationInput,
 } from '@/lib/offline/serverSync';
+import {
+  OutboxRequestSchema,
+  apiErrorResponse,
+  apiSuccessResponse,
+  getOrCreateRequestId,
+  parseJsonBody,
+} from '@/lib/api/contracts';
 
 /**
  * Next.js API Route handler for /api/sync/outbox.
  * Validates authentication session, permission, businessId, and branch scope, then runs batch sync.
  */
 export async function POST(request: Request) {
+  const requestId = getOrCreateRequestId(request);
   try {
-    let body: any = {};
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: 'Invalid JSON request payload.' }, { status: 400 });
-    }
+    const rawBody = await parseJsonBody(request, OutboxRequestSchema);
+    const body = rawBody as any;
 
     const session = await requirePermission(request, 'FINALIZE_RETAIL_BILL', body);
     const targetBusinessId = session.businessId;
@@ -44,11 +46,13 @@ export async function POST(request: Request) {
     }
 
     if (mutations.length === 0) {
-      return NextResponse.json({
-        success: true,
-        syncedCount: 0,
-        results: [],
-      });
+      return apiSuccessResponse(
+        {
+          syncedCount: 0,
+          results: [],
+        },
+        { requestId }
+      );
     }
 
     const { syncedCount, results } = await processServerOutboxBatch(mutations, {
@@ -58,26 +62,17 @@ export async function POST(request: Request) {
       prismaClient: prisma,
     });
 
-    return NextResponse.json({
-      success: true,
-      syncedCount,
-      results,
-    });
-  } catch (err: any) {
-    if (String(err?.message || '').startsWith('Authentication Required:')) {
-      return NextResponse.json(
-        { error: 'Unauthorized: Active session and businessId are required.' },
-        { status: 401 }
-      );
-    }
-    const authErr = authErrorResponse(err);
-    if (authErr) return authErr;
-    return NextResponse.json(
+    return apiSuccessResponse(
       {
-        error: 'Internal server error while processing sync outbox.',
-        details: err?.message || String(err),
+        syncedCount,
+        results,
       },
-      { status: 500 }
+      { requestId }
     );
+  } catch (err: any) {
+    return apiErrorResponse(err, requestId, {
+      route: 'POST /api/sync/outbox',
+      fallbackMessage: 'Internal server error while processing sync outbox.',
+    });
   }
 }

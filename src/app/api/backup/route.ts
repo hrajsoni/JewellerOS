@@ -2,9 +2,22 @@ import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import prisma from "@/lib/prisma";
 import { requireMerchantSession, requirePermission } from "@/lib/authSessionHelper";
+import {
+  exportTenantBackupPackageInTx,
+  verifyBackupDryRun,
+} from "@/lib/backup/drService";
 
 export async function GET(req: NextRequest) {
   try {
+    const exportPackage = req.nextUrl.searchParams.get("exportPackage") === "1";
+    if (exportPackage) {
+      const session = await requirePermission(req, "DELETE_RECORDS");
+      const pkg = await prisma.$transaction((tx) =>
+        exportTenantBackupPackageInTx(tx, session.businessId)
+      );
+      return NextResponse.json({ success: true, package: pkg });
+    }
+
     const session = await requireMerchantSession(req);
     return NextResponse.json({
       status: "HEALTHY",
@@ -34,9 +47,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid JSON request body" }, { status: 400 });
     }
 
-    // Backup creation strictly requires OWNER privileges
+    // Backup creation & DR verification strictly require OWNER privileges
     const session = await requirePermission(req, "DELETE_RECORDS", body);
     const tenantId = session.businessId;
+
+    if (body.action === "verify_restore_dry_run") {
+      const report = verifyBackupDryRun(body.package);
+      return NextResponse.json({
+        success: report.valid,
+        dryRun: true,
+        ...report,
+      }, { status: report.valid ? 200 : 400 });
+    }
 
     const { provider, targetBucket, snapshot } = body;
 

@@ -59,8 +59,12 @@ export interface AuthContextType {
     emailOrPhone?: string;
     challengeId: string;
     otp: string;
-  }) => Promise<{ success: boolean; error?: string }>;
-  registerAccount: (input: RegisterWithOtpInput) => Promise<{ success: boolean; error?: string }>;
+    deferSessionApply?: boolean;
+  }) => Promise<{ success: boolean; error?: string; session?: UserSession }>;
+  registerAccount: (
+    input: RegisterWithOtpInput & { deferSessionApply?: boolean }
+  ) => Promise<{ success: boolean; error?: string; session?: UserSession }>;
+  commitPendingSession: (session: UserSession, pinForLocalCache?: string) => void;
   logout: () => void;
   updatePin: (currentPin: string, newPin: string) => { success: boolean; error?: string };
   adminResetPin: (targetUserId: string, newPin: string) => { success: boolean; error?: string };
@@ -263,25 +267,37 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     emailOrPhone?: string;
     challengeId: string;
     otp: string;
-  }): Promise<{ success: boolean; error?: string }> => {
+    deferSessionApply?: boolean;
+  }): Promise<{ success: boolean; error?: string; session?: UserSession }> => {
     const res = await neonApi.loginWithOtpApi(payload);
     if (!res.ok || !res.data?.session) {
       return { success: false, error: res.ok ? "OTP sign-in failed" : res.error };
     }
-    applyAuthenticatedSession(res.data.session);
-    return { success: true };
+    if (!payload.deferSessionApply) {
+      applyAuthenticatedSession(res.data.session);
+    }
+    return { success: true, session: res.data.session };
   };
 
   const registerAccount = async (
-    input: RegisterWithOtpInput
-  ): Promise<{ success: boolean; error?: string }> => {
+    input: RegisterWithOtpInput & { deferSessionApply?: boolean }
+  ): Promise<{ success: boolean; error?: string; session?: UserSession }> => {
     const res = await neonApi.registerAccount(input);
     if (!res.ok || !res.data?.session) {
       return { success: false, error: res.ok ? "Registration failed" : res.error };
     }
-    applyAuthenticatedSession(res.data.session, input.pin);
-    return { success: true };
+    if (!input.deferSessionApply) {
+      applyAuthenticatedSession(res.data.session, input.pin);
+    }
+    return { success: true, session: res.data.session };
   };
+
+  const commitPendingSession = useCallback(
+    (session: UserSession, pinForLocalCache?: string) => {
+      applyAuthenticatedSession(session, pinForLocalCache);
+    },
+    [applyAuthenticatedSession]
+  );
 
   const logout = () => {
     logoutUser();
@@ -325,6 +341,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         verifyOtp,
         loginWithOtp,
         registerAccount,
+        commitPendingSession,
         logout,
         updatePin,
         adminResetPin,

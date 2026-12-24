@@ -9,9 +9,32 @@ import {
   getPhoneSearchVariations,
   OtpPurposeType,
 } from "@/lib/otpService";
+import {
+  checkAuthAttemptRateLimit,
+  extractClientIp,
+  recordAuthAttemptFailure,
+} from "@/lib/security/hardening";
 
 export async function POST(request: Request) {
   try {
+    const ip = extractClientIp(request);
+    const burstCheck = checkAuthAttemptRateLimit(`otp-send:${ip}`, {
+      maxFailures: 20,
+      windowMs: 15 * 60 * 1000,
+      lockoutMs: 15 * 60 * 1000,
+    });
+    if (!burstCheck.allowed) {
+      return NextResponse.json(
+        { error: `Too many OTP requests. Please retry after ${burstCheck.retryAfterSeconds}s.` },
+        { status: 429, headers: { "Retry-After": String(burstCheck.retryAfterSeconds) } }
+      );
+    }
+    recordAuthAttemptFailure(`otp-send:${ip}`, {
+      maxFailures: 20,
+      windowMs: 15 * 60 * 1000,
+      lockoutMs: 15 * 60 * 1000,
+    });
+
     const body = await request.json();
     const {
       email,

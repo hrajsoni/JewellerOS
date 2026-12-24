@@ -31,6 +31,7 @@ import { GlassButton } from "../glass/GlassButton";
 import { GlassBadge } from "../glass/GlassBadge";
 import { GlassInput } from "../glass/GlassInput";
 import { GlassDialog } from "../glass/GlassDialog";
+import { BankReconciliationPanel } from "./BankReconciliationPanel";
 import {
   BookOpen,
   Plus,
@@ -69,6 +70,22 @@ export interface AccountsManagerProps {
   onRecordClosing?: (input: RecordCashClosingInput) => Promise<void> | void;
   onPreviewClosing?: (shiftLabel: string) => Promise<ClosingPreviewData>;
   onReverseClosing?: (closingId: string, reason: string) => Promise<void>;
+  onFetchBranchReconciliation?: () => Promise<{
+    branchScopeKey: string;
+    openWindow: {
+      istDate: string;
+      openingCash: number;
+      cashSales: number;
+      cashAdvances: number;
+      supplierCashPaid: number;
+      karigarCashPaid: number;
+      cashExpenses: number;
+      expectedCash: number;
+    };
+    lockedClosingCount: number;
+    latestLockedPhysicalCash: number | null;
+    cumulativeDiscrepancy: number;
+  }>;
   shopName: string;
   tenantId?: string;
   currentUser?: string;
@@ -87,13 +104,31 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
   onRecordClosing,
   onPreviewClosing,
   onReverseClosing,
+  onFetchBranchReconciliation,
   shopName,
   tenantId,
   currentUser = "Harshit Raj (Owner)",
 }) => {
-  const [activeTab, setActiveTab] = useState<"closing" | "daybook" | "expenses" | "chart">(
-    "closing"
-  );
+  const [branchRecon, setBranchRecon] = useState<{
+    branchScopeKey: string;
+    openWindow: {
+      istDate: string;
+      openingCash: number;
+      cashSales: number;
+      cashAdvances: number;
+      supplierCashPaid: number;
+      karigarCashPaid: number;
+      cashExpenses: number;
+      expectedCash: number;
+    };
+    lockedClosingCount: number;
+    latestLockedPhysicalCash: number | null;
+    cumulativeDiscrepancy: number;
+  } | null>(null);
+  const [isLoadingRecon, setIsLoadingRecon] = useState(false);
+  const [activeTab, setActiveTab] = useState<
+    "closing" | "daybook" | "expenses" | "chart" | "bank_reconcile"
+  >("closing");
   const [searchQuery, setSearchQuery] = useState("");
   const [dayBookDate, setDayBookDate] = useState<string>("");
 
@@ -570,6 +605,16 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
           >
             CA / Ledger Codes ({accounts.length})
           </button>
+          <button
+            onClick={() => setActiveTab("bank_reconcile")}
+            className={`px-3 py-1.5 rounded-md text-xs transition-colors ${
+              activeTab === "bank_reconcile"
+                ? "bg-[var(--accent-cta)] text-[var(--accent-cta-text)] font-semibold shadow-sm"
+                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            Bank / UPI Recon
+          </button>
         </div>
 
         <div className="relative flex-1 max-w-xs">
@@ -586,6 +631,8 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
           />
         </div>
       </div>
+
+      {activeTab === "bank_reconcile" && <BankReconciliationPanel />}
 
       {/* Tab 1: Daily Cash Closing / रोकड़ मिलान */}
       {activeTab === "closing" && (
@@ -828,15 +875,58 @@ export const AccountsManager: React.FC<AccountsManagerProps> = ({
                         : `रोकड़ में फाजिल (Surplus: +₹${discrepancy.toLocaleString("en-IN")})`}
                     </span>
                   </div>
-                  <GlassButton
-                    variant="primary"
-                    size="sm"
-                    className="text-[11px] py-1 px-2"
-                    onClick={() => setIsClosingModalOpen(true)}
-                  >
-                    Lock & Close Day
-                  </GlassButton>
+                  <div className="flex items-center gap-2">
+                    {onFetchBranchReconciliation && (
+                      <GlassButton
+                        variant="secondary"
+                        size="sm"
+                        className="text-[11px] py-1 px-2"
+                        disabled={isLoadingRecon}
+                        onClick={async () => {
+                          setIsLoadingRecon(true);
+                          try {
+                            const r = await onFetchBranchReconciliation();
+                            setBranchRecon(r);
+                          } finally {
+                            setIsLoadingRecon(false);
+                          }
+                        }}
+                      >
+                        {isLoadingRecon ? "Checking GL..." : "Verify GL Reconciliation"}
+                      </GlassButton>
+                    )}
+                    <GlassButton
+                      variant="primary"
+                      size="sm"
+                      className="text-[11px] py-1 px-2"
+                      onClick={() => setIsClosingModalOpen(true)}
+                    >
+                      Lock & Close Day
+                    </GlassButton>
+                  </div>
                 </div>
+                {branchRecon && (
+                  <div className="p-3 rounded-xl bg-black/30 border border-white/[0.07] text-[11px] grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <div>
+                      <span className="text-[var(--text-tertiary)] block">Branch Scope</span>
+                      <span className="font-mono font-semibold text-[var(--text-primary)]">{branchRecon.branchScopeKey}</span>
+                    </div>
+                    <div>
+                      <span className="text-[var(--text-tertiary)] block">Open Drawer Expected</span>
+                      <span className="font-mono font-semibold text-[#DFC488]">{formatINR(branchRecon.openWindow.expectedCash)}</span>
+                    </div>
+                    <div>
+                      <span className="text-[var(--text-tertiary)] block">Last Locked Count ({branchRecon.lockedClosingCount})</span>
+                      <span className="font-mono font-semibold text-[var(--text-primary)]">
+                        {branchRecon.latestLockedPhysicalCash != null ? formatINR(branchRecon.latestLockedPhysicalCash) : "—"}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[var(--text-tertiary)] block">Cumulative Variance</span>
+                      <span className="font-mono font-semibold text-emerald-400">{formatINR(branchRecon.cumulativeDiscrepancy)}</span>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </GlassPanel>

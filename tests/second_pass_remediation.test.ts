@@ -74,8 +74,22 @@ describe("JewelBill Second-Pass Critical Remediation Regression Suite", () => {
       await prisma.productVariant.deleteMany({ where: { productId: { in: prods.map((p) => p.id) } } });
       await prisma.product.deleteMany({ where: { businessId: bizId } });
     }
+    await (prisma as any).metalCustodyMovement?.deleteMany?.({ where: { businessId: bizId } });
+    await (prisma as any).stockAuditScanItem?.deleteMany?.({ where: { businessId: bizId } });
+    await (prisma as any).stockAuditSession?.deleteMany?.({ where: { businessId: bizId } });
+    await (prisma as any).bankReconciliationMatch?.deleteMany?.({ where: { businessId: bizId } });
+    await (prisma as any).bankStatementLine?.deleteMany?.({ where: { businessId: bizId } });
+    await (prisma as any).approvalRequest?.deleteMany?.({ where: { businessId: bizId } });
+    await (prisma as any).approvalPolicy?.deleteMany?.({ where: { businessId: bizId } });
+    await (prisma as any).customerFollowUp?.deleteMany?.({ where: { businessId: bizId } });
+    await (prisma as any).loyaltyPointTransaction?.deleteMany?.({ where: { businessId: bizId } });
+    await (prisma as any).catalogueEnquiry?.deleteMany?.({ where: { businessId: bizId } });
+    await (prisma as any).shareableCatalogue?.deleteMany?.({ where: { businessId: bizId } });
+    await (prisma as any).karigarJobProgressUpdate?.deleteMany?.({ where: { businessId: bizId } });
+    await (prisma as any).karigarPortalToken?.deleteMany?.({ where: { businessId: bizId } });
     await prisma.customer.deleteMany({ where: { businessId: bizId } });
     await prisma.account.deleteMany({ where: { businessId: bizId } });
+    await (prisma as any).businessSequence.deleteMany({ where: { businessId: bizId } });
     await prisma.businessSubscription.deleteMany({ where: { businessId: bizId } });
     await prisma.business.deleteMany({ where: { id: bizId } });
   });
@@ -89,8 +103,10 @@ describe("JewelBill Second-Pass Critical Remediation Regression Suite", () => {
 
     const prevQa = process.env.QA_DATABASE_URL;
     const prevDb = process.env.DATABASE_URL;
+    const prevSkip = process.env.QA_SKIP_ENV_FILES;
     try {
       delete process.env.QA_DATABASE_URL;
+      process.env.QA_SKIP_ENV_FILES = "1";
       process.env.DATABASE_URL = "postgresql://should_not_fallback:5432/app";
       assert.throws(() => getQaConfig(), /QA_DATABASE_URL is required/);
     } finally {
@@ -98,6 +114,8 @@ describe("JewelBill Second-Pass Critical Remediation Regression Suite", () => {
       else delete process.env.QA_DATABASE_URL;
       if (prevDb !== undefined) process.env.DATABASE_URL = prevDb;
       else delete process.env.DATABASE_URL;
+      if (prevSkip !== undefined) process.env.QA_SKIP_ENV_FILES = prevSkip;
+      else delete process.env.QA_SKIP_ENV_FILES;
     }
   });
 

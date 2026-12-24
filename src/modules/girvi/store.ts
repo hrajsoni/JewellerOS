@@ -4,6 +4,7 @@ import {
   GirviPaymentRecord,
   InterestAccrualResult,
 } from "./types";
+import { computeGirviAccrual, normalizeInterestPolicy, toLegacyInterestType } from "./interestPolicy";
 import {
   postGirviLoanDisbursementToAccounts,
   postGirviInterestReceiptToAccounts,
@@ -219,6 +220,22 @@ export function createGirviLoan(input: NewGirviInput, tenantId?: string): GirviL
 
   const loanNumber = `GL-${now.getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
 
+  const policy = normalizeInterestPolicy(input.interestPolicy, input.interestType);
+  const rawOrnaments =
+    Array.isArray(input.pledgedOrnaments) && input.pledgedOrnaments.length > 0
+      ? input.pledgedOrnaments
+      : Array.isArray(input.ornaments) && input.ornaments.length > 0
+      ? input.ornaments
+      : [
+          {
+            name: input.ornamentName,
+            metal: input.metal,
+            purity: input.purity,
+            grossWeight: input.grossWeight,
+            netWeight: input.netWeight,
+          },
+        ];
+
   const newLoan: GirviLoan = {
     id: `girvi-${Date.now()}`,
     loanNumber,
@@ -229,20 +246,19 @@ export function createGirviLoan(input: NewGirviInput, tenantId?: string): GirviL
     customerAadhaar: input.customerAadhaar?.trim() || undefined,
     customerAddress: input.customerAddress.trim(),
     customerCity: input.customerCity?.trim() || "Jaipur",
-    ornaments: [
-      {
-        id: `pledge-${Date.now()}`,
-        name: input.ornamentName.trim(),
-        metal: input.metal,
-        purity: input.purity,
-        grossWeight: input.grossWeight,
-        netWeight: input.netWeight,
-        marketValuation: input.principalAmount * 1.35, // typical ~75% LTV
-      },
-    ],
+    ornaments: rawOrnaments.map((o, idx) => ({
+      id: `pledge-${Date.now()}-${idx}`,
+      name: o.name.trim(),
+      metal: String(o.metal).toLowerCase() === "silver" ? "silver" : "gold",
+      purity: o.purity,
+      grossWeight: o.grossWeight,
+      netWeight: o.netWeight,
+      marketValuation: Math.round((input.principalAmount * 1.35) / rawOrnaments.length),
+    })),
     principalAmount: input.principalAmount,
     monthlyInterestRate: input.monthlyInterestRate,
-    interestType: input.interestType || "simple",
+    interestType: toLegacyInterestType(policy),
+    interestPolicy: policy,
     totalInterestPaid: 0,
     principalRepaid: 0,
     status: "active",
@@ -386,31 +402,16 @@ export function calculateAccruedInterest(
   loan: GirviLoan,
   asOfDate: Date = new Date()
 ): InterestAccrualResult {
-  const start = new Date(loan.startDate);
-  const diffTime = Math.max(0, asOfDate.getTime() - start.getTime());
-  const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
-
-  const exactMonths = diffDays / 30;
-  const billableMonths = Math.max(1, Math.ceil(exactMonths)); // minimum 1 month interest
-
-  const principal = Math.max(0, loan.principalAmount - loan.principalRepaid);
-  const monthlyRatePct = loan.monthlyInterestRate;
-
-  let totalInterest = 0;
-  if (loan.interestType === "compound") {
-    totalInterest = Math.round(
-      principal * (Math.pow(1 + monthlyRatePct / 100, billableMonths) - 1)
-    );
-  } else {
-    totalInterest = Math.round((principal * monthlyRatePct * billableMonths) / 100);
-  }
-
-  const netPayable = Math.max(0, principal + totalInterest - loan.totalInterestPaid);
-
-  return {
-    monthsElapsed: billableMonths,
-    daysElapsed: diffDays,
-    totalAccruedInterest: totalInterest,
-    netPayableToRelease: netPayable,
-  };
+  return computeGirviAccrual(
+    {
+      principalAmount: loan.principalAmount,
+      principalRepaid: loan.principalRepaid,
+      monthlyInterestRate: loan.monthlyInterestRate,
+      totalInterestPaid: loan.totalInterestPaid,
+      startDate: loan.startDate,
+      interestPolicy: loan.interestPolicy,
+      interestType: loan.interestType,
+    },
+    asOfDate
+  );
 }

@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { AppShell } from "../../components/layout/AppShell";
 import { CustomerLedger } from "../../components/customers/CustomerLedger";
+import { CustomerCrmPanel } from "../../components/customers/CustomerCrmPanel";
 import { TaxInvoiceModal } from "../../components/invoicing/TaxInvoiceModal";
 import { useShowroom } from "../../context/ShowroomContext";
 import { useRouter } from "next/navigation";
@@ -70,6 +71,8 @@ function CustomersContent() {
         shopName={activeTenant.businessName}
         onSettleBalance={handleSettleBalance}
       />
+
+      <CustomerCrmPanel customers={customers} />
 
       {selectedInvoice && (
         <TaxInvoiceModal

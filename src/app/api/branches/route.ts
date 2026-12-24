@@ -1,45 +1,50 @@
-import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { requireMerchantBusinessId, requirePermission, authErrorResponse } from "@/lib/authSessionHelper";
+import { requireMerchantBusinessId, requirePermission } from "@/lib/authSessionHelper";
 import { checkFeatureAccess, checkUsageLimit } from "@/lib/entitlements/service";
+import {
+  ApiContractError,
+  BranchCreateSchema,
+  apiErrorResponse,
+  apiSuccessResponse,
+  getOrCreateRequestId,
+  parseJsonBody,
+  validateWithSchema,
+} from "@/lib/api/contracts";
 
 export async function GET(request: Request) {
+  const requestId = getOrCreateRequestId(request);
   try {
     const businessId = await requireMerchantBusinessId(request);
     const branches = await prisma.branch.findMany({
       where: { businessId },
       orderBy: { createdAt: "asc" },
     });
-    return NextResponse.json({ success: true, branches });
+    return apiSuccessResponse({ branches }, { requestId });
   } catch (error: any) {
-    const authErr = authErrorResponse(error);
-    if (authErr) return authErr;
-    return NextResponse.json(
-      { error: error?.message || "Failed to fetch showroom branches." },
-      { status: 401 }
-    );
+    return apiErrorResponse(error, requestId, {
+      route: "GET /api/branches",
+      fallbackMessage: "Failed to fetch showroom branches.",
+    });
   }
 }
 
 export async function POST(request: Request) {
+  const requestId = getOrCreateRequestId(request);
   try {
-    const body = await request.json();
-    const session = await requirePermission(request, "MANAGE_EMPLOYEES", body);
+    const rawBody = await parseJsonBody(request);
+    const session = await requirePermission(request, "MANAGE_EMPLOYEES", rawBody);
     const businessId = session.businessId;
 
     const access = await checkFeatureAccess(businessId, "module.multi_branch");
     if (!access.allowed) {
-      return NextResponse.json(
-        { error: access.reason || "Multi-branch management requires Growth or Enterprise plan." },
-        { status: 403 }
+      throw new ApiContractError(
+        "ENTITLEMENT_RESTRICTED",
+        access.reason || "Multi-branch management requires Growth or Enterprise plan."
       );
     }
 
+    const body = validateWithSchema(BranchCreateSchema, rawBody);
     const { name, code, phone, address, isMainVault = false } = body;
-
-    if (!name || !code) {
-      return NextResponse.json({ error: "Branch name and unique code are required." }, { status: 400 });
-    }
 
     const branch = await prisma.$transaction(async (tx) => {
       // 1. Concurrency Lock: Serializes concurrent branch creation requests
@@ -63,14 +68,11 @@ export async function POST(request: Request) {
       });
     });
 
-    return NextResponse.json({ success: true, branch }, { status: 201 });
+    return apiSuccessResponse({ branch }, { status: 201, requestId });
   } catch (error: any) {
-    const authErr = authErrorResponse(error);
-    if (authErr) return authErr;
-    const status = error?.message?.includes("allowance reached") ? 403 : 400;
-    return NextResponse.json(
-      { error: error?.message || "Failed to create branch." },
-      { status }
-    );
+    return apiErrorResponse(error, requestId, {
+      route: "POST /api/branches",
+      fallbackMessage: "Failed to create branch.",
+    });
   }
 }

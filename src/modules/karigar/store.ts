@@ -1,13 +1,23 @@
+import Decimal from "decimal.js";
 import {
   Karigar,
   KarigarTransaction,
   IssueMetalInput,
   ReceiveOrnamentInput,
+  ReturnScrapInput,
+  WastageAdjustmentInput,
   PayLabourInput,
   JobCard,
   CreateJobCardInput,
   JobCardStatus,
 } from "./types";
+import {
+  computeFineWeight,
+  computePhysicalToFine,
+  resolveMetalFineness,
+  toMoneyDecimal,
+  toWeightDecimal,
+} from "./reconciliation";
 import { StockItem, JewelleryCategory } from "../inventory/types";
 import { getSavedStock, saveStockItems, recordStockMovement } from "../inventory/store";
 import { postKarigarLabourPaymentToAccounts } from "../accounts/store";
@@ -327,6 +337,7 @@ export function createJobCard(input: CreateJobCardInput, tenantId?: string): Job
     targetNetWeight: input.targetNetWeight,
     purity: input.purity,
     issuedFineWeightGrams: input.issuedFineWeightGrams,
+    returnedFineWeightGrams: 0,
     expectedDeliveryDate: input.expectedDeliveryDate,
     status: "created",
     labourRate: input.labourRate,
@@ -352,7 +363,8 @@ export function createJobCard(input: CreateJobCardInput, tenantId?: string): Job
         jobCardId: newJobCard.id,
         notes: `Initial fine bullion issued for Job Card ${jobCardNumber}`,
       },
-      tenantId
+      tenantId,
+      false
     );
   }
 
@@ -390,10 +402,22 @@ export function updateJobCardStatus(
   return updatedCard;
 }
 
-export function issueMetalToKarigar(input: IssueMetalInput, tenantId?: string): KarigarTransaction {
+export function issueMetalToKarigar(
+  input: IssueMetalInput,
+  tenantId?: string,
+  incrementJobCardIssued = true
+): KarigarTransaction {
   const karigars = getSavedKarigars(tenantId);
   const karigar = karigars.find((k) => k.id === input.karigarId);
   const name = karigar ? karigar.name : "Unknown Karigar";
+
+  const fineDec =
+    input.fineWeight > 0
+      ? toWeightDecimal(input.fineWeight)
+      : computeFineWeight(
+          input.grossWeight,
+          resolveMetalFineness({ metal: input.metal, purity: input.purity, fineness: input.fineness })
+        );
 
   const txn: KarigarTransaction = {
     id: `ktx-${Date.now()}`,
@@ -405,24 +429,23 @@ export function issueMetalToKarigar(input: IssueMetalInput, tenantId?: string): 
     ornamentName: input.ornamentOrderName,
     jobCardId: input.jobCardId,
     grossWeight: input.grossWeight,
-    fineWeightDelta: input.fineWeight,
+    fineWeightDelta: fineDec.toNumber(),
     purity: input.purity,
     notes: input.notes,
   };
 
-  // Update karigar metal balance
+  // Update karigar metal balance using Decimal.js
   const updatedKarigars = karigars.map((k) => {
     if (k.id === input.karigarId) {
       if (input.metal === "gold") {
         return {
           ...k,
-          pureGoldBalanceGrams: Math.round((k.pureGoldBalanceGrams + input.fineWeight) * 1000) / 1000,
+          pureGoldBalanceGrams: toWeightDecimal(k.pureGoldBalanceGrams).plus(fineDec).toNumber(),
         };
       } else {
         return {
           ...k,
-          pureSilverBalanceGrams:
-            Math.round((k.pureSilverBalanceGrams + input.fineWeight) * 1000) / 1000,
+          pureSilverBalanceGrams: toWeightDecimal(k.pureSilverBalanceGrams).plus(fineDec).toNumber(),
         };
       }
     }
@@ -432,6 +455,23 @@ export function issueMetalToKarigar(input: IssueMetalInput, tenantId?: string): 
   saveKarigars(updatedKarigars, tenantId);
   const txns = [txn, ...getSavedKarigarTxns(tenantId)];
   saveKarigarTxns(txns, tenantId);
+
+  if (input.jobCardId && incrementJobCardIssued) {
+    const jobCards = getSavedJobCards(tenantId);
+    saveJobCards(
+      jobCards.map((jc) =>
+        jc.id === input.jobCardId
+          ? {
+              ...jc,
+              issuedFineWeightGrams: toWeightDecimal(jc.issuedFineWeightGrams)
+                .plus(fineDec)
+                .toNumber(),
+            }
+          : jc
+      ),
+      tenantId
+    );
+  }
 
   // Record central stock movement tracking bullion issued from safe to workshop
   recordStockMovement(
@@ -462,6 +502,45 @@ export function receiveOrnamentFromKarigar(
   const karigar = karigars.find((k) => k.id === input.karigarId);
   const name = karigar ? karigar.name : "Unknown Karigar";
 
+  const weights = computePhysicalToFine({
+    metal: input.metal,
+    grossWeight: input.grossWeight,
+    stoneWeight: input.stoneWeight ?? 0,
+    otherDeductions: input.otherDeductions ?? 0,
+    netWeight: input.netWeight,
+    purity: input.purity,
+    fineness: input.fineness,
+  });
+
+  const fineDeductedDec =
+    (input.fineReturned ?? input.fineWeightDeducted) > 0
+      ? toWeightDecimal(input.fineReturned ?? input.fineWeightDeducted)
+      : weights.fineWeight;
+  const wastageDec = toWeightDecimal(input.wastageGrams ?? 0);
+  const totalSettledDec = fineDeductedDec.plus(wastageDec).toDecimalPlaces(3, Decimal.ROUND_HALF_UP);
+
+  if (karigar) {
+    const currentBal = toWeightDecimal(
+      input.metal === "silver" ? karigar.pureSilverBalanceGrams : karigar.pureGoldBalanceGrams
+    );
+    if (totalSettledDec.gt(currentBal)) {
+      throw new Error(
+        `CONFLICT_CUSTODY_BALANCE: Insufficient ${input.metal} balance (${currentBal.toFixed(3)}g vs ${totalSettledDec.toFixed(3)}g).`
+      );
+    }
+  }
+
+  const currentStock = getSavedStock(tenantId);
+  const huidNorm = input.huid ? input.huid.trim().toUpperCase() : undefined;
+  if (huidNorm && currentStock.some((s) => s.huid && s.huid.toUpperCase() === huidNorm)) {
+    throw new Error(`DUPLICATE_SUBMISSION: Duplicate HUID '${huidNorm}' already exists in stock.`);
+  }
+  if (input.barcode && currentStock.some((s) => s.barcode === input.barcode)) {
+    throw new Error(`DUPLICATE_SUBMISSION: Duplicate barcode '${input.barcode}' already exists in stock.`);
+  }
+
+  const labourDec = toMoneyDecimal(input.labourCharges || 0);
+
   const txn: KarigarTransaction = {
     id: `ktx-${Date.now()}`,
     karigarId: input.karigarId,
@@ -471,25 +550,32 @@ export function receiveOrnamentFromKarigar(
     metal: input.metal,
     ornamentName: input.ornamentName,
     jobCardId: input.jobCardId,
-    grossWeight: input.grossWeight,
-    netWeight: input.netWeight,
-    fineWeightDelta: -input.fineWeightDeducted,
+    grossWeight: weights.grossWeight.toNumber(),
+    netWeight: weights.netWeight.toNumber(),
+    fineWeightDelta: totalSettledDec.negated().toNumber(),
+    wastageGrams: wastageDec.gt(0) ? wastageDec.toNumber() : undefined,
+    wastageApprovedById: input.wastageApprovedById,
+    huid: huidNorm,
     purity: input.purity,
-    labourAmount: input.labourCharges,
-    notes: input.notes ? `${input.notes}${input.huid ? ` (HUID: ${input.huid})` : ""}` : input.huid ? `HUID: ${input.huid}` : undefined,
+    labourAmount: labourDec.toNumber(),
+    notes: input.notes
+      ? `${input.notes}${huidNorm ? ` (HUID: ${huidNorm})` : ""}`
+      : huidNorm
+      ? `HUID: ${huidNorm}`
+      : undefined,
   };
 
   const updatedKarigars = karigars.map((k) => {
     if (k.id === input.karigarId) {
       const newGold =
         input.metal === "gold"
-          ? Math.round(Math.max(0, k.pureGoldBalanceGrams - input.fineWeightDeducted) * 1000) / 1000
+          ? toWeightDecimal(k.pureGoldBalanceGrams).minus(totalSettledDec).toNumber()
           : k.pureGoldBalanceGrams;
       const newSilver =
         input.metal === "silver"
-          ? Math.round(Math.max(0, k.pureSilverBalanceGrams - input.fineWeightDeducted) * 1000) / 1000
+          ? toWeightDecimal(k.pureSilverBalanceGrams).minus(totalSettledDec).toNumber()
           : k.pureSilverBalanceGrams;
-      const newLabour = k.labourBalanceDue + (input.labourCharges || 0);
+      const newLabour = toMoneyDecimal(k.labourBalanceDue).plus(labourDec).toNumber();
 
       return {
         ...k,
@@ -505,62 +591,259 @@ export function receiveOrnamentFromKarigar(
   const txns = [txn, ...getSavedKarigarTxns(tenantId)];
   saveKarigarTxns(txns, tenantId);
 
-  // If linked to a job card, update the job card status
   if (input.jobCardId) {
-    updateJobCardStatus(input.jobCardId, "completed", input.huid, tenantId);
+    const jobCards = getSavedJobCards(tenantId);
+    const updatedCards = jobCards.map((jc) => {
+      if (jc.id !== input.jobCardId) return jc;
+      const nextReturned = toWeightDecimal(jc.returnedFineWeightGrams ?? 0)
+        .plus(totalSettledDec)
+        .toNumber();
+      const remaining = toWeightDecimal(jc.issuedFineWeightGrams).minus(nextReturned);
+      const nextStatus: JobCardStatus =
+        input.isFinalBatch || remaining.lte("0.001")
+          ? "completed"
+          : jc.status === "created"
+          ? "in_production"
+          : jc.status;
+      return {
+        ...jc,
+        returnedFineWeightGrams: nextReturned,
+        status: nextStatus,
+        huid: huidNorm || jc.huid,
+        completedAt: nextStatus === "completed" ? jc.completedAt || new Date().toISOString() : jc.completedAt,
+      };
+    });
+    saveJobCards(updatedCards, tenantId);
   }
 
   // Inward finished handcrafted ornament into central inventory showcase
-  const currentStock = getSavedStock(tenantId);
-  const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-  const purityKey = input.purity.includes("18K") ? "18K" : input.purity.includes("24K") ? "24K" : "22K";
-  const sku = `KRG-${purityKey}-${randomSuffix}`;
-  const barcode = `89088${Math.floor(10000 + Math.random() * 90000)}`;
+  if (input.inwardToStock !== false) {
+    const randomSuffix = Math.floor(1000 + Math.random() * 9000);
+    const purityKey = input.purity.includes("18K")
+      ? "18K"
+      : input.purity.includes("24K")
+      ? "24K"
+      : "22K";
+    const sku = input.sku || `KRG-${purityKey}-${randomSuffix}`;
+    const barcode = input.barcode || `89088${Math.floor(10000 + Math.random() * 90000)}`;
 
-  const finishedItem: StockItem = {
-    id: `stock-karigar-${Date.now()}`,
-    sku,
-    barcode,
-    name: input.ornamentName,
-    category: "Other" as JewelleryCategory,
+    const finishedItem: StockItem = {
+      id: `stock-karigar-${Date.now()}`,
+      sku,
+      barcode,
+      name: input.ornamentName,
+      category: (input.category || "Other") as JewelleryCategory,
+      metal: input.metal,
+      purity: purityKey,
+      purityDisplay: input.purity,
+      grossWeight: weights.grossWeight.toNumber(),
+      stoneWeight: weights.stoneWeight.toNumber(),
+      otherDeductions: weights.otherDeductions.toNumber(),
+      netWeight: weights.netWeight.toNumber(),
+      fineWeight: fineDeductedDec.toNumber(),
+      hsnCode: "7113",
+      acquisitionCost: Math.round(weights.netWeight.toNumber() * 13500 + labourDec.toNumber()),
+      defaultMakingType: "percentage",
+      defaultMakingValue: input.makingValue ?? 18,
+      trayLocation: input.trayLocation || "Showcase Shelf #1 (Karigar Inwarded)",
+      supplierName: name,
+      status: "in_showcase",
+      dateAdded: new Date().toISOString().split("T")[0],
+      huid: huidNorm,
+      notes: `Received from artisan ${name}. Labour: ₹${labourDec.toFixed(2)}`,
+    };
+
+    saveStockItems([finishedItem, ...currentStock], tenantId);
+
+    recordStockMovement(
+      {
+        stockItemId: finishedItem.id,
+        sku: finishedItem.sku,
+        productName: finishedItem.name,
+        fromStatus: "in_vault",
+        toStatus: "in_showcase",
+        fromLocation: `Karigar Workshop (${name})`,
+        toLocation: finishedItem.trayLocation,
+        reason: `Finished ornament inwarded from Karigar ${name}`,
+        performedById: "system-karigar",
+        performedByName: "Artisan Receiving Desk",
+        performedByRole: "OWNER",
+      },
+      tenantId
+    );
+  }
+
+  return txn;
+}
+
+export function returnScrapFromKarigar(
+  input: ReturnScrapInput,
+  tenantId?: string
+): KarigarTransaction {
+  const karigars = getSavedKarigars(tenantId);
+  const karigar = karigars.find((k) => k.id === input.karigarId);
+  const name = karigar ? karigar.name : "Unknown Karigar";
+
+  const weights = computePhysicalToFine({
     metal: input.metal,
-    purity: purityKey,
-    purityDisplay: input.purity,
     grossWeight: input.grossWeight,
-    stoneWeight: Math.round((input.grossWeight - input.netWeight) * 1000) / 1000,
-    otherDeductions: 0,
-    netWeight: input.netWeight,
-    fineWeight: Number((input.netWeight * (purityKey === "22K" ? 22 / 24 : purityKey === "18K" ? 18 / 24 : 1)).toFixed(3)),
-    hsnCode: "7113",
-    acquisitionCost: Math.round(input.netWeight * 13500 + input.labourCharges),
-    defaultMakingType: "percentage",
-    defaultMakingValue: 18,
-    trayLocation: "Showcase Shelf #1 (Karigar Inwarded)",
-    supplierName: name,
-    status: "in_showcase",
-    dateAdded: new Date().toISOString().split("T")[0],
-    huid: input.huid,
-    notes: `Received from artisan ${name}. Labour: ₹${input.labourCharges}`,
+    netWeight: input.netWeight ?? input.grossWeight,
+    purity: input.purity,
+    fineness: input.fineness,
+  });
+  const fineScrapDec =
+    input.fineWeight && input.fineWeight > 0
+      ? toWeightDecimal(input.fineWeight)
+      : weights.fineWeight;
+
+  if (karigar) {
+    const currentBal = toWeightDecimal(
+      input.metal === "silver" ? karigar.pureSilverBalanceGrams : karigar.pureGoldBalanceGrams
+    );
+    if (fineScrapDec.gt(currentBal)) {
+      throw new Error(
+        `CONFLICT_CUSTODY_BALANCE: Scrap fine weight (${fineScrapDec.toFixed(3)}g) exceeds karigar balance (${currentBal.toFixed(3)}g).`
+      );
+    }
+  }
+
+  const txn: KarigarTransaction = {
+    id: `ktx-${Date.now()}`,
+    karigarId: input.karigarId,
+    karigarName: name,
+    date: new Date().toISOString(),
+    type: "return_scrap",
+    metal: input.metal,
+    ornamentName: input.ornamentName || "Returned Scrap / Kut",
+    jobCardId: input.jobCardId,
+    grossWeight: weights.grossWeight.toNumber(),
+    netWeight: weights.netWeight.toNumber(),
+    fineWeightDelta: fineScrapDec.negated().toNumber(),
+    purity: input.purity,
+    notes: input.notes,
   };
 
-  saveStockItems([finishedItem, ...currentStock], tenantId);
-
-  recordStockMovement(
-    {
-      stockItemId: finishedItem.id,
-      sku: finishedItem.sku,
-      productName: finishedItem.name,
-      fromStatus: "in_vault",
-      toStatus: "in_showcase",
-      fromLocation: `Karigar Workshop (${name})`,
-      toLocation: finishedItem.trayLocation,
-      reason: `Finished ornament inwarded from Karigar ${name}`,
-      performedById: "system-karigar",
-      performedByName: "Artisan Receiving Desk",
-      performedByRole: "OWNER",
-    },
+  saveKarigars(
+    karigars.map((k) =>
+      k.id === input.karigarId
+        ? {
+            ...k,
+            pureGoldBalanceGrams:
+              input.metal === "gold"
+                ? toWeightDecimal(k.pureGoldBalanceGrams).minus(fineScrapDec).toNumber()
+                : k.pureGoldBalanceGrams,
+            pureSilverBalanceGrams:
+              input.metal === "silver"
+                ? toWeightDecimal(k.pureSilverBalanceGrams).minus(fineScrapDec).toNumber()
+                : k.pureSilverBalanceGrams,
+          }
+        : k
+    ),
     tenantId
   );
+  saveKarigarTxns([txn, ...getSavedKarigarTxns(tenantId)], tenantId);
+
+  if (input.jobCardId) {
+    const jobCards = getSavedJobCards(tenantId);
+    saveJobCards(
+      jobCards.map((jc) => {
+        if (jc.id !== input.jobCardId) return jc;
+        const nextReturned = toWeightDecimal(jc.returnedFineWeightGrams ?? 0)
+          .plus(fineScrapDec)
+          .toNumber();
+        const remaining = toWeightDecimal(jc.issuedFineWeightGrams).minus(nextReturned);
+        const nextStatus: JobCardStatus =
+          remaining.lte("0.001") ? "completed" : jc.status;
+        return {
+          ...jc,
+          returnedFineWeightGrams: nextReturned,
+          status: nextStatus,
+          completedAt: nextStatus === "completed" ? jc.completedAt || new Date().toISOString() : jc.completedAt,
+        };
+      }),
+      tenantId
+    );
+  }
+
+  return txn;
+}
+
+export function adjustWastageForKarigar(
+  input: WastageAdjustmentInput,
+  tenantId?: string
+): KarigarTransaction {
+  const karigars = getSavedKarigars(tenantId);
+  const karigar = karigars.find((k) => k.id === input.karigarId);
+  const name = karigar ? karigar.name : "Unknown Karigar";
+  const wastageDec = toWeightDecimal(input.wastageGrams);
+
+  if (karigar) {
+    const currentBal = toWeightDecimal(
+      input.metal === "silver" ? karigar.pureSilverBalanceGrams : karigar.pureGoldBalanceGrams
+    );
+    if (wastageDec.gt(currentBal)) {
+      throw new Error(
+        `CONFLICT_CUSTODY_BALANCE: Wastage (${wastageDec.toFixed(3)}g) exceeds karigar balance (${currentBal.toFixed(3)}g).`
+      );
+    }
+  }
+
+  const txn: KarigarTransaction = {
+    id: `ktx-${Date.now()}`,
+    karigarId: input.karigarId,
+    karigarName: name,
+    date: new Date().toISOString(),
+    type: "wastage_adjustment",
+    metal: input.metal,
+    ornamentName: input.ornamentName || "Approved Manufacturing Wastage (Ghat)",
+    jobCardId: input.jobCardId,
+    fineWeightDelta: wastageDec.negated().toNumber(),
+    wastageGrams: wastageDec.toNumber(),
+    wastageApprovedById: input.wastageApprovedById,
+    notes: input.notes,
+  };
+
+  saveKarigars(
+    karigars.map((k) =>
+      k.id === input.karigarId
+        ? {
+            ...k,
+            pureGoldBalanceGrams:
+              input.metal === "gold"
+                ? toWeightDecimal(k.pureGoldBalanceGrams).minus(wastageDec).toNumber()
+                : k.pureGoldBalanceGrams,
+            pureSilverBalanceGrams:
+              input.metal === "silver"
+                ? toWeightDecimal(k.pureSilverBalanceGrams).minus(wastageDec).toNumber()
+                : k.pureSilverBalanceGrams,
+          }
+        : k
+    ),
+    tenantId
+  );
+  saveKarigarTxns([txn, ...getSavedKarigarTxns(tenantId)], tenantId);
+
+  if (input.jobCardId) {
+    const jobCards = getSavedJobCards(tenantId);
+    saveJobCards(
+      jobCards.map((jc) => {
+        if (jc.id !== input.jobCardId) return jc;
+        const nextReturned = toWeightDecimal(jc.returnedFineWeightGrams ?? 0)
+          .plus(wastageDec)
+          .toNumber();
+        const remaining = toWeightDecimal(jc.issuedFineWeightGrams).minus(nextReturned);
+        const nextStatus: JobCardStatus =
+          remaining.lte("0.001") ? "completed" : jc.status;
+        return {
+          ...jc,
+          returnedFineWeightGrams: nextReturned,
+          status: nextStatus,
+          completedAt: nextStatus === "completed" ? jc.completedAt || new Date().toISOString() : jc.completedAt,
+        };
+      }),
+      tenantId
+    );
+  }
 
   return txn;
 }
@@ -569,6 +852,17 @@ export function payLabourToKarigar(input: PayLabourInput, tenantId?: string): Ka
   const karigars = getSavedKarigars(tenantId);
   const karigar = karigars.find((k) => k.id === input.karigarId);
   const name = karigar ? karigar.name : "Unknown Karigar";
+  const amtDec = toMoneyDecimal(input.amount);
+
+  if (
+    karigar &&
+    input.paymentType !== "CASH_ADVANCE" &&
+    amtDec.gt(toMoneyDecimal(karigar.labourBalanceDue))
+  ) {
+    throw new Error(
+      `VALIDATION_ERROR: Labour settlement ₹${amtDec.toFixed(2)} exceeds balance due ₹${toMoneyDecimal(karigar.labourBalanceDue).toFixed(2)}.`
+    );
+  }
 
   const txn: KarigarTransaction = {
     id: `ktx-${Date.now()}`,
@@ -578,15 +872,19 @@ export function payLabourToKarigar(input: PayLabourInput, tenantId?: string): Ka
     type: "labour_payment",
     metal: "gold",
     fineWeightDelta: 0,
-    paymentAmount: input.amount,
-    notes: `Paid ₹${input.amount} via ${input.paymentMethod}. ${input.notes || ""}`,
+    paymentAmount: amtDec.toNumber(),
+    paymentMode: input.paymentMethod,
+    notes:
+      input.paymentType === "CASH_ADVANCE"
+        ? `[CASH ADVANCE] Paid ₹${amtDec.toFixed(2)} via ${input.paymentMethod}. ${input.notes || ""}`.trim()
+        : `Paid ₹${amtDec.toFixed(2)} via ${input.paymentMethod}. ${input.notes || ""}`.trim(),
   };
 
   const updatedKarigars = karigars.map((k) => {
     if (k.id === input.karigarId) {
       return {
         ...k,
-        labourBalanceDue: Math.max(0, k.labourBalanceDue - input.amount),
+        labourBalanceDue: toMoneyDecimal(k.labourBalanceDue).minus(amtDec).toNumber(),
       };
     }
     return k;
@@ -599,7 +897,7 @@ export function payLabourToKarigar(input: PayLabourInput, tenantId?: string): Ka
   // Converge with Double-Entry Accounts Ledger (Debit Karigar Due 2020, Credit Cash/Bank 1010/1020)
   postKarigarLabourPaymentToAccounts(
     {
-      amount: input.amount,
+      amount: amtDec.toNumber(),
       paymentMethod: input.paymentMethod,
       karigarName: name,
     },

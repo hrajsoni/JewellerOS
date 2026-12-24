@@ -11,23 +11,50 @@ if (typeof window === 'undefined' && typeof (globalThis as any).indexedDB === 'u
   }
 }
 
+export type OfflineRecordStatus =
+  | 'PENDING_SYNC'
+  | 'SYNCED'
+  | 'FAILED'
+  | 'CONFLICT'
+  | 'AUTH_EXPIRED';
+
+export type OutboxMutationStatus =
+  | 'QUEUED'
+  | 'SYNCING'
+  | 'SYNCED'
+  | 'FAILED'
+  | 'CONFLICT'
+  | 'AUTH_EXPIRED';
+
 export interface LocalOfflineInvoice {
   id: string; // Local client UUID
+  idempotencyKey?: string;
   provisionalNumber: string; // e.g. PROV-BR1-0001
   businessId: string;
   branchId?: string | null;
+  userId?: string | null;
+  invoiceType?: string;
   customerName: string;
   customerPhone: string;
+  customerCity?: string;
+  customerState?: string;
   customerGstin?: string | null;
   subtotal: string;
   taxableAmount: string;
   cgstAmount: string;
   sgstAmount: string;
+  igstAmount?: string;
   grandTotal: string;
+  bookingOrderId?: string | null;
+  bookingAdvanceApplied?: string;
+  oldGoldExchangeJson?: string;
+  rateSnapshotJson?: string;
+  schemaVersion?: string;
   itemsJson: string; // Serialized line items
   paymentsJson: string; // Serialized payment tenders
-  status: 'PENDING_SYNC' | 'SYNCED' | 'FAILED' | 'CONFLICT';
+  status: OfflineRecordStatus;
   officialInvoiceNumber?: string;
+  lastError?: string;
   createdAt: number;
   syncedAt?: number;
 }
@@ -35,12 +62,15 @@ export interface LocalOfflineInvoice {
 export interface LocalSyncOutboxItem {
   id: string; // UUID
   idempotencyKey: string;
+  requestHash?: string;
   businessId: string;
+  branchId?: string | null;
+  userId?: string | null;
   deviceId: string;
   mutationType: 'CREATE_INVOICE' | 'UPDATE_STOCK' | 'RECORD_PAYMENT';
   payloadJson: string;
   attempts: number;
-  status: 'QUEUED' | 'SYNCING' | 'SYNCED' | 'FAILED' | 'CONFLICT';
+  status: OutboxMutationStatus;
   lastError?: string;
   createdAt: number;
   updatedAt: number;
@@ -74,6 +104,11 @@ export class JewelleryOfflineDatabase extends Dexie {
     this.version(1).stores({
       invoices: 'id, provisionalNumber, businessId, status, createdAt',
       outbox: 'id, idempotencyKey, businessId, status, createdAt',
+      cachedStock: 'id, barcode, businessId, status, cachedAt',
+    });
+    this.version(2).stores({
+      invoices: 'id, idempotencyKey, provisionalNumber, businessId, [businessId+status], status, createdAt',
+      outbox: 'id, idempotencyKey, businessId, [businessId+status], status, createdAt',
       cachedStock: 'id, barcode, businessId, status, cachedAt',
     });
   }

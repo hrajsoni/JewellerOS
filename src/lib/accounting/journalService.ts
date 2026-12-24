@@ -83,6 +83,14 @@ export interface PostJournalParams {
   idempotencyKey?: string;
   createdById?: string;
   reversesEntryId?: string;
+  branchId?: string | null;
+  branchScopeKey?: string;
+  transactionType?: string;
+}
+
+export function resolveBranchScopeKey(branchId?: string | null): string {
+  const trimmed = typeof branchId === "string" ? branchId.trim() : "";
+  return trimmed ? trimmed.slice(0, 60) : "HEAD_OFFICE";
 }
 
 function toMoneyDecimal(val: number | string | Decimal | Prisma.Decimal | undefined): Decimal {
@@ -118,6 +126,9 @@ export async function postBalancedJournalEntry(
     idempotencyKey,
     createdById,
     reversesEntryId,
+    branchId,
+    branchScopeKey,
+    transactionType,
   } = params;
 
   const anyTx = tx as any;
@@ -292,8 +303,12 @@ export async function postBalancedJournalEntry(
     }
   }
 
+  const effectiveBranchScopeKey = branchScopeKey || resolveBranchScopeKey(branchId);
   const entryData: Record<string, any> = {
     businessId,
+    branchId: branchId || null,
+    branchScopeKey: effectiveBranchScopeKey,
+    transactionType: transactionType ? String(transactionType).trim().slice(0, 40) : null,
     voucherNumber: resolvedVoucherNumber,
     description,
     date,
@@ -325,6 +340,7 @@ export async function reverseJournalEntry(
     idempotencyKey?: string;
     createdById?: string;
     voucherPrefix?: string;
+    transactionType?: string;
   }
 ) {
   const anyTx = tx as any;
@@ -370,6 +386,9 @@ export async function reverseJournalEntry(
     idempotencyKey: params.idempotencyKey,
     createdById: params.createdById,
     reversesEntryId: target.id,
+    branchId: (target as any).branchId || null,
+    branchScopeKey: (target as any).branchScopeKey || "HEAD_OFFICE",
+    transactionType: params.transactionType || "REVERSAL",
   });
 
   await tx.journalEntry.update({

@@ -5,6 +5,7 @@ import { normalizeGstin } from "@/lib/prismaBusinessHelper";
 import { checkUsageLimit } from "@/lib/entitlements/service";
 import {
   postBalancedJournalEntry,
+  resolveBranchScopeKey,
   type JournalLineInput,
 } from "@/lib/accounting/journalService";
 import { allocateFySequenceNumber } from "@/lib/accounting/sequenceService";
@@ -12,11 +13,34 @@ import {
   computeBulkWeightDeduction,
   BulkLotConflictError,
 } from "@/lib/inventory/bulkWeight";
+import { ROLE_PERMISSIONS } from "@/modules/auth/permissions";
+import type { RoleType } from "@/modules/auth/types";
+import {
+  GOLD_PURITY_FACTORS,
+  SILVER_PURITY_FACTORS,
+} from "@/modules/pricing/engine";
+import type { GoldPurityKey, SilverPurityKey } from "@/modules/pricing/types";
+import {
+  CreateInvoiceRequestSchema,
+  computeCanonicalInvoiceRequestHash,
+} from "@/lib/invoicing/invoiceSchema";
+import {
+  inferCustodyLocationFromTray,
+  recordMetalMovementInTx,
+  recordMetalTransferPairInTx,
+} from "@/lib/metal/custodyService";
 
 export class InvoiceValidationError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "InvoiceValidationError";
+  }
+}
+
+export class InvoicePermissionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "InvoicePermissionError";
   }
 }
 
@@ -45,6 +69,7 @@ export interface NormalizedInvoiceAmounts {
   roundOff: number;
   grandTotal: number;
   oldGoldDeduction: number;
+  bookingAdvanceApplied: number;
   netPayable: number;
   totalPaid: number;
   balanceDue: number;
@@ -55,7 +80,20 @@ function r2(n: number | Decimal): number {
   return new Decimal(n.toString()).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toNumber();
 }
 
-export function validateAndNormalizeInvoicePayload(body: any): NormalizedInvoiceAmounts {
+export function validateAndNormalizeInvoicePayload(
+  body: any,
+  options?: { sessionRole?: string }
+): NormalizedInvoiceAmounts {
+  const parsed = CreateInvoiceRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    const firstIssue = parsed.error.issues[0];
+    throw new InvoiceValidationError(
+      firstIssue?.message?.startsWith("Validation Error:")
+        ? firstIssue.message
+        : `Validation Error: ${firstIssue?.message || "Invalid invoice payload."}`
+    );
+  }
+
   const {
     customerName,
     items = [],
@@ -69,17 +107,41 @@ export function validateAndNormalizeInvoicePayload(body: any): NormalizedInvoice
     roundOff = 0,
     grandTotal,
     oldGoldDeduction = 0,
+    oldGoldExchange = [],
+    bookingAdvanceApplied = 0,
+    bookingOrderId,
+    redeemBookingId,
     netPayable,
     totalPaid,
     balanceDue,
     allowAdvanceCredit = false,
+    manualRateOverride = false,
     customerId,
     customerPhone,
+    type = "RETAIL_GST",
+    gstPercentage,
+    customerGstin,
   } = body;
 
   if (!customerName || !Array.isArray(items) || items.length === 0) {
     throw new InvoiceValidationError(
       "Validation Error: Invalid invoice payload: customerName and items are required."
+    );
+  }
+
+  // Enforce RBAC for manual discounts and rate/making overrides when role is supplied
+  const roleKey = options?.sessionRole ? (options.sessionRole.toUpperCase() as RoleType) : undefined;
+  const rolePerms = roleKey ? ROLE_PERMISSIONS[roleKey] : undefined;
+  const anyItemDiscount = items.some((it: any) => Number(it?.discount || 0) > 0);
+  if ((Number(discountTotal || 0) > 0 || anyItemDiscount) && rolePerms && !rolePerms.APPLY_MANUAL_DISCOUNT) {
+    throw new InvoicePermissionError(
+      `Security Exception: Role '${roleKey}' lacks APPLY_MANUAL_DISCOUNT permission.`
+    );
+  }
+  const anyItemOverride = items.some((it: any) => Boolean(it?.manualRateOverride));
+  if ((manualRateOverride || anyItemOverride) && rolePerms && !rolePerms.OVERRIDE_MAKING_CHARGES) {
+    throw new InvoicePermissionError(
+      `Security Exception: Role '${roleKey}' lacks OVERRIDE_MAKING_CHARGES permission.`
     );
   }
 
@@ -147,6 +209,46 @@ export function validateAndNormalizeInvoicePayload(body: any): NormalizedInvoice
   const sgst = new Decimal(Math.max(0, Number(sgstAmount || 0))).toDecimalPlaces(2);
   const igst = new Decimal(Math.max(0, Number(igstAmount || 0))).toDecimalPlaces(2);
   const numGst = cgst.plus(sgst).plus(igst);
+
+  // Validate GST structure: IGST and CGST+SGST are mutually exclusive; intra-state CGST === SGST
+  if (igst.gt(0) && (cgst.gt(0) || sgst.gt(0))) {
+    throw new InvoiceValidationError(
+      "Validation Error: IGST cannot be combined with CGST/SGST on the same invoice."
+    );
+  }
+  if (cgst.minus(sgst).abs().gt("0.05")) {
+    throw new InvoiceValidationError(
+      `Validation Error: CGST (₹${cgst.toFixed(2)}) and SGST (₹${sgst.toFixed(2)}) must be equal.`
+    );
+  }
+  if ((type === "RETAIL_GST" || type === "WHOLESALE_GST") && numTaxable.gt(0)) {
+    const isExplicitTaxInvoice = body.type === "RETAIL_GST" || body.type === "WHOLESALE_GST";
+    const effectiveGstPct =
+      gstPercentage !== undefined
+        ? Number(gstPercentage)
+        : isExplicitTaxInvoice || numGst.gt(0)
+        ? 3
+        : 0;
+    if (effectiveGstPct > 0) {
+      const expectedGst = numTaxable.times(effectiveGstPct).dividedBy(100).toDecimalPlaces(2);
+      if (numGst.minus(expectedGst).abs().gt(2)) {
+        throw new InvoiceValidationError(
+          `Validation Error: GST amount mismatch for ${effectiveGstPct}% rate. Expected ≈ ₹${expectedGst.toFixed(2)}, received ₹${numGst.toFixed(2)}.`
+        );
+      }
+    }
+    const cleanGstin = normalizeGstin(customerGstin);
+    if (cleanGstin && cleanGstin.length >= 2 && body.showroomStateCode) {
+      const custState = cleanGstin.slice(0, 2);
+      const shopState = String(body.showroomStateCode).slice(0, 2);
+      if (custState !== shopState && numGst.gt(0) && igst.eq(0)) {
+        throw new InvoiceValidationError(
+          "Validation Error: Interstate GSTIN supply requires IGST instead of CGST/SGST."
+        );
+      }
+    }
+  }
+
   const numRoundOff = new Decimal(Number(roundOff || 0)).toDecimalPlaces(2);
 
   const expectedGrandTotal = Decimal.max(
@@ -183,7 +285,11 @@ export function validateAndNormalizeInvoicePayload(body: any): NormalizedInvoice
   }
 
   const numOldGold = new Decimal(Math.max(0, Number(oldGoldDeduction || 0))).toDecimalPlaces(2);
-  const derivedNetPayable = Decimal.max(0, clientGrandTotal.minus(numOldGold)).toDecimalPlaces(2);
+  const numBookingAdv = new Decimal(Math.max(0, Number(bookingAdvanceApplied || 0))).toDecimalPlaces(2);
+  const derivedNetPayable = Decimal.max(
+    0,
+    clientGrandTotal.minus(numOldGold).minus(numBookingAdv)
+  ).toDecimalPlaces(2);
 
   let excessAdvance = new Decimal(0);
   let derivedBalanceDue = new Decimal(0);
@@ -243,6 +349,7 @@ export function validateAndNormalizeInvoicePayload(body: any): NormalizedInvoice
     roundOff: numRoundOff.toNumber(),
     grandTotal: clientGrandTotal.toNumber(),
     oldGoldDeduction: numOldGold.toNumber(),
+    bookingAdvanceApplied: numBookingAdv.toNumber(),
     netPayable: derivedNetPayable.toNumber(),
     totalPaid: derivedTotalPaid.toNumber(),
     balanceDue: derivedBalanceDue.toNumber(),
@@ -253,6 +360,7 @@ export function validateAndNormalizeInvoicePayload(body: any): NormalizedInvoice
 export interface FinalizeInvoiceParams {
   businessId: string;
   branchId?: string | null;
+  sessionRole?: string;
   createdById?: string;
   payload: any;
   movementSourceLabel?: string;
@@ -271,6 +379,7 @@ export async function finalizeInvoiceInTransaction(
   const {
     businessId,
     branchId,
+    sessionRole,
     createdById,
     payload,
     movementSourceLabel = "Retail Invoice",
@@ -278,9 +387,143 @@ export async function finalizeInvoiceInTransaction(
     forceJournalFailForTest = false,
   } = params;
 
-  const amounts = validateAndNormalizeInvoicePayload(payload);
+  const requestHash = computeCanonicalInvoiceRequestHash(payload);
+
+  // 0. Server-level Idempotency check on Invoice (returns original on identical replay, 409 on payload mismatch)
+  if (idempotencyKey && typeof tx.invoice?.findFirst === "function") {
+    const existingInv = await tx.invoice.findFirst({
+      where: { businessId, idempotencyKey: String(idempotencyKey) },
+      include: { items: true, payments: true },
+    });
+    if (existingInv) {
+      if (existingInv.requestHash && existingInv.requestHash !== requestHash) {
+        throw new SyncConflictError(
+          `Conflict: Idempotency key '${idempotencyKey}' was already used with a different invoice payload.`
+        );
+      }
+      return {
+        invoice: existingInv,
+        officialInvoiceNumber: existingInv.invoiceNumber,
+        amounts: validateAndNormalizeInvoicePayload(payload, { sessionRole }),
+        idempotentReplay: true,
+      };
+    }
+  }
+
+  // Load business tax/rate configuration when available on TX
+  let showroomSettings: any = null;
+  if (typeof tx.showroomMasterSettings?.findUnique === "function") {
+    showroomSettings = await tx.showroomMasterSettings.findUnique({
+      where: { businessId },
+    });
+  }
+
+  const enrichedPayload =
+    showroomSettings?.stateCode && !payload.showroomStateCode
+      ? { ...payload, showroomStateCode: showroomSettings.stateCode }
+      : payload;
+
+  const amounts = validateAndNormalizeInvoicePayload(enrichedPayload, { sessionRole });
   const items: any[] = payload.items || [];
   const payments: any[] = Array.isArray(payload.payments) ? payload.payments : [];
+
+  // Enforce presence of reference records when credits/redemptions are claimed inside transaction
+  if (Number(amounts.bookingAdvanceApplied || 0) > 0 && !payload.bookingOrderId && !payload.redeemBookingId) {
+    throw new InvoiceValidationError(
+      "Validation Error: bookingAdvanceApplied requires a referenced bookingOrderId."
+    );
+  }
+  if (Number(amounts.oldGoldDeduction || 0) > 0) {
+    const ogList = Array.isArray(payload.oldGoldExchange) ? payload.oldGoldExchange : [];
+    if (ogList.length === 0) {
+      throw new InvoiceValidationError(
+        "Validation Error: oldGoldDeduction requires detailed oldGoldExchange items."
+      );
+    }
+    let ogSum = new Decimal(0);
+    for (const og of ogList) {
+      const ogNet = new Decimal(String(og?.netWeight ?? 0));
+      const ogCredit = new Decimal(String(og?.totalExchangeCredit ?? 0));
+      if (!ogNet.isFinite() || ogNet.lte(0) || !ogCredit.isFinite() || ogCredit.lte(0)) {
+        throw new InvoiceValidationError(
+          "Validation Error: Each oldGoldExchange entry must have positive netWeight and totalExchangeCredit."
+        );
+      }
+      ogSum = ogSum.plus(ogCredit);
+    }
+    if (ogSum.minus(new Decimal(Number(amounts.oldGoldDeduction))).abs().gt(2)) {
+      throw new InvoiceValidationError(
+        `Validation Error: oldGoldDeduction (${Number(amounts.oldGoldDeduction).toFixed(2)}) does not match sum of oldGoldExchange items (${ogSum.toFixed(2)}).`
+      );
+    }
+  }
+
+  // Validate against configured MetalRates if available and not explicitly overridden
+  let rateSnapshotRecord: Record<string, any> | null = null;
+  let pricingPolicy = "STANDARD_RATE";
+  if (typeof tx.metalRate?.findMany === "function") {
+    const latestRates = await tx.metalRate.findMany({
+      where: { businessId },
+      orderBy: { effectiveAt: "desc" },
+      take: 10,
+    });
+    if (Array.isArray(latestRates) && latestRates.length > 0) {
+      const gold24 = latestRates.find(
+        (r: any) => String(r.metal).toUpperCase() === "GOLD" && String(r.purityKey).toUpperCase() === "24K"
+      );
+      const silver999 = latestRates.find(
+        (r: any) => String(r.metal).toUpperCase() === "SILVER" && String(r.purityKey) === "999"
+      );
+      rateSnapshotRecord = {
+        capturedAt: new Date().toISOString(),
+        gold24kPer10g: gold24 ? Number(gold24.sellingRate) : null,
+        silver999PerKg: silver999 ? Number(silver999.sellingRate) : null,
+      };
+      const hasOverridePerm =
+        !sessionRole ||
+        Boolean(ROLE_PERMISSIONS[sessionRole.toUpperCase() as RoleType]?.OVERRIDE_MAKING_CHARGES);
+
+      for (const it of items) {
+        const isGold = String(it.metal || "GOLD").toUpperCase() !== "SILVER";
+        const pKey = String(it.purityKey || it.purity || (isGold ? "22K" : "925"));
+        const clientEffRate = Number(it.effectiveRatePerGram ?? 0);
+        if (clientEffRate <= 0) continue;
+
+        let expectedPerGram: number | null = null;
+        if (isGold && gold24) {
+          const factor = GOLD_PURITY_FACTORS[pKey as GoldPurityKey] || new Decimal(1);
+          expectedPerGram = new Decimal(gold24.sellingRate.toString())
+            .dividedBy(10)
+            .times(factor)
+            .toNumber();
+        } else if (!isGold && silver999) {
+          const factor = SILVER_PURITY_FACTORS[pKey as SilverPurityKey] || new Decimal(1);
+          expectedPerGram = new Decimal(silver999.sellingRate.toString())
+            .dividedBy(1000)
+            .times(factor)
+            .toNumber();
+        }
+
+        if (expectedPerGram && expectedPerGram > 0) {
+          const pctDiff = Math.abs(clientEffRate - expectedPerGram) / expectedPerGram;
+          if (pctDiff > 0.02) {
+            if (payload.manualRateOverride || it.manualRateOverride) {
+              if (!hasOverridePerm) {
+                throw new InvoicePermissionError(
+                  `Security Exception: Role '${sessionRole}' cannot override configured metal rates.`
+                );
+              }
+              pricingPolicy = "AUTHORIZED_OVERRIDE";
+            } else {
+              throw new InvoiceValidationError(
+                `Validation Error: Item rate ₹${clientEffRate.toFixed(2)}/g deviates from configured ${pKey} rate ₹${expectedPerGram.toFixed(2)}/g without authorized manualRateOverride.`
+              );
+            }
+          }
+        }
+      }
+    }
+  }
 
   // 1. Check monthly invoice quota
   const invoiceQuota = await checkUsageLimit(businessId, "limit.monthly_invoices", 1, tx);
@@ -428,6 +671,8 @@ export async function finalizeInvoiceInTransaction(
       soldPieces: number;
     }
   >();
+  const seenSerializedStockIds = new Set<string>();
+  const cumulativeBulkUsage = new Map<string, { net: number; pieces: number }>();
 
   for (const { idx, item, stockItem } of candidateIds) {
     if (branchId && stockItem.branchId && stockItem.branchId !== branchId) {
@@ -435,15 +680,6 @@ export async function finalizeInvoiceInTransaction(
         `Security Exception: Stock item '${stockItem.barcode || stockItem.id}' belongs to another branch.`
       );
     }
-    if (stockItem.status === "SOLD") {
-      throw new SyncConflictError(
-        `Double-Selling Conflict: Stock item '${stockItem.barcode || stockItem.title || stockItem.id}' is already sold.`
-      );
-    }
-
-    const soldGross = Number(item.grossWeight || 0);
-    const soldNet = Number(item.netWeight ?? item.grossWeight ?? 0);
-    const soldPieces = Math.max(1, Number(item.soldPieces || 1));
 
     const variantAttrs =
       stockItem.variant?.attributes && typeof stockItem.variant.attributes === "object"
@@ -453,8 +689,36 @@ export async function finalizeInvoiceInTransaction(
       stockItem.variant?.isSerialized === false ||
       variantAttrs.stockMode === "bulk_weight";
 
-    // Reject obvious bulk conflicts BEFORE creating invoice / allocating sequence side-effects
+    const allowedStatuses = new Set(["IN_SHOWCASE", "RESERVED", "ON_MEMO"]);
+    if (stockItem.status === "SOLD") {
+      throw new SyncConflictError(
+        `Double-Selling Conflict: Stock item '${stockItem.barcode || stockItem.title || stockItem.id}' is already sold.`
+      );
+    }
+    if (stockItem.status && !allowedStatuses.has(String(stockItem.status).toUpperCase())) {
+      throw new InvoiceValidationError(
+        `Validation Error: Stock item '${stockItem.barcode || stockItem.title || stockItem.id}' is in status '${stockItem.status}' and cannot be billed.`
+      );
+    }
+
+    if (!isBulkLot) {
+      if (seenSerializedStockIds.has(stockItem.id)) {
+        throw new InvoiceValidationError(
+          `Validation Error: Duplicate serialized stock item '${stockItem.barcode || stockItem.id}' within one invoice is prohibited.`
+        );
+      }
+      seenSerializedStockIds.add(stockItem.id);
+    }
+
+    const soldGross = Number(item.grossWeight || 0);
+    const soldNet = Number(item.netWeight ?? item.grossWeight ?? 0);
+    const soldPieces = Math.max(1, Number(item.soldPieces || 1));
+
+    // Reject obvious bulk conflicts (including cumulative multi-line usage of one lot) BEFORE invoice creation
     if (isBulkLot) {
+      const prevCumulative = cumulativeBulkUsage.get(stockItem.id) || { net: 0, pieces: 0 };
+      const combinedNet = prevCumulative.net + soldNet;
+      const combinedPieces = prevCumulative.pieces + soldPieces;
       try {
         computeBulkWeightDeduction({
           itemLabel: stockItem.title || stockItem.barcode || stockItem.id,
@@ -466,9 +730,10 @@ export async function finalizeInvoiceInTransaction(
           prevAcqCost: stockItem.acquisitionCost ?? 0,
           prevPieces: variantAttrs.pieceCount != null ? Number(variantAttrs.pieceCount) : null,
           isUncountedBulk: Boolean(variantAttrs.isUncountedBulk),
-          soldNet,
-          soldPieces,
+          soldNet: combinedNet,
+          soldPieces: combinedPieces,
         });
+        cumulativeBulkUsage.set(stockItem.id, { net: combinedNet, pieces: combinedPieces });
       } catch (e: any) {
         if (e instanceof BulkLotConflictError) {
           throw new SyncConflictError(e.message);
@@ -515,7 +780,10 @@ export async function finalizeInvoiceInTransaction(
       netPayable: new Prisma.Decimal(amounts.netPayable.toFixed(2)),
       totalPaid: new Prisma.Decimal(amounts.totalPaid.toFixed(2)),
       balanceDue: new Prisma.Decimal(amounts.balanceDue.toFixed(2)),
-      createdById: payload.createdById || createdById || undefined,
+      ...(idempotencyKey ? { idempotencyKey: String(idempotencyKey).slice(0, 100), requestHash } : {}),
+      ...(rateSnapshotRecord ? { rateSnapshot: rateSnapshotRecord } : {}),
+      pricingPolicy,
+      createdById: createdById || payload.createdById || undefined,
       items: {
         create: items.map((item: any, idx: number) => ({
           stockItemId: resolvedStockMap.get(idx)?.stockItem.id || undefined,
@@ -614,6 +882,23 @@ export async function finalizeInvoiceInTransaction(
           referenceId: invoice.id,
         },
       });
+
+      await recordMetalTransferPairInTx(tx, {
+        businessId,
+        branchId: payload.branchId || branchId || stockItem.branchId || null,
+        fromLocation: inferCustodyLocationFromTray(stockItem.status, stockItem.trayLocation),
+        toLocation: "EXTERNAL_SOLD",
+        metal: stockItem.metal || "GOLD",
+        purityKey: stockItem.purityKey || "22K",
+        grossWeight: entry.soldGross || soldNet,
+        netWeight: soldNet,
+        movementKind: "SALE",
+        stockItemId: stockItem.id,
+        sourceType: "POS_SALE",
+        sourceId: invoice.id,
+        actorId: createdById || payload.createdById || null,
+        notes: `Bulk lot sale on ${finalInvoiceNumber}`,
+      });
     } else {
       await tx.stockItem.update({
         where: { id: stockItem.id },
@@ -630,6 +915,89 @@ export async function finalizeInvoiceInTransaction(
           reason: `${movementSourceLabel} ${finalInvoiceNumber}`,
           referenceType: "RETAIL_INVOICE",
           referenceId: invoice.id,
+        },
+      });
+
+      await recordMetalTransferPairInTx(tx, {
+        businessId,
+        branchId: payload.branchId || branchId || stockItem.branchId || null,
+        fromLocation: inferCustodyLocationFromTray(stockItem.status, stockItem.trayLocation),
+        toLocation: "EXTERNAL_SOLD",
+        metal: stockItem.metal || "GOLD",
+        purityKey: stockItem.purityKey || "22K",
+        grossWeight: Number(stockItem.grossWeight || entry.soldGross || soldNet),
+        netWeight: Number(stockItem.netWeight || soldNet),
+        fineWeight: Number(stockItem.fineGoldEq || stockItem.netWeight || soldNet),
+        movementKind: "SALE",
+        stockItemId: stockItem.id,
+        sourceType: "POS_SALE",
+        sourceId: invoice.id,
+        actorId: createdById || payload.createdById || null,
+        notes: `Ornament sold on ${finalInvoiceNumber}`,
+      });
+    }
+  }
+
+  // Record Old Gold Exchange inward into MELTING_SCRAP custody (if any)
+  if (Number(amounts.oldGoldDeduction || 0) > 0 && Array.isArray(payload.oldGoldExchange)) {
+    for (const og of payload.oldGoldExchange) {
+      await recordMetalMovementInTx(tx, {
+        businessId,
+        branchId: payload.branchId || branchId || null,
+        custodyLocation: "MELTING_SCRAP",
+        ownershipType: "BUSINESS_OWNED",
+        metal: String(og?.metal || "GOLD").toUpperCase() === "SILVER" ? "SILVER" : "GOLD",
+        purityKey: String(og?.purityDisplay || og?.purity || "22K"),
+        grossWeightDelta: Number(og?.grossWeight ?? og?.netWeight ?? 0),
+        netWeightDelta: Number(og?.netWeight ?? 0),
+        fineWeightDelta: og?.fineWeight !== undefined ? Number(og.fineWeight) : undefined,
+        movementKind: "OLD_GOLD_INTAKE",
+        sourceType: "OLD_GOLD",
+        sourceId: invoice.id,
+        actorId: createdById || payload.createdById || null,
+        notes: `Old gold intake on ${finalInvoiceNumber} (${og?.itemDescription || "Old ornament"})`,
+      });
+    }
+  }
+
+  const redeemBookingId = payload.bookingOrderId || payload.redeemBookingId;
+  if (redeemBookingId && tx.customBookingOrder) {
+    if (typeof tx.$executeRaw === "function") {
+      await tx.$executeRaw`
+        SELECT id FROM "custom_booking_orders" WHERE id = ${String(redeemBookingId)} AND "businessId" = ${businessId} FOR UPDATE
+      `;
+    }
+    const booking = await tx.customBookingOrder.findFirst({
+      where: { id: String(redeemBookingId), businessId },
+    });
+    if (!booking) {
+      throw new InvoiceValidationError("Validation Error: Referenced Custom Booking not found.");
+    }
+    if (booking.status === "delivered") {
+      throw new SyncConflictError(`Conflict: Booking ${booking.orderNumber} was already delivered & settled.`);
+    }
+    const advPaid = new Decimal(booking.advanceAmountPaid.toString()).toDecimalPlaces(2);
+    if (new Decimal(amounts.bookingAdvanceApplied).gt(advPaid.plus("0.01"))) {
+      throw new InvoiceValidationError(
+        `Validation Error: Applied booking advance ₹${amounts.bookingAdvanceApplied.toFixed(2)} exceeds booking deposit ₹${advPaid.toFixed(2)}.`
+      );
+    }
+    await tx.customBookingOrder.update({
+      where: { id: booking.id },
+      data: { status: "delivered" },
+    });
+    if (amounts.bookingAdvanceApplied > 0 && tx.servicePayment?.create) {
+      await tx.servicePayment.create({
+        data: {
+          businessId,
+          entityType: "BOOKING",
+          bookingOrderId: booking.id,
+          amount: new Prisma.Decimal(amounts.bookingAdvanceApplied.toFixed(2)),
+          paymentMode: "Advance Redeemed",
+          paymentType: "FINAL",
+          voucherNumber: `INV-${finalInvoiceNumber}`,
+          notes: `Redeemed against Invoice ${finalInvoiceNumber}`,
+          createdById: payload.createdById || createdById,
         },
       });
     }
@@ -649,6 +1017,9 @@ export async function finalizeInvoiceInTransaction(
 
   if (amounts.oldGoldDeduction > 0) {
     journalLines.push({ accountCode: "1040", debit: amounts.oldGoldDeduction, credit: 0 });
+  }
+  if (amounts.bookingAdvanceApplied > 0) {
+    journalLines.push({ accountCode: "2030", debit: amounts.bookingAdvanceApplied, credit: 0 });
   }
   if (amounts.balanceDue > 0) {
     journalLines.push({ accountCode: "1050", debit: amounts.balanceDue, credit: 0 });
@@ -699,8 +1070,11 @@ export async function finalizeInvoiceInTransaction(
         voucherNumber: `VCH-${finalInvoiceNumber}`,
         description: `${movementSourceLabel} ${finalInvoiceNumber} for ${payload.customerName}`,
         date: invoice.invoiceDate || invoiceDate,
+        branchId: effectiveBranchId || null,
+        branchScopeKey: resolveBranchScopeKey(effectiveBranchId),
+        transactionType: "POS_SALE",
         idempotencyKey: idempotencyKey ? `inv-jv:${idempotencyKey}` : undefined,
-        createdById: payload.createdById || createdById,
+        createdById: createdById || payload.createdById,
         lines: journalLines,
       });
     }

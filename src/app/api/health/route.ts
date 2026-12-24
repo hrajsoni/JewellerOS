@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getTelemetrySummary } from "@/lib/observability/logger";
 
 export async function GET() {
   const startTime = Date.now();
@@ -20,19 +21,27 @@ export async function GET() {
     };
   }
 
-  // 2. Outbox Queue Health Check
+  // 2. Outbox & Offline Sync Queue Health Check
+  let failedOutboxCount = 0;
+  let syncConflictsCount = 0;
   try {
-    const staleTime = new Date(Date.now() - 5 * 60 * 1000); // 5 mins ago
-    const pendingCount = await prisma.platformOutboxEvent.count({
-      where: {
-        status: "PENDING",
-        createdAt: { lt: staleTime },
-      },
-    });
+    const staleTime = new Date(Date.now() - 5 * 60 * 1000);
+    const [pendingCount, failedOutbox, syncConflicts] = await Promise.all([
+      prisma.platformOutboxEvent.count({
+        where: { status: "PENDING", createdAt: { lt: staleTime } },
+      }),
+      prisma.platformOutboxEvent.count({ where: { status: "FAILED" } }),
+      prisma.offlineOutboxMutation.count({ where: { status: "CONFLICT" } }),
+    ]);
+    failedOutboxCount = failedOutbox;
+    syncConflictsCount = syncConflicts;
 
     checks.outboxQueue = {
       status: pendingCount > 50 ? "DOWN" : "UP",
-      message: pendingCount > 50 ? `High backlog: ${pendingCount} stale pending events` : `Healthy (${pendingCount} stale events)`,
+      message:
+        pendingCount > 50
+          ? `High backlog: ${pendingCount} stale pending events`
+          : `Healthy (${pendingCount} stale, ${failedOutbox} failed, ${syncConflicts} sync conflicts)`,
     };
   } catch (err: any) {
     checks.outboxQueue = {
@@ -41,7 +50,6 @@ export async function GET() {
     };
   }
 
-  // 3. Process & Memory Metrics
   const memory = process.memoryUsage();
   const systemMetrics = {
     uptimeSeconds: Math.round(process.uptime()),
@@ -56,10 +64,15 @@ export async function GET() {
   return NextResponse.json(
     {
       status: isHealthy ? "HEALTHY" : "DEGRADED",
-      release: "1.0.0-phase5-enterprise",
+      release: "2.0.0-upgrade-complete",
       timestamp: new Date().toISOString(),
       durationMs: totalDurationMs,
       checks,
+      queues: {
+        failedOutboxCount,
+        syncConflictsCount,
+      },
+      telemetry: getTelemetrySummary(),
       systemMetrics,
     },
     { status: isHealthy ? 200 : 503 }

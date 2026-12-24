@@ -10,6 +10,7 @@ import { JewellerSwitcherModal } from "../tenants/JewellerSwitcherModal";
 import { MetalRatesModal } from "../rates/MetalRatesModal";
 import { LoginModal, AuthGateScreen } from "../auth/LoginModal";
 import { CommandPalette } from "../search/CommandPalette";
+import { SyncConsoleModal } from "../offline/SyncConsoleModal";
 import { PageTransition } from "../motion/MotionPrimitives";
 import { registerNewTenant } from "../../modules/tenants/store";
 import { RegisterJewellerInput } from "../../modules/tenants/types";
@@ -53,6 +54,8 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
     switchTenant,
     refreshData,
     dbSyncStatus,
+    outboxSummary,
+    refreshOutboxSummary,
     setGoldRate,
     setSilverRate,
     planFeatures,
@@ -67,6 +70,7 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
   const [isTenantModalOpen, setIsTenantModalOpen] = useState(false);
   const [isRatesModalOpen, setIsRatesModalOpen] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
+  const [isSyncConsoleOpen, setIsSyncConsoleOpen] = useState(false);
 
   const handleSelectTab = (href: string) => {
     setIsMobileMenuOpen(false);
@@ -186,6 +190,9 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
           theme={theme}
           onSelectTheme={setThemeMode}
           onToggleTheme={toggleTheme}
+          outboxAttentionCount={outboxSummary.totalAttention}
+          isOffline={dbSyncStatus === "offline"}
+          onOpenSyncConsole={() => setIsSyncConsoleOpen(true)}
         />
 
         {/* Sync Status Banner */}
@@ -195,10 +202,21 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
             <span>Syncing transaction with cloud ledger...</span>
           </div>
         )}
-        {dbSyncStatus === "offline" && (
-          <div className="bg-amber-500/10 border-b border-amber-500/25 px-4 py-1.5 text-[11px] text-amber-700 dark:text-amber-300 flex items-center justify-center gap-2">
+        {(dbSyncStatus === "offline" || outboxSummary.totalAttention > 0) && (
+          <div className="bg-amber-500/10 border-b border-amber-500/25 px-4 py-1.5 text-[11px] text-amber-700 dark:text-amber-300 flex flex-wrap items-center justify-center gap-2">
             <AlertTriangle size={12} className="shrink-0" />
-            <span>Offline / Cloud Sync Unavailable — changes are queued locally and will sync when reconnected.</span>
+            <span>
+              {dbSyncStatus === "offline"
+                ? "Offline / Cloud Sync Unavailable — queued invoices will sync automatically when reconnected."
+                : `${outboxSummary.totalAttention} offline outbox item(s) pending review or sync (${outboxSummary.conflict} conflict, ${outboxSummary.authExpired} auth expired, ${outboxSummary.failed} failed).`}
+            </span>
+            <button
+              type="button"
+              onClick={() => setIsSyncConsoleOpen(true)}
+              className="underline font-semibold hover:opacity-80"
+            >
+              Open Sync Console
+            </button>
           </div>
         )}
 
@@ -360,6 +378,16 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
         onNavigateTab={(path: string) => {
           setIsCommandPaletteOpen(false);
           router.push(path);
+        }}
+      />
+      <SyncConsoleModal
+        isOpen={isSyncConsoleOpen}
+        onClose={() => setIsSyncConsoleOpen(false)}
+        businessId={activeTenant.id}
+        businessName={activeTenant.businessName}
+        onSyncCompleted={() => {
+          void refreshOutboxSummary();
+          void refreshData();
         }}
       />
     </div>

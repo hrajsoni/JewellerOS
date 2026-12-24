@@ -48,7 +48,9 @@ export interface QaEnvConfig {
 }
 
 export function getQaConfig(): QaEnvConfig {
-  loadQaEnv();
+  if (process.env.QA_SKIP_ENV_FILES !== "1") {
+    loadQaEnv();
+  }
 
   const rawDatabaseUrl = process.env.QA_DATABASE_URL || "";
   if (!rawDatabaseUrl) {

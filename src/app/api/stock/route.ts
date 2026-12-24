@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import {
@@ -6,25 +5,40 @@ import {
   getSessionPermissions,
   requireBranchScope,
   requirePermission,
-  authErrorResponse,
 } from "@/lib/authSessionHelper";
 import { checkFeatureAccess, checkUsageLimit } from "@/lib/entitlements/service";
 import { redactRawStockForPermissions } from "@/lib/prismaMappers";
+import {
+  ApiContractError,
+  StockCreateSchema,
+  StockPatchSchema,
+  StockQuerySchema,
+  apiErrorResponse,
+  apiSuccessResponse,
+  getOrCreateRequestId,
+  parseJsonBody,
+  parseQueryParams,
+  validateWithSchema,
+} from "@/lib/api/contracts";
+import {
+  inferCustodyLocationFromTray,
+  recordMetalMovementInTx,
+  recordMetalTransferPairInTx,
+} from "@/lib/metal/custodyService";
 
 export async function GET(request: Request) {
+  const requestId = getOrCreateRequestId(request);
   try {
+    const query = parseQueryParams(request, StockQuerySchema);
     const session = await requireMerchantSession(request);
     const tenantId = session.businessId;
     const perms = getSessionPermissions(session);
     const branchId = await requireBranchScope(request, session);
-    const { searchParams } = new URL(request.url);
-    const status = searchParams.get("status");
-    const metal = searchParams.get("metal");
 
     const where: any = { businessId: tenantId };
     if (branchId) where.branchId = branchId;
-    if (status) where.status = status;
-    if (metal) where.metal = metal;
+    if (query.status) where.status = query.status;
+    if (query.metal) where.metal = query.metal;
 
     const items = await prisma.stockItem.findMany({
       where,
@@ -38,44 +52,72 @@ export async function GET(request: Request) {
         },
       },
       orderBy: { dateAcquired: "desc" },
-      take: 200,
+      take: query.limit ?? 200,
+      ...(query.offset !== undefined
+        ? { skip: query.offset }
+        : query.page !== undefined
+          ? { skip: (query.page - 1) * (query.limit ?? 200) }
+          : {}),
     });
 
     const sanitizedItems = items.map((item) => redactRawStockForPermissions(item, perms));
-    return NextResponse.json({ success: true, count: sanitizedItems.length, items: sanitizedItems });
-  } catch (error) {
-    const authErr = authErrorResponse(error);
-    if (authErr) return authErr;
-    return NextResponse.json(
-      { error: "Failed to query stock items from database.", details: String(error) },
-      { status: 500 }
+    return apiSuccessResponse(
+      { count: sanitizedItems.length, items: sanitizedItems },
+      { requestId }
     );
+  } catch (error) {
+    return apiErrorResponse(error, requestId, {
+      route: "GET /api/stock",
+      fallbackMessage: "Failed to query stock items from database.",
+    });
   }
 }
 
 export async function POST(request: Request) {
+  const requestId = getOrCreateRequestId(request);
   try {
-    const body = await request.json();
-    const session = await requirePermission(request, "MANAGE_INVENTORY", body);
+    const rawBody = await parseJsonBody(request);
+    const session = await requirePermission(request, "MANAGE_INVENTORY", rawBody);
     const resolvedBusinessId = session.businessId;
-    const branchId = await requireBranchScope(request, session, body);
+    const branchId = await requireBranchScope(request, session, rawBody);
+
+    const businessId =
+      typeof rawBody.businessId === "string" && rawBody.businessId.trim()
+        ? rawBody.businessId.trim()
+        : resolvedBusinessId;
+
+    if (businessId !== resolvedBusinessId) {
+      throw new ApiContractError(
+        "FORBIDDEN",
+        "Cross-tenant businessId mismatch is strictly forbidden."
+      );
+    }
+
+    const access = await checkFeatureAccess(resolvedBusinessId, "module.inventory");
+    if (!access.allowed) {
+      throw new ApiContractError(
+        "ENTITLEMENT_RESTRICTED",
+        access.reason || "Inventory module disabled for your current subscription plan."
+      );
+    }
+
+    const body = validateWithSchema(StockCreateSchema, rawBody);
     const {
-      businessId = resolvedBusinessId,
       barcode,
       sku,
       title,
-      category = "Rings",
-      metal = "GOLD",
-      purityKey = "22K",
+      category: rawCategory,
+      metal: rawMetal,
+      purityKey: rawPurityKey,
       grossWeight,
       stoneWeight = 0,
       otherDeductions = 0,
       netWeight,
       fineGoldEq,
-      makingType = "PERCENTAGE",
+      makingType: rawMakingType,
       makingValue = 18,
       acquisitionCost = 0,
-      trayLocation = "Showcase Tray #1",
+      trayLocation: rawTrayLocation,
       huid,
       supplierId,
       stockMode = "single",
@@ -88,54 +130,21 @@ export async function POST(request: Request) {
       notes,
     } = body;
 
-    if (businessId && businessId !== resolvedBusinessId) {
-      return NextResponse.json(
-        { error: "Cross-tenant businessId mismatch is strictly forbidden." },
-        { status: 403 }
-      );
-    }
+    const category = rawCategory || "Rings";
+    const metal = rawMetal || "GOLD";
+    const purityKey = rawPurityKey || "22K";
+    const makingType = rawMakingType || "PERCENTAGE";
+    const trayLocation = rawTrayLocation || "Showcase Tray #1";
 
-    const access = await checkFeatureAccess(resolvedBusinessId, "module.inventory");
-    if (!access.allowed) {
-      return NextResponse.json(
-        { error: access.reason || "Inventory module disabled for your current subscription plan." },
-        { status: 403 }
-      );
-    }
+    const numGross = grossWeight;
+    const numStone = stoneWeight;
+    const numDed = otherDeductions;
+    const numNet = netWeight;
+    const numAcq = acquisitionCost;
+    const numMaking = makingValue;
+    const numPieces = pieceCount;
 
-    if (!barcode || !sku || !title || grossWeight === undefined || netWeight === undefined) {
-      return NextResponse.json(
-        { error: "Barcode, SKU, title, grossWeight, and netWeight are required." },
-        { status: 400 }
-      );
-    }
-
-    const numGross = Number(grossWeight);
-    const numStone = Number(stoneWeight || 0);
-    const numDed = Number(otherDeductions || 0);
-    const numNet = Number(netWeight);
-    const numAcq = Number(acquisitionCost || 0);
-    const numMaking = Number(makingValue || 0);
-    const numPieces = pieceCount !== undefined && pieceCount !== null ? Number(pieceCount) : undefined;
-
-    if (
-      !Number.isFinite(numGross) || numGross <= 0 ||
-      !Number.isFinite(numNet) || numNet <= 0 ||
-      !Number.isFinite(numStone) || numStone < 0 ||
-      !Number.isFinite(numDed) || numDed < 0 ||
-      numStone + numDed > numGross + 0.0001 ||
-      numNet > numGross + 0.0001 ||
-      !Number.isFinite(numAcq) || numAcq < 0 ||
-      !Number.isFinite(numMaking) || numMaking < 0 ||
-      (numPieces !== undefined && (!Number.isFinite(numPieces) || numPieces < 0))
-    ) {
-      return NextResponse.json(
-        { error: "Validation Error: Invalid or negative stock weight, deduction, cost, or piece quantity." },
-        { status: 400 }
-      );
-    }
-
-    const normalizedMetal = String(metal || "GOLD").toUpperCase() === "SILVER" ? "SILVER" : "GOLD";
+    const normalizedMetal = String(metal).toUpperCase() === "SILVER" ? "SILVER" : "GOLD";
     const normalizedMaking =
       String(makingType).toLowerCase() === "per_gram"
         ? "PER_GRAM"
@@ -144,16 +153,13 @@ export async function POST(request: Request) {
         : "PERCENTAGE";
 
     const created = await prisma.$transaction(async (tx) => {
-      // 1. Concurrency Lock: Serializes concurrent stock creation for this business
       await tx.$executeRaw`SELECT id FROM businesses WHERE id = ${businessId} FOR UPDATE`;
 
-      // 2. Transactional Quota Check
       const stockQuota = await checkUsageLimit(businessId, "limit.stock_items", 1, tx);
       if (!stockQuota.allowed) {
         throw new Error(stockQuota.reason || "Stock inventory allowance reached for your plan tier.");
       }
 
-      // Find or create category product
       let product = await tx.product.findFirst({
         where: { businessId, name: title, category },
       });
@@ -167,7 +173,7 @@ export async function POST(request: Request) {
             metal: normalizedMetal as any,
             defaultPurity: purityKey,
             hsnCode: "7113",
-            standardMaking: new Prisma.Decimal(makingValue),
+            standardMaking: new Prisma.Decimal(numMaking),
             makingType: normalizedMaking as any,
           },
         });
@@ -188,7 +194,7 @@ export async function POST(request: Request) {
         const variantAttrs: Record<string, any> = {
           stockMode: stockMode === "bulk_weight" ? "bulk_weight" : "single",
           isUncountedBulk: Boolean(isUncountedBulk),
-          ...(pieceCount !== undefined && pieceCount !== null ? { pieceCount: Number(pieceCount) } : {}),
+          ...(pieceCount !== undefined ? { pieceCount: Number(pieceCount) } : {}),
           ...(diamondCarats ? { diamondCarats: Number(diamondCarats) } : {}),
           ...(diamondPieces ? { diamondPieces: Number(diamondPieces) } : {}),
           ...(diamondClarity ? { diamondClarity: String(diamondClarity) } : {}),
@@ -243,7 +249,6 @@ export async function POST(request: Request) {
           );
         }
 
-        // Bulk-weight replenishment on existing IN_SHOWCASE lot: increment weights & pieces
         const nextGross = Number(existingBarcode.grossWeight) + numGross;
         const nextNet = Number(existingBarcode.netWeight) + numNet;
         const nextFine = Number(existingBarcode.fineGoldEq) + Number(fineGoldEq || numNet);
@@ -287,10 +292,27 @@ export async function POST(request: Request) {
           },
         });
 
+        await recordMetalMovementInTx(tx, {
+          businessId,
+          branchId: branchId || replenished.branchId || null,
+          custodyLocation: inferCustodyLocationFromTray(replenished.status, trayLocation || replenished.trayLocation),
+          ownershipType: "BUSINESS_OWNED",
+          metal: normalizedMetal,
+          purityKey,
+          grossWeightDelta: numGross,
+          netWeightDelta: numNet,
+          fineWeightDelta: Number(fineGoldEq || numNet),
+          movementKind: "INWARD",
+          stockItemId: replenished.id,
+          sourceType: "STOCK_INWARD",
+          sourceId: replenished.id,
+          actorId: session.id || null,
+          notes: `Bulk lot replenishment (+${numNet.toFixed(3)}g) ${barcode}`,
+        });
+
         return replenished;
       }
 
-      // Create new StockItem (never silently overwrites SOLD or existing serialized barcodes)
       const stock = await tx.stockItem.create({
         data: {
           businessId,
@@ -318,7 +340,6 @@ export async function POST(request: Request) {
         include: { product: true, variant: true, supplier: true },
       });
 
-      // Record Initial Inward Movement
       await tx.stockMovement.create({
         data: {
           stockItemId: stock.id,
@@ -331,48 +352,67 @@ export async function POST(request: Request) {
         },
       });
 
+      await recordMetalMovementInTx(tx, {
+        businessId,
+        branchId: branchId || null,
+        custodyLocation: inferCustodyLocationFromTray("IN_SHOWCASE", trayLocation),
+        ownershipType: "BUSINESS_OWNED",
+        metal: normalizedMetal,
+        purityKey,
+        grossWeightDelta: numGross,
+        netWeightDelta: numNet,
+        fineWeightDelta: Number(fineGoldEq || numNet),
+        movementKind: "INWARD",
+        stockItemId: stock.id,
+        sourceType: "STOCK_INWARD",
+        sourceId: stock.id,
+        actorId: session.id || null,
+        notes: `Initial showroom stock inwarding (${barcode})`,
+      });
+
       return stock;
     }, { maxWait: 15000, timeout: 30000 });
 
-    return NextResponse.json({ success: true, item: created }, { status: 201 });
-  } catch (error: any) {
-    const authErr = authErrorResponse(error);
-    if (authErr) return authErr;
-    if (String(error?.message || error).includes("allowance reached")) {
-      return NextResponse.json(
-        { error: error?.message || "Stock item allowance reached for your plan tier." },
-        { status: 403 }
-      );
-    }
-    if (
-      String(error?.message || error).includes("BARCODE_CONFLICT") ||
-      String(error?.message || error).includes("SOLD_BARCODE_CONFLICT")
-    ) {
-      return NextResponse.json(
-        { error: error?.message || "Duplicate barcode conflict." },
-        { status: 409 }
-      );
-    }
-    return NextResponse.json(
-      { error: "Failed to inward stock item.", details: String(error) },
-      { status: 500 }
-    );
+    return apiSuccessResponse({ item: created }, { status: 201, requestId });
+  } catch (error) {
+    return apiErrorResponse(error, requestId, {
+      route: "POST /api/stock",
+      fallbackMessage: "Failed to inward stock item.",
+    });
   }
 }
 
 export async function PATCH(request: Request) {
+  const requestId = getOrCreateRequestId(request);
   try {
-    const body = await request.json();
-    const session = await requirePermission(request, "MANAGE_INVENTORY", body);
+    const rawBody = await parseJsonBody(request);
+    const session = await requirePermission(request, "MANAGE_INVENTORY", rawBody);
     const businessId = session.businessId;
-    const scopedBranchId = await requireBranchScope(request, session, body);
+    const scopedBranchId = await requireBranchScope(request, session, rawBody);
+
+    if (rawBody.action === "reintake") {
+      await requirePermission(request, "MANAGE_EMPLOYEES", rawBody);
+    }
+    if (rawBody.action === "edit_item" && rawBody.acquisitionCost !== undefined) {
+      await requirePermission(request, "VIEW_PURCHASE_COSTS", rawBody);
+    }
+
+    const access = await checkFeatureAccess(businessId, "module.inventory");
+    if (!access.allowed) {
+      throw new ApiContractError(
+        "ENTITLEMENT_RESTRICTED",
+        access.reason || "Inventory module disabled for your current subscription plan."
+      );
+    }
+
+    const body = validateWithSchema(StockPatchSchema, rawBody);
     const {
       stockItemId,
       barcode,
       action,
       status,
       trayLocation,
-      reason = "Status updated",
+      reason: rawReason,
       title,
       purityKey,
       grossWeight,
@@ -391,10 +431,7 @@ export async function PATCH(request: Request) {
       diamondPieces,
       diamondClarity,
     } = body;
-
-    if (!stockItemId && !barcode) {
-      return NextResponse.json({ error: "stockItemId or barcode required" }, { status: 400 });
-    }
+    const reason = rawReason || "Status updated";
 
     let existing = stockItemId
       ? await prisma.stockItem.findFirst({ where: { id: stockItemId, businessId } })
@@ -407,20 +444,12 @@ export async function PATCH(request: Request) {
     }
 
     if (!existing) {
-      return NextResponse.json({ error: "Stock item not found" }, { status: 404 });
+      throw new ApiContractError("NOT_FOUND", "Stock item not found");
     }
     if (scopedBranchId && existing.branchId && existing.branchId !== scopedBranchId) {
-      return NextResponse.json(
-        { error: `Security Exception: Cross-branch stock modification forbidden for branch '${existing.branchId}'.` },
-        { status: 403 }
-      );
-    }
-
-    const access = await checkFeatureAccess(businessId, "module.inventory");
-    if (!access.allowed) {
-      return NextResponse.json(
-        { error: access.reason || "Inventory module disabled for your current subscription plan." },
-        { status: 403 }
+      throw new ApiContractError(
+        "FORBIDDEN",
+        `Security Exception: Cross-branch stock modification forbidden for branch '${existing.branchId}'.`
       );
     }
 
@@ -437,17 +466,10 @@ export async function PATCH(request: Request) {
     };
 
     if (action === "reintake") {
-      await requirePermission(request, "MANAGE_EMPLOYEES", body);
       if (existing.status !== "SOLD") {
-        return NextResponse.json(
-          { error: `Only SOLD stock items can undergo explicit re-intake (current status: ${existing.status}).` },
-          { status: 409 }
-        );
-      }
-      if (!reason || String(reason).trim().length < 5 || reason === "Status updated") {
-        return NextResponse.json(
-          { error: "An explicit audit reason (at least 5 characters) is required for SOLD stock re-intake." },
-          { status: 400 }
+        throw new ApiContractError(
+          "CONFLICT",
+          `Only SOLD stock items can undergo explicit re-intake (current status: ${existing.status}).`
         );
       }
       const reintaken = await prisma.$transaction(async (tx) => {
@@ -475,20 +497,34 @@ export async function PATCH(request: Request) {
             newData: { barcode: existing.barcode, reason: String(reason).trim() },
           },
         });
+        await recordMetalTransferPairInTx(tx, {
+          businessId,
+          branchId: existing.branchId || null,
+          fromLocation: "EXTERNAL_SOLD",
+          toLocation: "VAULT",
+          metal: existing.metal,
+          purityKey: existing.purityKey,
+          grossWeight: Number(existing.grossWeight || 0),
+          netWeight: Number(existing.netWeight || 0),
+          fineWeight: Number(existing.fineGoldEq || existing.netWeight || 0),
+          movementKind: "SALES_RETURN",
+          stockItemId: existing.id,
+          sourceType: "STOCK_REINTAKE",
+          sourceId: existing.id,
+          actorId: session.id || null,
+          notes: `Explicit re-intake: ${String(reason).trim()}`,
+        });
         return item;
       });
-      return NextResponse.json({ success: true, item: reintaken });
+      return apiSuccessResponse({ item: reintaken }, { requestId });
     }
 
     if (action === "edit_item") {
       if (["SOLD", "IN_REPAIR", "WITH_KARIGAR", "ON_MEMO", "RETURNED_TO_SUPPLIER"].includes(existing.status)) {
-        return NextResponse.json(
-          { error: `Stock item in status '${existing.status}' is locked and cannot be edited directly.` },
-          { status: 409 }
+        throw new ApiContractError(
+          "CONFLICT",
+          `Stock item in status '${existing.status}' is locked and cannot be edited directly.`
         );
-      }
-      if (acquisitionCost !== undefined) {
-        await requirePermission(request, "VIEW_PURCHASE_COSTS", body);
       }
 
       const nextGross = grossWeight !== undefined ? Number(grossWeight) : Number(existing.grossWeight);
@@ -497,7 +533,6 @@ export async function PATCH(request: Request) {
       const nextNet = netWeight !== undefined ? Number(netWeight) : Number(existing.netWeight);
       const nextAcq = acquisitionCost !== undefined ? Number(acquisitionCost) : Number(existing.acquisitionCost);
       const nextMaking = makingValue !== undefined ? Number(makingValue) : Number(existing.makingValue);
-      const nextPieceCount = pieceCount !== undefined && pieceCount !== null ? Number(pieceCount) : undefined;
 
       if (
         !Number.isFinite(nextGross) || nextGross <= 0 ||
@@ -507,12 +542,11 @@ export async function PATCH(request: Request) {
         nextStone + nextDed > nextGross + 0.0001 ||
         nextNet > nextGross + 0.0001 ||
         !Number.isFinite(nextAcq) || nextAcq < 0 ||
-        !Number.isFinite(nextMaking) || nextMaking < 0 ||
-        (nextPieceCount !== undefined && (!Number.isFinite(nextPieceCount) || nextPieceCount < 0))
+        !Number.isFinite(nextMaking) || nextMaking < 0
       ) {
-        return NextResponse.json(
-          { error: "Validation Error: Invalid or negative weight, cost, or piece count in edit_item." },
-          { status: 400 }
+        throw new ApiContractError(
+          "VALIDATION_ERROR",
+          "Validation Error: Invalid or negative weight, cost, or piece count in edit_item."
         );
       }
 
@@ -537,7 +571,7 @@ export async function PATCH(request: Request) {
           const variantAttrs: Record<string, any> = {
             stockMode: stockMode === "bulk_weight" ? "bulk_weight" : "single",
             isUncountedBulk: Boolean(isUncountedBulk),
-            ...(pieceCount !== undefined && pieceCount !== null ? { pieceCount: Number(pieceCount) } : {}),
+            ...(pieceCount !== undefined ? { pieceCount: Number(pieceCount) } : {}),
             ...(diamondCarats ? { diamondCarats: Number(diamondCarats) } : {}),
             ...(diamondPieces ? { diamondPieces: Number(diamondPieces) } : {}),
             ...(diamondClarity ? { diamondClarity: String(diamondClarity) } : {}),
@@ -596,20 +630,39 @@ export async function PATCH(request: Request) {
           },
         });
 
+        const deltaNet = nextNet - Number(existing.netWeight);
+        const deltaGross = nextGross - Number(existing.grossWeight);
+        if (Math.abs(deltaNet) > 0.001 || Math.abs(deltaGross) > 0.001) {
+          await recordMetalMovementInTx(tx, {
+            businessId,
+            branchId: existing.branchId || null,
+            custodyLocation: inferCustodyLocationFromTray(existing.status, trayLocation || existing.trayLocation),
+            ownershipType: "BUSINESS_OWNED",
+            metal: existing.metal,
+            purityKey: existing.purityKey,
+            grossWeightDelta: deltaGross,
+            netWeightDelta: deltaNet,
+            movementKind: "ASSAY_ADJUSTMENT",
+            stockItemId: existing.id,
+            sourceType: "STOCK_EDIT",
+            sourceId: existing.id,
+            actorId: session.id || null,
+            notes: reason !== "Status updated" ? String(reason) : "Stock item weight adjustment",
+          });
+        }
+
         return item;
       });
 
-      return NextResponse.json({ success: true, item: updatedItem });
+      return apiSuccessResponse({ item: updatedItem }, { requestId });
     }
 
     const targetStatus = String(status || "IN_SHOWCASE").toUpperCase();
     const allowedNext = ALLOWED_STOCK_TRANSITIONS[existing.status] || [];
     if (targetStatus !== existing.status && !allowedNext.includes(targetStatus)) {
-      return NextResponse.json(
-        {
-          error: `Invalid stock state transition: '${existing.status}' -> '${targetStatus}' is not permitted.`,
-        },
-        { status: 409 }
+      throw new ApiContractError(
+        "CONFLICT",
+        `Invalid stock state transition: '${existing.status}' -> '${targetStatus}' is not permitted.`
       );
     }
 
@@ -634,16 +687,36 @@ export async function PATCH(request: Request) {
         },
       });
 
+      const fromCustody = inferCustodyLocationFromTray(existing.status, existing.trayLocation);
+      const toCustody = inferCustodyLocationFromTray(targetStatus, trayLocation || existing.trayLocation);
+      if (fromCustody !== toCustody) {
+        await recordMetalTransferPairInTx(tx, {
+          businessId,
+          branchId: existing.branchId || null,
+          fromLocation: fromCustody,
+          toLocation: toCustody,
+          metal: existing.metal,
+          purityKey: existing.purityKey,
+          grossWeight: Number(existing.grossWeight || 0),
+          netWeight: Number(existing.netWeight || 0),
+          fineWeight: Number(existing.fineGoldEq || existing.netWeight || 0),
+          movementKind: "TRANSFER",
+          stockItemId: existing.id,
+          sourceType: "STOCK_TRANSFER",
+          sourceId: existing.id,
+          actorId: session.id || null,
+          notes: reason,
+        });
+      }
+
       return item;
     });
 
-    return NextResponse.json({ success: true, item: updated });
+    return apiSuccessResponse({ item: updated }, { requestId });
   } catch (error) {
-    const authErr = authErrorResponse(error);
-    if (authErr) return authErr;
-    return NextResponse.json(
-      { error: "Failed to update stock item.", details: String(error) },
-      { status: 500 }
-    );
+    return apiErrorResponse(error, requestId, {
+      route: "PATCH /api/stock",
+      fallbackMessage: "Failed to update stock item.",
+    });
   }
 }

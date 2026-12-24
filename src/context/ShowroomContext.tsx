@@ -1,6 +1,16 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useCallback,
+  useRef,
+  useReducer,
+  useMemo,
+} from "react";
+import { usePathname } from "next/navigation";
 import { StockItem } from "../modules/inventory/types";
 import { FinalizedInvoice } from "../modules/invoicing/types";
 import { Customer } from "../modules/customers/types";
@@ -16,13 +26,88 @@ import { JewellerTenant } from "../modules/tenants/types";
 import { getActiveTenant, getAllTenants, setActiveTenantId } from "../modules/tenants/store";
 import { getLatestMetalRates } from "../modules/rates/store";
 import { getSavedSettings } from "../modules/settings/store";
-import { neonApi, BootstrapPayload } from "../lib/neonApi";
-import { queueInvoiceMutation, processOutbox } from "../lib/offline/syncManager";
+import {
+  neonApi,
+  BootstrapPayload,
+  DashboardAggregatesPayload,
+  EssentialMetrics,
+  ModuleKey,
+  PageInfo,
+  ResponseMeta,
+  buildModuleCacheKey,
+  invalidateCacheKeys,
+  mergeCursorPageItems,
+  createAsyncRequestState,
+  reduceAsyncRequestState,
+  executeWithRetryState,
+  type AsyncRequestState,
+} from "../lib/neonApi";
+import {
+  queueInvoiceMutation,
+  processOutbox,
+  getOutboxItems,
+  resumeAuthExpiredOutbox,
+} from "../lib/offline/syncManager";
+import {
+  submitInvoiceWithIdempotency,
+  type InvoiceSubmissionOutcome,
+} from "../lib/invoicing/posSubmissionLifecycle";
 import { useAuth } from "../modules/auth/AuthContext";
 import { AppThemeId, isValidThemeId, getNextThemeId } from "../lib/themes";
 
+export interface OutboxSummaryState {
+  pending: number;
+  failed: number;
+  conflict: number;
+  authExpired: number;
+  totalAttention: number;
+}
+
+export interface LoadModuleOptions {
+  force?: boolean;
+  cursor?: string | null;
+  limit?: number;
+  q?: string;
+  status?: string;
+  metal?: string;
+  append?: boolean;
+}
+
+export interface ModuleLoadResult {
+  ok: boolean;
+  fromCache?: boolean;
+  pageInfo?: PageInfo;
+  meta?: ResponseMeta;
+  error?: string;
+}
+
+interface ModuleCacheEntry {
+  signature: string;
+  loadedAt: number;
+  pageInfo?: PageInfo;
+  meta?: ResponseMeta;
+  data?: unknown;
+}
+
+const ROUTE_MODULE_REQUIREMENTS: Array<{ prefix: string; modules: ModuleKey[] }> = [
+  { prefix: "/inventory", modules: ["stock"] },
+  { prefix: "/catalogue", modules: ["stock"] },
+  { prefix: "/customers", modules: ["customers", "invoices"] },
+  { prefix: "/pos", modules: ["stock", "customers", "repairs"] },
+  { prefix: "/billing", modules: ["stock", "customers"] },
+  { prefix: "/girvi", modules: ["girvi"] },
+  { prefix: "/karigar", modules: ["karigar"] },
+  { prefix: "/purchases", modules: ["purchases"] },
+  { prefix: "/wholesale", modules: ["wholesale"] },
+  { prefix: "/repairs", modules: ["repairs"] },
+  { prefix: "/staff", modules: ["staff"] },
+  { prefix: "/accounts", modules: ["accounts", "invoices"] },
+  { prefix: "/reports", modules: ["invoices", "stock", "accounts", "purchases", "karigar"] },
+];
+
 export interface ShowroomContextType {
   activeTenant: JewellerTenant;
+  activeBranchId: string | null;
   allTenants: JewellerTenant[];
   goldRate: number;
   silverRate: number;
@@ -47,6 +132,16 @@ export interface ShowroomContextType {
   staffPayments: StaffPaymentRecord[];
   staffSalaryPeriods: StaffSalaryPeriodRecord[];
   showroomSettings: ShowroomMasterSettings;
+  essentialMetrics: EssentialMetrics | null;
+  bootstrapMeta: ResponseMeta | null;
+  dashboardState: AsyncRequestState<DashboardAggregatesPayload>;
+  loadDashboardAggregates: (options?: { force?: boolean; isRetry?: boolean }) => Promise<DashboardAggregatesPayload | null>;
+  loadModuleData: (moduleKey: ModuleKey, options?: LoadModuleOptions) => Promise<ModuleLoadResult>;
+  invalidateModuleCache: (moduleKeys: ModuleKey | ModuleKey[] | "dashboard" | Array<ModuleKey | "dashboard">) => void;
+  getModuleCacheKey: (moduleKey: string) => string;
+  modulePagination: Partial<Record<ModuleKey, PageInfo>>;
+  moduleLoading: Partial<Record<ModuleKey, boolean>>;
+  moduleErrors: Partial<Record<ModuleKey, string | null>>;
   updateShowroomSettingsLocal: (settings: ShowroomMasterSettings) => void;
   dbSyncStatus: "connecting" | "connected" | "syncing" | "offline";
   theme: AppThemeId;
@@ -58,7 +153,10 @@ export interface ShowroomContextType {
   setSilverRate: (rate: number) => void;
   addStockItem: (item: StockItem) => Promise<void>;
   updateStockItem: (id: string, updates: Partial<StockItem>) => Promise<void>;
-  recordNewInvoice: (invoice: FinalizedInvoice, userId?: string) => Promise<void>;
+  recordNewInvoice: (invoice: FinalizedInvoice, userId?: string) => Promise<InvoiceSubmissionOutcome>;
+  outboxSummary: OutboxSummaryState;
+  refreshOutboxSummary: () => Promise<void>;
+  syncOutboxNow: (force?: boolean) => Promise<void>;
   planFeatures: Record<string, boolean>;
   planStatus: string | null;
   planName: string | null;
@@ -69,6 +167,9 @@ const ShowroomContext = createContext<ShowroomContextType | null>(null);
 
 export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, isAuthenticated } = useAuth();
+  const pathname = usePathname();
+  const activeBranchId = user.branchId ?? null;
+
   const [activeTenant, setActiveTenant] = useState<JewellerTenant>(() => getActiveTenant());
   const [allTenants, setAllTenants] = useState<JewellerTenant[]>(() => getAllTenants());
   const [theme, setTheme] = useState<AppThemeId>(() => {
@@ -91,7 +192,15 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       window.localStorage.setItem("jewelbill_theme_v1", theme);
     }
   }, [theme]);
+
   const [dbSyncStatus, setDbSyncStatus] = useState<"connecting" | "connected" | "syncing" | "offline">("connecting");
+  const [outboxSummary, setOutboxSummary] = useState<OutboxSummaryState>({
+    pending: 0,
+    failed: 0,
+    conflict: 0,
+    authExpired: 0,
+    totalAttention: 0,
+  });
   const [planFeatures, setPlanFeatures] = useState<Record<string, boolean>>({});
   const [planStatus, setPlanStatus] = useState<string | null>(null);
   const [planName, setPlanName] = useState<string | null>(null);
@@ -129,42 +238,313 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [showroomSettings, setShowroomSettings] = useState<ShowroomMasterSettings>(() =>
     getSavedSettings(activeTenant.id)
   );
+  const [essentialMetrics, setEssentialMetrics] = useState<EssentialMetrics | null>(null);
+  const [bootstrapMeta, setBootstrapMeta] = useState<ResponseMeta | null>(null);
+  const [essentialReady, setEssentialReady] = useState(false);
 
-  const applyBootstrapData = useCallback((data: BootstrapPayload) => {
-    if (data.tenants?.length) {
-      setAllTenants(data.tenants);
-      const matched = data.tenants.find((t) => t.id === user.businessId);
-      if (matched) {
-        setActiveTenant(matched);
-        setActiveTenantId(matched.id);
+  const [modulePagination, setModulePagination] = useState<Partial<Record<ModuleKey, PageInfo>>>({});
+  const [moduleLoading, setModuleLoading] = useState<Partial<Record<ModuleKey, boolean>>>({});
+  const [moduleErrors, setModuleErrors] = useState<Partial<Record<ModuleKey, string | null>>>({});
+
+  const [dashboardState, dispatchDashboard] = useReducer(
+    reduceAsyncRequestState<DashboardAggregatesPayload>,
+    undefined,
+    () => createAsyncRequestState<DashboardAggregatesPayload>(null)
+  );
+
+  // Scoped cache keyed by `${businessId}:${branchId || 'ALL'}:${moduleKey}`
+  const moduleCacheRef = useRef<Map<string, ModuleCacheEntry>>(new Map());
+  const inFlightModulesRef = useRef<Map<string, Promise<ModuleLoadResult>>>(new Map());
+  const inFlightDashboardRef = useRef<Promise<DashboardAggregatesPayload | null> | null>(null);
+  const stockItemsRef = useRef<StockItem[]>(stockItems);
+  useEffect(() => {
+    stockItemsRef.current = stockItems;
+  }, [stockItems]);
+
+  const lastScopeKeyRef = useRef<string>("");
+
+  const getModuleCacheKey = useCallback(
+    (moduleKey: string) => buildModuleCacheKey(activeTenant.id, activeBranchId, moduleKey),
+    [activeTenant.id, activeBranchId]
+  );
+
+  const invalidateModuleCache = useCallback(
+    (moduleKeys: ModuleKey | ModuleKey[] | "dashboard" | Array<ModuleKey | "dashboard">) => {
+      const list = Array.isArray(moduleKeys) ? moduleKeys : [moduleKeys];
+      invalidateCacheKeys(moduleCacheRef.current, activeTenant.id, activeBranchId, list);
+    },
+    [activeTenant.id, activeBranchId]
+  );
+
+  // Reset module slices cleanly when tenant or branch scope changes
+  useEffect(() => {
+    const scopeKey = `${user.businessId || activeTenant.id}:${activeBranchId || "ALL"}`;
+    if (lastScopeKeyRef.current && lastScopeKeyRef.current !== scopeKey) {
+      moduleCacheRef.current.clear();
+      inFlightModulesRef.current.clear();
+      inFlightDashboardRef.current = null;
+      dispatchDashboard({ type: "RESET" });
+      setStockItems([]);
+      setInvoices([]);
+      setCustomers([]);
+      setAccounts([]);
+      setExpenses([]);
+      setDailyClosings([]);
+      setGirviLoans([]);
+      setKarigars([]);
+      setKarigarTxns([]);
+      setJobCards([]);
+      setSuppliers([]);
+      setPurchases([]);
+      setSupplierPayments([]);
+      setMemos([]);
+      setB2BPartners([]);
+      setRepairs([]);
+      setBookings([]);
+      setStaff([]);
+      setStaffPayments([]);
+      setStaffSalaryPeriods([]);
+      setModulePagination({});
+      setModuleLoading({});
+      setModuleErrors({});
+      setEssentialReady(false);
+    }
+    lastScopeKeyRef.current = scopeKey;
+  }, [user.businessId, activeTenant.id, activeBranchId]);
+
+  const applyBootstrapData = useCallback(
+    (data: BootstrapPayload) => {
+      if (data.tenants?.length) {
+        setAllTenants(data.tenants);
+        const matched = data.tenants.find((t) => t.id === user.businessId);
+        if (matched) {
+          setActiveTenant(matched);
+          setActiveTenantId(matched.id);
+        }
       }
-    }
-    if (data.rates) {
-      setGoldRate(data.rates.gold24k);
-      setSilverRate(data.rates.silver999PerKg);
-    }
-    if (data.stockItems) setStockItems(data.stockItems);
-    if (data.invoices) setInvoices(data.invoices);
-    if (data.customers) setCustomers(data.customers);
-    if (data.accounts) setAccounts(data.accounts);
-    if (data.expenses) setExpenses(data.expenses);
-    if (data.dailyClosings) setDailyClosings(data.dailyClosings);
-    if (data.girviLoans) setGirviLoans(data.girviLoans);
-    if (data.karigars) setKarigars(data.karigars);
-    if (data.karigarTxns) setKarigarTxns(data.karigarTxns);
-    if (data.jobCards) setJobCards(data.jobCards);
-    if (data.suppliers) setSuppliers(data.suppliers);
-    if (data.purchases) setPurchases(data.purchases);
-    if (data.supplierPayments) setSupplierPayments(data.supplierPayments);
-    if (data.memos) setMemos(data.memos);
-    if (data.b2bPartners) setB2BPartners(data.b2bPartners);
-    if (data.repairs) setRepairs(data.repairs);
-    if (data.bookings) setBookings(data.bookings);
-    if (data.staff) setStaff(data.staff);
-    if (data.staffPayments) setStaffPayments(data.staffPayments);
-    if (data.staffSalaryPeriods) setStaffSalaryPeriods(data.staffSalaryPeriods);
-    if (data.settings) setShowroomSettings(data.settings);
-  }, [user.businessId]);
+      if (data.rates) {
+        setGoldRate(data.rates.gold24k);
+        setSilverRate(data.rates.silver999PerKg);
+      }
+      if (data.settings) setShowroomSettings(data.settings);
+      if (data.essentialMetrics) setEssentialMetrics(data.essentialMetrics);
+      if (data.meta) setBootstrapMeta(data.meta);
+
+      // Only update module slices when explicitly returned (full or module mode)
+      if (Array.isArray(data.stockItems)) setStockItems(data.stockItems);
+      if (Array.isArray(data.invoices)) setInvoices(data.invoices);
+      if (Array.isArray(data.customers)) setCustomers(data.customers);
+      if (Array.isArray(data.accounts)) setAccounts(data.accounts);
+      if (Array.isArray(data.expenses)) setExpenses(data.expenses);
+      if (Array.isArray(data.dailyClosings)) setDailyClosings(data.dailyClosings);
+      if (Array.isArray(data.girviLoans)) setGirviLoans(data.girviLoans);
+      if (Array.isArray(data.karigars)) setKarigars(data.karigars);
+      if (Array.isArray(data.karigarTxns)) setKarigarTxns(data.karigarTxns);
+      if (Array.isArray(data.jobCards)) setJobCards(data.jobCards);
+      if (Array.isArray(data.suppliers)) setSuppliers(data.suppliers);
+      if (Array.isArray(data.purchases)) setPurchases(data.purchases);
+      if (Array.isArray(data.supplierPayments)) setSupplierPayments(data.supplierPayments);
+      if (Array.isArray(data.memos)) setMemos(data.memos);
+      if (Array.isArray(data.b2bPartners)) setB2BPartners(data.b2bPartners);
+      if (Array.isArray(data.repairs)) setRepairs(data.repairs);
+      if (Array.isArray(data.bookings)) setBookings(data.bookings);
+      if (Array.isArray(data.staff)) setStaff(data.staff);
+      if (Array.isArray(data.staffPayments)) setStaffPayments(data.staffPayments);
+      if (Array.isArray(data.staffSalaryPeriods)) setStaffSalaryPeriods(data.staffSalaryPeriods);
+    },
+    [user.businessId]
+  );
+
+  const loadDashboardAggregates = useCallback(
+    async (options?: { force?: boolean; isRetry?: boolean }): Promise<DashboardAggregatesPayload | null> => {
+      if (!isAuthenticated || !user.businessId) return null;
+      const cacheKey = buildModuleCacheKey(user.businessId, activeBranchId, "dashboard");
+      const cached = moduleCacheRef.current.get(cacheKey);
+      if (!options?.force && cached?.data) {
+        return cached.data as DashboardAggregatesPayload;
+      }
+      if (!options?.force && inFlightDashboardRef.current) {
+        return inFlightDashboardRef.current;
+      }
+
+      const promise = (async () => {
+        const res = await executeWithRetryState<DashboardAggregatesPayload>({
+          isRetry: options?.isRetry,
+          slowThresholdMs: 2500,
+          onStateChange: (action) => dispatchDashboard(action),
+          fetcher: (signal) =>
+            neonApi.fetchDashboardAggregates(user.businessId, activeBranchId, {
+              signal,
+              timeoutMs: 15000,
+            }),
+        });
+
+        if (res.ok) {
+          moduleCacheRef.current.set(cacheKey, {
+            signature: cacheKey,
+            loadedAt: Date.now(),
+            meta: res.data.meta,
+            data: res.data,
+          });
+          if (res.data.accounts?.length) {
+            setAccounts(res.data.accounts);
+          }
+          if (res.data.rates) {
+            setGoldRate(res.data.rates.gold24k);
+            setSilverRate(res.data.rates.silver999PerKg);
+          }
+          return res.data;
+        }
+        return null;
+      })().finally(() => {
+        inFlightDashboardRef.current = null;
+      });
+
+      inFlightDashboardRef.current = promise;
+      return promise;
+    },
+    [isAuthenticated, user.businessId, activeBranchId]
+  );
+
+  const loadModuleData = useCallback(
+    async (moduleKey: ModuleKey, options: LoadModuleOptions = {}): Promise<ModuleLoadResult> => {
+      if (!isAuthenticated || !user.businessId) {
+        return { ok: false, error: "Not authenticated" };
+      }
+
+      const cacheKey = buildModuleCacheKey(user.businessId, activeBranchId, moduleKey);
+      const signature = JSON.stringify({
+        q: options.q?.trim() || "",
+        status: options.status?.trim() || "",
+        metal: options.metal?.trim() || "",
+        limit: options.limit ?? 50,
+      });
+
+      const cached = moduleCacheRef.current.get(cacheKey);
+      if (!options.force && !options.cursor && !options.append && cached && cached.signature === signature) {
+        return {
+          ok: true,
+          fromCache: true,
+          pageInfo: cached.pageInfo,
+          meta: cached.meta,
+        };
+      }
+
+      const flightKey = `${cacheKey}:${options.cursor || ""}:${signature}:${options.append ? "1" : "0"}`;
+      const existingFlight = inFlightModulesRef.current.get(flightKey);
+      if (existingFlight && !options.force) {
+        return existingFlight;
+      }
+
+      setModuleLoading((prev) => (prev[moduleKey] ? prev : { ...prev, [moduleKey]: true }));
+      setModuleErrors((prev) => (prev[moduleKey] === null ? prev : { ...prev, [moduleKey]: null }));
+
+      const promise = (async (): Promise<ModuleLoadResult> => {
+        const res = await neonApi.loadModule<BootstrapPayload>({
+          tenantId: user.businessId,
+          branchId: activeBranchId,
+          module: moduleKey,
+          cursor: options.cursor,
+          limit: options.limit,
+          q: options.q,
+          status: options.status,
+          metal: options.metal,
+        });
+
+        if (!res.ok) {
+          setModuleErrors((prev) => ({ ...prev, [moduleKey]: res.error }));
+          return { ok: false, error: res.error };
+        }
+
+        const payload = res.data;
+        const shouldAppend = Boolean(options.append && options.cursor);
+
+        switch (moduleKey) {
+          case "invoices":
+            if (Array.isArray(payload.invoices)) {
+              setInvoices((prev) =>
+                mergeCursorPageItems(prev, payload.invoices!, !shouldAppend)
+              );
+            }
+            break;
+          case "stock":
+            if (Array.isArray(payload.stockItems)) {
+              setStockItems((prev) =>
+                mergeCursorPageItems(prev, payload.stockItems!, !shouldAppend)
+              );
+            }
+            break;
+          case "customers":
+            if (Array.isArray(payload.customers)) {
+              setCustomers((prev) =>
+                mergeCursorPageItems(prev, payload.customers!, !shouldAppend)
+              );
+            }
+            break;
+          case "accounts":
+            if (Array.isArray(payload.accounts)) setAccounts(payload.accounts);
+            if (Array.isArray(payload.expenses)) setExpenses(payload.expenses);
+            if (Array.isArray(payload.dailyClosings)) setDailyClosings(payload.dailyClosings);
+            break;
+          case "girvi":
+            if (Array.isArray(payload.girviLoans)) {
+              setGirviLoans((prev) =>
+                mergeCursorPageItems(prev, payload.girviLoans!, !shouldAppend)
+              );
+            }
+            break;
+          case "karigar":
+            if (Array.isArray(payload.karigars)) setKarigars(payload.karigars);
+            if (Array.isArray(payload.karigarTxns)) setKarigarTxns(payload.karigarTxns);
+            if (Array.isArray(payload.jobCards)) setJobCards(payload.jobCards);
+            break;
+          case "purchases":
+            if (Array.isArray(payload.suppliers)) setSuppliers(payload.suppliers);
+            if (Array.isArray(payload.purchases)) setPurchases(payload.purchases);
+            if (Array.isArray(payload.supplierPayments)) setSupplierPayments(payload.supplierPayments);
+            break;
+          case "wholesale":
+            if (Array.isArray(payload.memos)) setMemos(payload.memos);
+            if (Array.isArray(payload.b2bPartners)) setB2BPartners(payload.b2bPartners);
+            break;
+          case "repairs":
+            if (Array.isArray(payload.repairs)) setRepairs(payload.repairs);
+            if (Array.isArray(payload.bookings)) setBookings(payload.bookings);
+            break;
+          case "staff":
+            if (Array.isArray(payload.staff)) setStaff(payload.staff);
+            if (Array.isArray(payload.staffPayments)) setStaffPayments(payload.staffPayments);
+            if (Array.isArray(payload.staffSalaryPeriods)) setStaffSalaryPeriods(payload.staffSalaryPeriods);
+            break;
+        }
+
+        if (payload.pageInfo) {
+          setModulePagination((prev) => ({ ...prev, [moduleKey]: payload.pageInfo }));
+        }
+
+        moduleCacheRef.current.set(cacheKey, {
+          signature,
+          loadedAt: Date.now(),
+          pageInfo: payload.pageInfo,
+          meta: payload.meta,
+        });
+
+        return {
+          ok: true,
+          fromCache: false,
+          pageInfo: payload.pageInfo,
+          meta: payload.meta,
+        };
+      })().finally(() => {
+        inFlightModulesRef.current.delete(flightKey);
+        setModuleLoading((prev) => ({ ...prev, [moduleKey]: false }));
+      });
+
+      inFlightModulesRef.current.set(flightKey, promise);
+      return promise;
+    },
+    [isAuthenticated, user.businessId, activeBranchId]
+  );
 
   const refreshData = useCallback(async () => {
     if (!isAuthenticated || !user.businessId) return;
@@ -196,17 +576,45 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       });
 
     try {
-      const data = await neonApi.bootstrap(user.businessId);
+      // Phase 4A: Essential lightweight bootstrap at startup (skips 100/500-row module dumps)
+      const data = await neonApi.bootstrap(user.businessId, {
+        mode: "essential",
+        branchId: activeBranchId,
+      });
       if (data && data.success) {
         applyBootstrapData(data);
+        setEssentialReady(true);
         setDbSyncStatus("connected");
+
+        // Targeted refresh: invalidate cached modules and only reload active route's data
+        moduleCacheRef.current.clear();
+        if (pathname === "/") {
+          void loadDashboardAggregates({ force: true });
+        } else {
+          const matchedRoute = ROUTE_MODULE_REQUIREMENTS.find((r) =>
+            pathname?.startsWith(r.prefix)
+          );
+          if (matchedRoute) {
+            matchedRoute.modules.forEach((mod) => {
+              void loadModuleData(mod, { force: true });
+            });
+          }
+        }
       } else {
         setDbSyncStatus("offline");
       }
     } catch {
       setDbSyncStatus("offline");
     }
-  }, [isAuthenticated, user.businessId, applyBootstrapData]);
+  }, [
+    isAuthenticated,
+    user.businessId,
+    activeBranchId,
+    pathname,
+    applyBootstrapData,
+    loadDashboardAggregates,
+    loadModuleData,
+  ]);
 
   useEffect(() => {
     if (isAuthenticated && user.businessId) {
@@ -224,6 +632,16 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       void refreshData();
     }
   }, [isAuthenticated, user.businessId, user.businessName, user.fullName, refreshData]);
+
+  // Lazy-load module data on demand when navigating to secondary module pages
+  useEffect(() => {
+    if (!isAuthenticated || !user.businessId || !essentialReady || !pathname) return;
+    const matched = ROUTE_MODULE_REQUIREMENTS.find((r) => pathname.startsWith(r.prefix));
+    if (!matched) return;
+    matched.modules.forEach((mod) => {
+      void loadModuleData(mod);
+    });
+  }, [isAuthenticated, user.businessId, essentialReady, pathname, loadModuleData]);
 
   const updateShowroomSettingsLocal = useCallback((updated: ShowroomMasterSettings) => {
     setShowroomSettings(updated);
@@ -252,119 +670,279 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setTheme((prev) => getNextThemeId(prev));
   }, []);
 
-  const addStockItem = useCallback(async (item: StockItem) => {
-    setStockItems((prev) => [item, ...prev]);
-    setDbSyncStatus("syncing");
-    const res = await neonApi.addStockItem(activeTenant.id, item);
-    if (res && res.item?.id) {
-      const persistedItem: StockItem = { ...item, id: res.item.id };
-      setStockItems((prev) => {
-        const hasTarget = prev.some((s) => s.id === item.id || s.id === res.item.id);
-        if (hasTarget) {
-          return prev.map((s) => (s.id === item.id ? persistedItem : s));
-        }
-        return [persistedItem, ...prev];
+  const addStockItem = useCallback(
+    async (item: StockItem) => {
+      setStockItems((prev) => [item, ...prev]);
+      setDbSyncStatus("syncing");
+      const res = await neonApi.addStockItem(activeTenant.id, item);
+      if (res && res.item?.id) {
+        const persistedItem: StockItem = { ...item, id: res.item.id };
+        setStockItems((prev) => {
+          const hasTarget = prev.some((s) => s.id === item.id || s.id === res.item.id);
+          if (hasTarget) {
+            return prev.map((s) => (s.id === item.id ? persistedItem : s));
+          }
+          return [persistedItem, ...prev];
+        });
+      }
+      invalidateModuleCache(["stock", "dashboard"]);
+      setDbSyncStatus(res ? "connected" : "offline");
+    },
+    [activeTenant.id, invalidateModuleCache]
+  );
+
+  const updateStockItem = useCallback(
+    async (id: string, updates: Partial<StockItem>) => {
+      const existing = stockItemsRef.current.find((item) => item.id === id);
+      const targetItem = existing ? { ...existing, ...updates } : undefined;
+      setStockItems((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, ...updates } : item))
+      );
+      setDbSyncStatus("syncing");
+      const res = targetItem ? await neonApi.updateStockItem(targetItem) : null;
+      invalidateModuleCache(["stock", "dashboard"]);
+      setDbSyncStatus(res ? "connected" : "offline");
+    },
+    [invalidateModuleCache]
+  );
+
+  const refreshOutboxSummary = useCallback(async () => {
+    if (typeof window === "undefined" || !activeTenant.id) return;
+    try {
+      const items = await getOutboxItems(undefined, undefined, activeTenant.id);
+      const pending = items.filter((i) => i.status === "QUEUED" || i.status === "SYNCING").length;
+      const failed = items.filter((i) => i.status === "FAILED").length;
+      const conflict = items.filter((i) => i.status === "CONFLICT").length;
+      const authExpired = items.filter((i) => i.status === "AUTH_EXPIRED").length;
+      setOutboxSummary({
+        pending,
+        failed,
+        conflict,
+        authExpired,
+        totalAttention: pending + failed + conflict + authExpired,
       });
+    } catch {
+      // Ignore IndexedDB unavailability in restricted environments
     }
-    setDbSyncStatus(res ? "connected" : "offline");
   }, [activeTenant.id]);
 
-  const updateStockItem = useCallback(async (id: string, updates: Partial<StockItem>) => {
-    const existing = stockItems.find((item) => item.id === id);
-    const targetItem = existing ? { ...existing, ...updates } : undefined;
-    setStockItems((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, ...updates } : item))
-    );
-    setDbSyncStatus("syncing");
-    const res = targetItem ? await neonApi.updateStockItem(targetItem) : null;
-    setDbSyncStatus(res ? "connected" : "offline");
-  }, [stockItems]);
+  const syncOutboxNow = useCallback(
+    async (force = false) => {
+      if (!isAuthenticated || !activeTenant.id) return;
+      await resumeAuthExpiredOutbox(activeTenant.id).catch(() => 0);
+      const res = await processOutbox({ businessId: activeTenant.id, force });
+      await refreshOutboxSummary();
+      if (res.syncedCount > 0) {
+        invalidateModuleCache(["invoices", "stock", "customers", "accounts", "dashboard"]);
+        if (pathname === "/") {
+          void loadDashboardAggregates({ force: true });
+        }
+      }
+    },
+    [
+      isAuthenticated,
+      activeTenant.id,
+      pathname,
+      invalidateModuleCache,
+      loadDashboardAggregates,
+      refreshOutboxSummary,
+    ]
+  );
 
-  const recordNewInvoice = useCallback(async (invoice: FinalizedInvoice, userId?: string) => {
-    setInvoices((prev) => [invoice, ...prev]);
-    setDbSyncStatus("syncing");
-    const res = await neonApi.persistInvoice(activeTenant.id, invoice, userId);
-    if (!res) {
-      await queueInvoiceMutation(
-        {
-          ...invoice,
-          businessId: activeTenant.id,
-          customerName: invoice.customer?.name,
-          customerPhone: invoice.customer?.phone,
-          customerCity: invoice.customer?.city,
-          customerGstin: invoice.customer?.gstin,
-          createdById: userId,
+  const recordNewInvoice = useCallback(
+    async (invoice: FinalizedInvoice, userId?: string): Promise<InvoiceSubmissionOutcome> => {
+      setDbSyncStatus("syncing");
+      const makingTotal = invoice.items.reduce((s, it) => s + (it.makingCharges || 0), 0);
+
+      const outcome = await submitInvoiceWithIdempotency({
+        invoice,
+        businessId: activeTenant.id,
+        createdById: userId,
+        persistOnline: (invPayload) =>
+          neonApi.persistInvoiceDetailed(activeTenant.id, invPayload, userId),
+        queueOffline: async (invPayload, idempotencyKey, provisionalNumber) => {
+          const queued = await queueInvoiceMutation(
+            {
+              ...invPayload,
+              type: invPayload.gstPercentage > 0 ? "RETAIL_GST" : "CASH_MEMO",
+              provisionalNumber,
+              businessId: activeTenant.id,
+              userId,
+              makingTotal,
+              oldGoldDeduction: invPayload.oldGoldTotalCredit,
+              oldGoldExchange: invPayload.oldGoldExchange || [],
+              netPayable: invPayload.grandTotal,
+              customerName: invPayload.customer?.name,
+              customerPhone: invPayload.customer?.phone,
+              customerCity: invPayload.customer?.city,
+              customerState: invPayload.customer?.state,
+              customerPan: invPayload.customer?.pan || invPayload.customer?.panNumber,
+              customerGstin: invPayload.customer?.gstin,
+              createdById: userId,
+            },
+            invPayload.payments,
+            { customIdempotencyKey: idempotencyKey }
+          );
+          return { provisionalNumber: queued.invoice.provisionalNumber };
         },
-        invoice.payments
-      ).catch(() => {});
-      setDbSyncStatus("offline");
-      return;
-    }
-    setDbSyncStatus("connected");
-    // Background refresh to update inventory and customer balances
-    void refreshData();
-  }, [activeTenant.id, refreshData]);
+      });
+
+      if (outcome.submissionState === "CONFIRMED" && outcome.invoice) {
+        setInvoices((prev) => mergeCursorPageItems([outcome.invoice!], prev, false));
+        setDbSyncStatus("connected");
+        invalidateModuleCache(["invoices", "stock", "customers", "accounts", "dashboard"]);
+        if (pathname === "/") {
+          void loadDashboardAggregates({ force: true });
+        }
+        void refreshOutboxSummary();
+      } else if (outcome.submissionState === "PENDING_SYNC" && outcome.invoice) {
+        setInvoices((prev) => mergeCursorPageItems([outcome.invoice!], prev, false));
+        setDbSyncStatus("offline");
+        void refreshOutboxSummary();
+      } else {
+        setDbSyncStatus("connected");
+      }
+
+      return outcome;
+    },
+    [
+      activeTenant.id,
+      pathname,
+      invalidateModuleCache,
+      loadDashboardAggregates,
+      refreshOutboxSummary,
+    ]
+  );
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+    void refreshOutboxSummary();
+    if (isAuthenticated && activeTenant.id) {
+      void syncOutboxNow(false);
+    }
     const handleOnline = () => {
-      void processOutbox().then((res) => {
-        if (res.syncedCount > 0) void refreshData();
-      });
+      void syncOutboxNow(false);
     };
     window.addEventListener("online", handleOnline);
     return () => window.removeEventListener("online", handleOnline);
-  }, [refreshData]);
+  }, [isAuthenticated, activeTenant.id, refreshOutboxSummary, syncOutboxNow]);
 
-  return (
-    <ShowroomContext.Provider
-      value={{
-        activeTenant,
-        allTenants,
-        goldRate,
-        silverRate,
-        stockItems,
-        invoices,
-        customers,
-        accounts,
-        expenses,
-        dailyClosings,
-        girviLoans,
-        karigars,
-        karigarTxns,
-        jobCards,
-        suppliers,
-        purchases,
-        supplierPayments,
-        memos,
-        b2bPartners,
-        repairs,
-        bookings,
-        staff,
-        staffPayments,
-        staffSalaryPeriods,
-        showroomSettings,
-        updateShowroomSettingsLocal,
-        dbSyncStatus,
-        theme,
-        setThemeMode,
-        toggleTheme,
-        switchTenant,
-        refreshData,
-        setGoldRate,
-        setSilverRate,
-        addStockItem,
-        updateStockItem,
-        recordNewInvoice,
-        planFeatures,
-        planStatus,
-        planName,
-        trialDaysRemaining,
-      }}
-    >
-      {children}
-    </ShowroomContext.Provider>
+  const contextValue = useMemo<ShowroomContextType>(
+    () => ({
+      activeTenant,
+      activeBranchId,
+      allTenants,
+      goldRate,
+      silverRate,
+      stockItems,
+      invoices,
+      customers,
+      accounts,
+      expenses,
+      dailyClosings,
+      girviLoans,
+      karigars,
+      karigarTxns,
+      jobCards,
+      suppliers,
+      purchases,
+      supplierPayments,
+      memos,
+      b2bPartners,
+      repairs,
+      bookings,
+      staff,
+      staffPayments,
+      staffSalaryPeriods,
+      showroomSettings,
+      essentialMetrics,
+      bootstrapMeta,
+      dashboardState,
+      loadDashboardAggregates,
+      loadModuleData,
+      invalidateModuleCache,
+      getModuleCacheKey,
+      modulePagination,
+      moduleLoading,
+      moduleErrors,
+      updateShowroomSettingsLocal,
+      dbSyncStatus,
+      theme,
+      setThemeMode,
+      toggleTheme,
+      switchTenant,
+      refreshData,
+      setGoldRate,
+      setSilverRate,
+      addStockItem,
+      updateStockItem,
+      recordNewInvoice,
+      outboxSummary,
+      refreshOutboxSummary,
+      syncOutboxNow,
+      planFeatures,
+      planStatus,
+      planName,
+      trialDaysRemaining,
+    }),
+    [
+      activeTenant,
+      activeBranchId,
+      allTenants,
+      goldRate,
+      silverRate,
+      stockItems,
+      invoices,
+      customers,
+      accounts,
+      expenses,
+      dailyClosings,
+      girviLoans,
+      karigars,
+      karigarTxns,
+      jobCards,
+      suppliers,
+      purchases,
+      supplierPayments,
+      memos,
+      b2bPartners,
+      repairs,
+      bookings,
+      staff,
+      staffPayments,
+      staffSalaryPeriods,
+      showroomSettings,
+      essentialMetrics,
+      bootstrapMeta,
+      dashboardState,
+      loadDashboardAggregates,
+      loadModuleData,
+      invalidateModuleCache,
+      getModuleCacheKey,
+      modulePagination,
+      moduleLoading,
+      moduleErrors,
+      updateShowroomSettingsLocal,
+      dbSyncStatus,
+      theme,
+      setThemeMode,
+      toggleTheme,
+      switchTenant,
+      refreshData,
+      addStockItem,
+      updateStockItem,
+      recordNewInvoice,
+      outboxSummary,
+      refreshOutboxSummary,
+      syncOutboxNow,
+      planFeatures,
+      planStatus,
+      planName,
+      trialDaysRemaining,
+    ]
   );
+
+  return <ShowroomContext.Provider value={contextValue}>{children}</ShowroomContext.Provider>;
 };
 
 export const useShowroomOptional = () => useContext(ShowroomContext);

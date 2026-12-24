@@ -120,6 +120,9 @@ function createInMemoryAccountingTx(businessId: string) {
           id: nextId("jv"),
           businessId: data.businessId,
           voucherNumber: data.voucherNumber,
+          branchId: data.branchId || null,
+          branchScopeKey: data.branchScopeKey || "HEAD_OFFICE",
+          transactionType: data.transactionType || null,
           description: data.description,
           date: data.date || new Date(),
           status: data.status || "POSTED",
@@ -156,6 +159,7 @@ function createInMemoryAccountingTx(businessId: string) {
           const entry = journalEntries.find((e) => e.id === l.journalEntryId);
           if (!entry) return false;
           if (where.journalEntry?.businessId && entry.businessId !== where.journalEntry.businessId) return false;
+          if (where.journalEntry?.branchScopeKey && (entry.branchScopeKey || "HEAD_OFFICE") !== where.journalEntry.branchScopeKey) return false;
           if (where.journalEntry?.status && entry.status !== where.journalEntry.status) return false;
           if (where.journalEntry?.date?.gt && !(new Date(entry.date).getTime() > where.journalEntry.date.gt.getTime())) {
             return false;

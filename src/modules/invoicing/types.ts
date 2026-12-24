@@ -68,11 +68,19 @@ export interface PaymentRecord {
 export interface FinalizedInvoice {
   id: string;
   invoiceNumber: string;
+  provisionalNumber?: string;
+  idempotencyKey?: string;
+  schemaVersion?: string;
+  submissionState?: "DRAFT" | "SUBMITTING" | "CONFIRMED" | "PENDING_SYNC" | "REJECTED" | "CONFLICT";
+  submissionError?: string;
   invoiceDate: string; // ISO string
   createdAt: string;
   customer: CustomerProfile;
   items: InvoiceLineItem[];
   oldGoldExchange?: OldGoldExchangeItem[];
+  manualRateOverride?: boolean;
+  manualOverrideReason?: string;
+  rateSnapshot?: Record<string, any>;
   
   // Financial Totals
   itemsSubtotal: number;
@@ -94,6 +102,8 @@ export interface FinalizedInvoice {
   totalPaid: number;
   balanceDue: number;
   status: "paid" | "partial" | "pending";
+  bookingOrderId?: string;
+  bookingAdvanceApplied?: number;
 
   // Shop Details Snapshot
   shopSnapshot: {

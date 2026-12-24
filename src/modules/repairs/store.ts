@@ -6,6 +6,12 @@ import {
   CreateBookingInput,
   BookingStatus,
 } from "./types";
+import {
+  assertValidBookingTransition,
+  assertValidRepairTransition,
+  normalizeIntakePhotos,
+  resolveBookingPricingPolicy,
+} from "./stateMachine";
 
 const REPAIRS_STORAGE_KEY = "jewellery_os_repairs_v1";
 const BOOKINGS_STORAGE_KEY = "jewellery_os_bookings_v1";
@@ -21,15 +27,19 @@ export const INITIAL_REPAIRS: RepairJob[] = [
     intakeGrossWeight: 14.85,
     intakeNetWeight: 14.85,
     conditionNotes: "Chain broken near lock end, link strained, polish dull.",
+    agreedServices: "Micro-solder clasp joint, ultrasonic cleaning & 22K shine polish",
     repairType: "solder_joint",
     estimatedCharges: 650,
     metalAddedGrams: 0.15,
     metalCost: 200,
     finalCharges: 850,
+    advancePaid: 0,
     deliveredGrossWeight: 15.0,
     assignedKarigarName: "Gopal Babu",
     expectedDeliveryDate: "2026-11-25",
     status: "ready_for_delivery",
+    custodyType: "CUSTOMER_OWNED",
+    isStoreInventory: false,
     createdAt: "2026-11-22T11:00:00.000Z",
   },
   {
@@ -42,14 +52,18 @@ export const INITIAL_REPAIRS: RepairJob[] = [
     intakeGrossWeight: 4.82,
     intakeNetWeight: 4.82,
     conditionNotes: "Center prong loose, rhodium plating worn off, size needs stretching to size 14.",
+    agreedServices: "Re-tip center prongs, stretch ring to size 14, full white rhodium polish",
     repairType: "resizing",
     estimatedCharges: 1200,
     metalAddedGrams: 0,
     metalCost: 0,
     finalCharges: 1200,
+    advancePaid: 0,
     assignedKarigarName: "Shyamal Da",
     expectedDeliveryDate: "2026-11-26",
     status: "in_repair",
+    custodyType: "CUSTOMER_OWNED",
+    isStoreInventory: false,
     createdAt: "2026-11-23T14:30:00.000Z",
   },
 ];
@@ -64,14 +78,18 @@ export const INITIAL_BOOKINGS: CustomBookingOrder[] = [
     category: "Necklace",
     targetWeightGrams: 52.0,
     purity: "22K (916)",
+    pricingPolicy: "LOCKED_RATE",
     agreedRateMode: "rate_fixed_at_booking",
     fixedGoldRate: 150000,
     estimatedTotal: 395000,
     advanceReceivedAmount: 75000,
+    refundedAmount: 0,
     advancePaymentMode: "UPI",
     dueDate: "2026-12-05",
     status: "in_crafting",
     notes: "Wedding date 10th Dec. Red enamel meenakari on rim.",
+    custodyType: "CUSTOMER_OWNED",
+    isStoreInventory: false,
     createdAt: "2026-11-20T10:00:00.000Z",
   },
 ];
@@ -172,21 +190,29 @@ export function createRepairJob(input: CreateRepairInput, tenantId?: string): Re
   const newRepair: RepairJob = {
     id: `rep-${Date.now()}`,
     repairNumber,
+    customerId: input.customerId,
     customerName: input.customerName.trim(),
     customerPhone: input.customerPhone.trim(),
+    customerEmail: input.customerEmail?.trim() || undefined,
     ornamentDescription: input.ornamentDescription.trim(),
     metal: input.metal,
     intakeGrossWeight: input.intakeGrossWeight,
     intakeNetWeight: input.intakeNetWeight,
     conditionNotes: input.conditionNotes.trim(),
+    agreedServices: input.agreedServices?.trim() || undefined,
+    intakePhotos: normalizeIntakePhotos(input.intakePhotos),
     repairType: input.repairType,
     estimatedCharges: input.estimatedCharges,
     metalAddedGrams: input.metalAddedGrams || 0,
     metalCost,
     finalCharges,
+    advancePaid: input.advancePaid ?? 0,
     assignedKarigarName: input.assignedKarigarName?.trim() || undefined,
     expectedDeliveryDate: input.expectedDeliveryDate,
     status: "received",
+    custodyType: "CUSTOMER_OWNED",
+    isStoreInventory: false,
+    notificationConsent: input.notificationConsent,
     createdAt: new Date().toISOString(),
   };
 
@@ -205,13 +231,33 @@ export function updateRepairStatus(
 
   const updated = repairs.map((r) => {
     if (r.id === input.repairId) {
+      let nextStatus = r.status;
+      if (input.status) {
+        const checked = assertValidRepairTransition(r.status, input.status);
+        nextStatus = checked.persistedStatus;
+      }
       updatedRepair = {
         ...r,
-        status: input.status,
+        status: nextStatus,
         deliveredGrossWeight: input.deliveredGrossWeight ?? r.deliveredGrossWeight,
         finalCharges: input.finalCharges ?? r.finalCharges,
+        conditionNotes: input.conditionNotes ?? r.conditionNotes,
+        agreedServices: input.agreedServices ?? r.agreedServices,
+        intakePhotos:
+          input.intakePhotos !== undefined
+            ? normalizeIntakePhotos(input.intakePhotos)
+            : r.intakePhotos,
         deliveryNotes: input.deliveryNotes ?? r.deliveryNotes,
-        deliveredAt: input.status === "delivered" ? nowStr : r.deliveredAt,
+        cancelReason:
+          nextStatus === "cancelled"
+            ? input.cancelReason?.trim() || "Cancelled by showroom"
+            : r.cancelReason,
+        cancelledAt: nextStatus === "cancelled" ? nowStr : r.cancelledAt,
+        refundedAmount:
+          nextStatus === "cancelled"
+            ? input.refundAmount ?? r.advancePaid ?? 0
+            : r.refundedAmount,
+        deliveredAt: nextStatus === "delivered" ? nowStr : r.deliveredAt,
       };
       return updatedRepair;
     }
@@ -231,25 +277,37 @@ export function createBookingOrder(
   const existing = getSavedBookings(tenantId);
   const nextNum = existing.length + 1;
   const bookingNumber = `ORD-2026-${String(nextNum).padStart(3, "0")}`;
+  const policy = resolveBookingPricingPolicy({
+    pricingPolicy: input.pricingPolicy,
+    agreedRateMode: input.agreedRateMode,
+    fixedGoldRate: input.fixedGoldRate,
+  });
 
   const newBooking: CustomBookingOrder = {
     id: `book-${Date.now()}`,
     bookingNumber,
+    customerId: input.customerId,
     customerName: input.customerName.trim(),
     customerPhone: input.customerPhone.trim(),
+    customerEmail: input.customerEmail?.trim() || undefined,
     title: input.title.trim(),
     category: input.category,
     targetWeightGrams: input.targetWeightGrams,
     purity: input.purity,
-    agreedRateMode: input.agreedRateMode,
-    fixedGoldRate: input.fixedGoldRate,
+    pricingPolicy: policy.pricingPolicy,
+    agreedRateMode: policy.agreedRateMode,
+    fixedGoldRate: policy.lockedGoldRatePer10g ?? undefined,
     estimatedTotal: input.estimatedTotal,
     advanceReceivedAmount: input.advanceReceivedAmount,
+    refundedAmount: 0,
     advancePaymentMode: input.advancePaymentMode,
     oldGoldWeightCredit: input.oldGoldWeightCredit,
     dueDate: input.dueDate,
     status: "booked",
     notes: input.notes?.trim() || undefined,
+    custodyType: "CUSTOMER_OWNED",
+    isStoreInventory: false,
+    notificationConsent: input.notificationConsent,
     createdAt: new Date().toISOString(),
   };
 
@@ -261,7 +319,8 @@ export function createBookingOrder(
 export function updateBookingStatus(
   bookingId: string,
   status: BookingStatus,
-  tenantId?: string
+  tenantId?: string,
+  extra?: { cancelReason?: string; refundAmount?: number; paymentAmount?: number }
 ): CustomBookingOrder | null {
   const bookings = getSavedBookings(tenantId);
   let updatedBooking: CustomBookingOrder | null = null;
@@ -269,10 +328,25 @@ export function updateBookingStatus(
 
   const updated = bookings.map((b) => {
     if (b.id === bookingId) {
+      const checked = assertValidBookingTransition(b.status, status);
       updatedBooking = {
         ...b,
-        status,
-        completedAt: status === "delivered" || status === "ready" ? nowStr : b.completedAt,
+        status: checked.toStage,
+        advanceReceivedAmount:
+          checked.toStage !== "cancelled" && extra?.paymentAmount && extra.paymentAmount > 0
+            ? b.advanceReceivedAmount + extra.paymentAmount
+            : b.advanceReceivedAmount,
+        cancelReason:
+          checked.toStage === "cancelled"
+            ? extra?.cancelReason?.trim() || "Cancelled by showroom"
+            : b.cancelReason,
+        cancelledAt: checked.toStage === "cancelled" ? nowStr : b.cancelledAt,
+        refundedAmount:
+          checked.toStage === "cancelled"
+            ? extra?.refundAmount ?? b.advanceReceivedAmount
+            : b.refundedAmount,
+        completedAt:
+          checked.toStage === "delivered" || checked.toStage === "ready" ? nowStr : b.completedAt,
       };
       return updatedBooking;
     }

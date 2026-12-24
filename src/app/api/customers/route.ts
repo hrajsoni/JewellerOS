@@ -1,42 +1,72 @@
-import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { mapDbCustomer } from "@/lib/prismaMappers";
 import { ensureBusinessRecord, normalizeGstin, postBalancedJournalEntry } from "@/lib/prismaBusinessHelper";
-import { resolveRequestBusinessId, requirePermission, authErrorResponse } from "@/lib/authSessionHelper";
+import { resolveRequestBusinessId, requirePermission } from "@/lib/authSessionHelper";
 import { checkFeatureAccess } from "@/lib/entitlements/service";
+import {
+  ApiContractError,
+  CustomerCreateSchema,
+  CustomerLedgerPatchSchema,
+  PaginationQuerySchema,
+  apiErrorResponse,
+  apiSuccessResponse,
+  getOrCreateRequestId,
+  parseJsonBody,
+  parseQueryParams,
+  validateWithSchema,
+} from "@/lib/api/contracts";
 
 export async function GET(request: Request) {
+  const requestId = getOrCreateRequestId(request);
   try {
+    const query = parseQueryParams(request, PaginationQuerySchema);
     const tenantId = await resolveRequestBusinessId(request);
 
     const customers = await prisma.customer.findMany({
       where: { businessId: tenantId },
       include: { _count: { select: { invoices: true } } },
       orderBy: { createdAt: "desc" },
-      take: 500,
+      take: query.limit ?? 500,
+      ...(query.offset !== undefined
+        ? { skip: query.offset }
+        : query.page !== undefined
+          ? { skip: (query.page - 1) * (query.limit ?? 500) }
+          : {}),
     });
 
-    return NextResponse.json({
-      success: true,
-      customers: customers.map(mapDbCustomer),
-    });
-  } catch (error) {
-    const authErr = authErrorResponse(error);
-    if (authErr) return authErr;
-    return NextResponse.json(
-      { error: "Failed to fetch customers.", details: String(error) },
-      { status: 500 }
+    return apiSuccessResponse(
+      { customers: customers.map(mapDbCustomer) },
+      { requestId }
     );
+  } catch (error) {
+    return apiErrorResponse(error, requestId, {
+      route: "GET /api/customers",
+      fallbackMessage: "Failed to fetch customers.",
+    });
   }
 }
 
 export async function POST(request: Request) {
+  const requestId = getOrCreateRequestId(request);
   try {
-    const body = await request.json();
-    const resolvedBusinessId = await resolveRequestBusinessId(request, body);
+    const rawBody = await parseJsonBody(request);
+    const resolvedBusinessId = await resolveRequestBusinessId(request, rawBody);
+    const businessId =
+      typeof rawBody.businessId === "string" && rawBody.businessId.trim()
+        ? rawBody.businessId.trim()
+        : resolvedBusinessId;
+
+    const access = await checkFeatureAccess(businessId, "module.customers");
+    if (!access.allowed) {
+      throw new ApiContractError(
+        "ENTITLEMENT_RESTRICTED",
+        access.reason || "Customers module restricted."
+      );
+    }
+
+    const body = validateWithSchema(CustomerCreateSchema, rawBody);
     const {
-      businessId = resolvedBusinessId,
       name,
       phone,
       email,
@@ -46,91 +76,78 @@ export async function POST(request: Request) {
       panNumber,
     } = body;
 
-    const access = await checkFeatureAccess(businessId, "module.customers");
-    if (!access.allowed) {
-      return NextResponse.json({ error: access.reason || "Customers module restricted." }, { status: 403 });
-    }
-
-    if (!name || !phone) {
-      return NextResponse.json({ error: "Customer name and phone are required." }, { status: 400 });
-    }
-
     await ensureBusinessRecord(businessId);
 
     const customer = await prisma.customer.upsert({
       where: {
         businessId_phone: {
           businessId,
-          phone: String(phone).trim(),
+          phone: phone.trim(),
         },
       },
       update: {
-        name: String(name).trim().slice(0, 100),
+        name: name.trim().slice(0, 100),
         email: email || undefined,
-        city: city ? String(city).trim().slice(0, 50) : undefined,
+        city: city ? city.trim().slice(0, 50) : undefined,
         address: address || undefined,
         gstin: normalizeGstin(gstin),
         panNumber: panNumber || undefined,
       },
       create: {
         businessId,
-        name: String(name).trim().slice(0, 100),
-        phone: String(phone).trim().slice(0, 20),
+        name: name.trim().slice(0, 100),
+        phone: phone.trim().slice(0, 20),
         email: email || undefined,
-        city: city ? String(city).trim().slice(0, 50) : undefined,
+        city: city ? city.trim().slice(0, 50) : undefined,
         address: address || undefined,
         gstin: normalizeGstin(gstin),
         panNumber: panNumber || undefined,
       },
     });
 
-    return NextResponse.json({ success: true, customer: mapDbCustomer(customer) }, { status: 201 });
-  } catch (error) {
-    const authRes = authErrorResponse(error);
-    if (authRes) return authRes;
-    return NextResponse.json(
-      { error: "Failed to save customer.", details: String(error) },
-      { status: 500 }
+    return apiSuccessResponse(
+      { customer: mapDbCustomer(customer) },
+      { status: 201, requestId }
     );
+  } catch (error) {
+    return apiErrorResponse(error, requestId, {
+      route: "POST /api/customers",
+      fallbackMessage: "Failed to save customer.",
+    });
   }
 }
 
 export async function PATCH(request: Request) {
+  const requestId = getOrCreateRequestId(request);
   try {
-    const body = await request.json();
-    const session = await requirePermission(request, "MANAGE_CUSTOMERS", body);
+    const rawBody = await parseJsonBody(request);
+    const session = await requirePermission(request, "MANAGE_CUSTOMERS", rawBody);
     const businessId = session.businessId;
-    const {
-      customerId,
-      customerPhone,
-      customerName,
-      paymentAmount = 0,
-      entryType = "collect_udhar",
-      method = "Cash",
-      notes,
-      idempotencyKey,
-    } = body;
 
-    const validEntryTypes = ["collect_udhar", "record_advance", "add_udhar", "credit_adjustment"];
-    if (!validEntryTypes.includes(entryType)) {
-      return NextResponse.json({ error: `Unsupported customer entryType '${entryType}'.` }, { status: 400 });
-    }
-    if (entryType === "credit_adjustment") {
-      await requirePermission(request, "MANAGE_EMPLOYEES", body);
+    if (rawBody.entryType === "credit_adjustment") {
+      await requirePermission(request, "MANAGE_EMPLOYEES", rawBody);
     }
 
     const access = await checkFeatureAccess(businessId, "module.customers");
     if (!access.allowed) {
-      return NextResponse.json({ error: access.reason || "Customers module restricted." }, { status: 403 });
-    }
-
-    const amt = Number(paymentAmount);
-    if ((!customerId && !customerPhone) || !amt || amt <= 0) {
-      return NextResponse.json(
-        { error: "customerId or customerPhone and positive paymentAmount required." },
-        { status: 400 }
+      throw new ApiContractError(
+        "ENTITLEMENT_RESTRICTED",
+        access.reason || "Customers module restricted."
       );
     }
+
+    const body = validateWithSchema(CustomerLedgerPatchSchema, rawBody);
+    const {
+      customerId,
+      customerPhone,
+      customerName,
+      paymentAmount,
+      entryType,
+      notes,
+      idempotencyKey,
+    } = body;
+    const method = body.method || "Cash";
+    const amt = paymentAmount;
 
     await ensureBusinessRecord(businessId);
 
@@ -179,7 +196,7 @@ export async function PATCH(request: Request) {
       }
 
       if (!existing) {
-        throw new Error("Customer record not found in database.");
+        throw new Error("NOT_FOUND: Customer record not found in database.");
       }
 
       const currentDue = Number(existing.outstandingDue || 0);
@@ -209,12 +226,16 @@ export async function PATCH(request: Request) {
         ? "1020"
         : "1010";
 
+      const branchId = session.branchId ?? null;
       const voucherNumber = `VCH-CUST-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
       if (isCharge) {
         await postBalancedJournalEntry(tx, businessId, {
           voucherNumber,
           description: `Customer Udhar added for ${existing.name}`,
           date: new Date(),
+          branchId,
+          transactionType: "CUSTOMER_UDHAR",
+          createdById: session.id,
           lines: [
             { accountCode: "1050", debit: amt, credit: 0 },
             { accountCode: "3010", debit: 0, credit: amt },
@@ -225,6 +246,9 @@ export async function PATCH(request: Request) {
           voucherNumber,
           description: `Customer Advance received from ${existing.name} via ${method}`,
           date: new Date(),
+          branchId,
+          transactionType: "CUSTOMER_ADVANCE",
+          createdById: session.id,
           lines: [
             { accountCode: acctCode, debit: amt, credit: 0 },
             { accountCode: "2030", debit: 0, credit: amt },
@@ -235,6 +259,9 @@ export async function PATCH(request: Request) {
           voucherNumber,
           description: `Customer Credit Adjustment for ${existing.name}`,
           date: new Date(),
+          branchId,
+          transactionType: "CUSTOMER_ADJUSTMENT",
+          createdById: session.id,
           lines: [
             { accountCode: "3010", debit: amt, credit: 0 },
             { accountCode: "1050", debit: 0, credit: amt },
@@ -245,6 +272,9 @@ export async function PATCH(request: Request) {
           voucherNumber,
           description: `Customer Udhar collection from ${existing.name} via ${method}`,
           date: new Date(),
+          branchId,
+          transactionType: "CUSTOMER_RECEIPT",
+          createdById: session.id,
           lines: [
             { accountCode: acctCode, debit: amt, credit: 0 },
             { accountCode: "1050", debit: 0, credit: amt },
@@ -273,20 +303,11 @@ export async function PATCH(request: Request) {
       return cust;
     });
 
-    return NextResponse.json({ success: true, customer: mapDbCustomer(updated) });
-  } catch (error: any) {
-    const authRes = authErrorResponse(error);
-    if (authRes) return authRes;
-    const msg = error?.message || "";
-    if (msg.startsWith("DUPLICATE_SUBMISSION:")) {
-      return NextResponse.json({ error: msg }, { status: 409 });
-    }
-    if (msg.startsWith("OVERPAYMENT_CONFLICT:")) {
-      return NextResponse.json({ error: msg }, { status: 400 });
-    }
-    return NextResponse.json(
-      { error: "Failed to update customer balance.", details: String(error) },
-      { status: 500 }
-    );
+    return apiSuccessResponse({ customer: mapDbCustomer(updated) }, { requestId });
+  } catch (error) {
+    return apiErrorResponse(error, requestId, {
+      route: "PATCH /api/customers",
+      fallbackMessage: "Failed to update customer balance.",
+    });
   }
 }

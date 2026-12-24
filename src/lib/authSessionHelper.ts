@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { ROLE_PERMISSIONS, getPermissionsListForRole } from "@/modules/auth/permissions";
 import type { PermissionKey, RoleType } from "@/modules/auth/types";
+import { assertSameOriginMutation, computeCredentialDigest } from "@/lib/security/hardening";
 
 export interface ResolvedUserSession {
   id?: string;
@@ -14,6 +15,7 @@ export interface ResolvedUserSession {
   fullName?: string;
   email?: string;
   phone?: string;
+  credDigest?: string;
   iat?: number;
   exp?: number;
 }
@@ -152,7 +154,12 @@ export async function requireMerchantSession(
 
   const authTenant = session.businessId.trim();
 
-  // If session carries user ID, re-verify active status and role in database
+  const originCheck = assertSameOriginMutation(request);
+  if (!originCheck.ok) {
+    throw new Error(`Security Exception: ${originCheck.reason}`);
+  }
+
+  // If session carries user ID, re-verify active status, credential digest, and role in database
   if (session.id) {
     let lastError: unknown;
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -165,6 +172,7 @@ export async function requireMerchantSession(
             role: true,
             businessId: true,
             branchId: true,
+            passwordHash: true,
             branch: { select: { name: true } },
           },
         });
@@ -173,6 +181,16 @@ export async function requireMerchantSession(
         }
         if (dbUser.businessId !== authTenant) {
           throw new Error("Security Exception: Tenant mismatch between user session and database.");
+        }
+        if (session.credDigest && dbUser.passwordHash) {
+          const expectedDigest = computeCredentialDigest({
+            passwordHash: dbUser.passwordHash,
+            role: dbUser.role,
+            isActive: dbUser.isActive,
+          });
+          if (session.credDigest !== expectedDigest) {
+            throw new Error("Security Exception: Session revoked due to credential or role update.");
+          }
         }
         session.role = dbUser.role;
         session.branchId = dbUser.branchId ?? null;

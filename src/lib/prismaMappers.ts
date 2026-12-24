@@ -9,7 +9,7 @@ import {
   PaymentRecord,
 } from "../modules/invoicing/types";
 import { Customer } from "../modules/customers/types";
-import { GirviLoan, GirviStatus } from "../modules/girvi/types";
+import { GirviLoan, GirviPaymentRecord, GirviStatus } from "../modules/girvi/types";
 import {
   Karigar,
   KarigarTransaction,
@@ -442,6 +442,26 @@ export function mapDbGirviLoan(g: any): GirviLoan {
     packetNumber: g.packetNumber,
     safeLocation: g.safeLocation,
     notes: g.notes || undefined,
+    payments: Array.isArray(g.payments)
+      ? g.payments.map(
+          (p: any): GirviPaymentRecord => ({
+            id: p.id,
+            loanId: p.girviLoanId || g.id,
+            loanNumber: g.loanNumber,
+            date: p.paidAt ? new Date(p.paidAt).toISOString() : new Date().toISOString(),
+            type: Number(p.principalPaid || 0) > 0 ? "principal" : "interest",
+            amount: Number((num(p.principalPaid) + num(p.interestPaid)).toFixed(2)),
+            paymentMethod:
+              p.paymentMode === "UPI"
+                ? "UPI"
+                : String(p.paymentMode || "").toLowerCase().includes("bank")
+                ? "Bank"
+                : "Cash",
+            receiptNumber: p.voucherNumber || p.id.slice(0, 10),
+            notes: p.notes || undefined,
+          })
+        )
+      : undefined,
   };
 }
 

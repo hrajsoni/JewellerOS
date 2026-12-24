@@ -60,10 +60,8 @@ test.describe("PUB-001 / AUTH-001 / AUTH-002: Public Pages & New Merchant Onboar
         data: { codeHash: await bcrypt.hash(testOtpCode, 8) },
       });
 
-      await page.getByPlaceholder("123456").fill(testOtpCode);
-
       const registerResPromise = page.waitForResponse((res) => res.url().includes("/api/auth/register"));
-      await page.getByRole("button", { name: /Verify & Launch Showroom/i }).click();
+      await page.getByRole("textbox", { name: "Verification code" }).fill(testOtpCode);
       const regRes = await registerResPromise;
       expect([200, 201]).toContain(regRes.status());
 

@@ -1,6 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import { ensureCiFixtures } from "./helpers/ciFixtures";
 import prisma from "../src/lib/prisma";
 import {
   signUserSession,
@@ -32,6 +33,7 @@ describe("Milestone 9: Production Readiness & End-to-End SaaS Acceptance", () =>
   let adminId: string;
 
   before(async () => {
+    await ensureCiFixtures();
     // 1. Fetch plans
     const [starter, growth, enterprise] = await Promise.all([
       prisma.plan.findUnique({ where: { slug: "starter" } }),

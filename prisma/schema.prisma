@@ -62,6 +62,16 @@ model Business {
   subscriptions          BusinessSubscription[]
   entitlementOverrides   EntitlementOverride[]
   usageCounters          UsageCounter[]
+  metalCustodyMovements  MetalCustodyMovement[]
+  stockAuditSessions     StockAuditSession[]
+  bankStatementLines     BankStatementLine[]
+  approvalPolicies       ApprovalPolicy[]
+  approvalRequests       ApprovalRequest[]
+  customerFollowUps      CustomerFollowUp[]
+  loyaltyTransactions    LoyaltyPointTransaction[]
+  shareableCatalogues    ShareableCatalogue[]
+  catalogueEnquiries     CatalogueEnquiry[]
+  karigarPortalTokens    KarigarPortalToken[]
 
   @@map("businesses")
 }
@@ -250,6 +260,9 @@ model Product {
 
   @@index([businessId, category])
   @@index([businessId, productCode])
+  // Phase 4B: Accelerate metal + purity catalog filtering and category + metal facet joins
+  @@index([businessId, metal, defaultPurity])
+  @@index([businessId, category, metal])
   @@map("products")
 }
 
@@ -310,8 +323,21 @@ model StockItem {
   barcodeTags     BarcodeTag[]
 
   @@index([businessId, status])
+  // Enforces tenant-scoped barcode uniqueness & powers O(log N) exact barcode fast lookup
   @@unique([businessId, barcode])
   @@index([businessId, variantId])
+  // Phase 4B: Branch-scoped status filtering & DB groupBy aggregations
+  @@index([businessId, status, branchId])
+  // Phase 4B: Metal + purity faceted filtering & DB groupBy([metal, purityKey])
+  @@index([businessId, metal, purityKey])
+  // Phase 4B: Product category facet aggregation & product-level stock availability
+  @@index([businessId, productId, status])
+  // Phase 4B: Stable default pagination sort (dateAcquired DESC, id DESC) without full-table sort
+  @@index([businessId, dateAcquired(sort: Desc), id(sort: Desc)])
+  // Phase 4B: Tenant-scoped SKU, tray/vault location, and netWeight range queries
+  @@index([businessId, sku])
+  @@index([businessId, trayLocation])
+  @@index([businessId, netWeight])
   @@map("stock_items")
 }
 
@@ -393,8 +419,10 @@ enum SyncStatus {
 model OfflineOutboxMutation {
   id             String     @id @default(cuid())
   businessId     String
+  branchId       String?
   deviceId       String     @db.VarChar(50)
-  idempotencyKey String     @unique @db.VarChar(100)
+  idempotencyKey String     @db.VarChar(100)
+  requestHash    String?    @db.VarChar(64)
   mutationType   String     @db.VarChar(50)
   payload        Json
   status         SyncStatus @default(QUEUED)
@@ -404,6 +432,7 @@ model OfflineOutboxMutation {
   createdAt      DateTime   @default(now()) @db.Timestamptz
   updatedAt      DateTime   @updatedAt @db.Timestamptz
 
+  @@unique([businessId, idempotencyKey])
   @@index([businessId, status])
   @@index([deviceId, createdAt])
   @@map("offline_outbox_mutations")
@@ -474,6 +503,10 @@ model Invoice {
   netPayable       Decimal       @db.Decimal(12, 2)
   totalPaid        Decimal       @db.Decimal(12, 2)
   balanceDue       Decimal       @default(0) @db.Decimal(12, 2)
+  idempotencyKey   String?       @db.VarChar(100)
+  requestHash      String?       @db.VarChar(64)
+  rateSnapshot     Json?
+  pricingPolicy    String?       @db.VarChar(40)
   createdById      String?
   createdAt        DateTime      @default(now()) @db.Timestamptz
 
@@ -484,7 +517,16 @@ model Invoice {
   payments         Payment[]
 
   @@unique([businessId, invoiceNumber])
+  @@unique([businessId, idempotencyKey])
   @@index([businessId, invoiceDate(sort: Desc)])
+  // Phase 4B: Branch-scoped invoice register pagination & daily closing queries
+  @@index([businessId, branchId, invoiceDate(sort: Desc)])
+  // Phase 4B: Status-scoped GST & billing ledger queries ordered newest-first
+  @@index([businessId, status, invoiceDate(sort: Desc)])
+  // Phase 4B: Customer purchase history & outstanding ledger lookups
+  @@index([businessId, customerId, invoiceDate(sort: Desc)])
+  // Phase 4B: Fast POS lookup by customer phone
+  @@index([businessId, customerPhone])
   @@map("invoices")
 }
 
@@ -537,25 +579,33 @@ model Payment {
 // ==========================================
 
 model Customer {
-  id             String      @id @default(cuid())
-  businessId     String
-  name           String      @db.VarChar(100)
-  phone          String      @db.VarChar(20)
-  email          String?     @db.VarChar(100)
-  city           String      @default("Jaipur") @db.VarChar(50)
-  address        String?     @db.Text
-  gstin          String?     @db.VarChar(15)
-  panNumber      String?     @db.VarChar(10)
-  totalPurchased Decimal     @default(0) @db.Decimal(12, 2)
-  outstandingDue Decimal     @default(0) @db.Decimal(12, 2)
-  loyaltyPoints  Int         @default(0)
-  createdAt      DateTime    @default(now()) @db.Timestamptz
+  id               String                    @id @default(cuid())
+  businessId       String
+  name             String                    @db.VarChar(100)
+  phone            String                    @db.VarChar(20)
+  email            String?                   @db.VarChar(100)
+  city             String                    @default("Jaipur") @db.VarChar(50)
+  address          String?                   @db.Text
+  gstin            String?                   @db.VarChar(15)
+  panNumber        String?                   @db.VarChar(10)
+  totalPurchased   Decimal                   @default(0) @db.Decimal(12, 2)
+  outstandingDue   Decimal                   @default(0) @db.Decimal(12, 2)
+  loyaltyPoints    Int                       @default(0)
+  birthDate        DateTime?                 @db.Timestamptz
+  anniversaryDate  DateTime?                 @db.Timestamptz
+  marketingConsent Boolean                   @default(false)
+  consentUpdatedAt DateTime?                 @db.Timestamptz
+  isMerged         Boolean                   @default(false)
+  mergedIntoId     String?                   @db.VarChar(100)
+  createdAt        DateTime                  @default(now()) @db.Timestamptz
 
-  business       Business    @relation(fields: [businessId], references: [id], onDelete: Restrict)
-  invoices       Invoice[]
-  girviLoans     GirviLoan[]
-  repairs        RepairJob[]
-  bookings       CustomBookingOrder[]
+  business         Business                  @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  invoices         Invoice[]
+  girviLoans       GirviLoan[]
+  repairs          RepairJob[]
+  bookings         CustomBookingOrder[]
+  followUps        CustomerFollowUp[]
+  loyaltyHistory   LoyaltyPointTransaction[]
 
   @@unique([businessId, phone])
   @@map("customers")
@@ -602,6 +652,8 @@ model PurchaseInvoice {
   balanceDue     Decimal        @default(0) @db.Decimal(12, 2)
   paymentMethod  String         @default("Cash") @db.VarChar(30)
   status         String         @default("paid") @db.VarChar(20)
+  inputTaxEligible Boolean      @default(true)
+  documentUrl    String?        @db.Text
   idempotencyKey String?        @db.VarChar(100)
   voucherNumber  String?        @db.VarChar(50)
   createdById    String?
@@ -647,6 +699,9 @@ model SupplierPayment {
   date           DateTime  @default(now()) @db.Timestamptz
   notes          String?   @db.Text
   voucherNumber  String?   @db.VarChar(50)
+  status         String    @default("POSTED") @db.VarChar(20)
+  reversedById   String?
+  reversedAt     DateTime? @db.Timestamptz
   idempotencyKey String?   @db.VarChar(100)
   createdById    String?
 
@@ -759,18 +814,24 @@ enum KarigarTxnType {
   ISSUE_METAL
   RECEIVE_ORNAMENT
   PAY_LABOUR
+  RETURN_SCRAP
+  WASTAGE_ADJUSTMENT
 }
 
 model KarigarTransaction {
-  id              String         @id @default(cuid())
-  karigarId       String
-  type            KarigarTxnType
-  date            DateTime       @default(now()) @db.Timestamptz
-  metal           MetalType
-  grossWeight     Decimal?       @db.Decimal(10, 3)
-  netWeight       Decimal?       @db.Decimal(10, 3)
-  fineWeightDelta Decimal        @default(0) @db.Decimal(10, 3)
-  ornamentName    String?        @db.VarChar(100)
+  id                  String         @id @default(cuid())
+  karigarId           String
+  jobCardId           String?
+  type                KarigarTxnType
+  date                DateTime       @default(now()) @db.Timestamptz
+  metal               MetalType
+  grossWeight         Decimal?       @db.Decimal(10, 3)
+  netWeight           Decimal?       @db.Decimal(10, 3)
+  fineWeightDelta     Decimal        @default(0) @db.Decimal(10, 3)
+  wastageGrams        Decimal?       @db.Decimal(10, 3)
+  wastageApprovedById String?
+  huid                String?        @db.VarChar(20)
+  ornamentName        String?        @db.VarChar(100)
   labourAmount    Decimal?       @db.Decimal(10, 2)
   paymentAmount   Decimal?       @db.Decimal(10, 2)
   paymentMode     String?        @db.VarChar(30)
@@ -801,8 +862,9 @@ model JobCard {
   targetGrossWeight     Decimal   @db.Decimal(10, 3)
   targetNetWeight       Decimal   @db.Decimal(10, 3)
   purity                String    @db.VarChar(10)
-  issuedFineWeightGrams Decimal   @default(0) @db.Decimal(10, 3)
-  expectedDeliveryDate  DateTime  @db.Timestamptz
+  issuedFineWeightGrams   Decimal   @default(0) @db.Decimal(10, 3)
+  returnedFineWeightGrams Decimal   @default(0) @db.Decimal(10, 3)
+  expectedDeliveryDate    DateTime  @db.Timestamptz
   status                String    @default("created") @db.VarChar(30)
   labourRate            Decimal   @db.Decimal(10, 2)
   labourType            String    @default("per_gram") @db.VarChar(20)
@@ -843,11 +905,13 @@ model GirviLoan {
   startDate           DateTime          @default(now()) @db.Timestamptz
   dueDate             DateTime          @db.Timestamptz
   principalAmount     Decimal           @db.Decimal(12, 2)
-  monthlyInterestRate Decimal           @db.Decimal(5, 2)
-  durationMonths      Int               @default(6)
-  status              GirviStatus       @default(ACTIVE)
-  settledDate         DateTime?         @db.Timestamptz
-  principalRepaid     Decimal           @default(0) @db.Decimal(12, 2)
+  monthlyInterestRate     Decimal           @db.Decimal(5, 2)
+  interestPolicy          String            @default("SIMPLE_MONTHLY") @db.VarChar(30)
+  durationMonths          Int               @default(6)
+  status                  GirviStatus       @default(ACTIVE)
+  settledDate             DateTime?         @db.Timestamptz
+  releaseAuthorizedById   String?
+  principalRepaid         Decimal           @default(0) @db.Decimal(12, 2)
   totalInterestPaid   Decimal           @default(0) @db.Decimal(12, 2)
   notes               String?           @db.Text
 
@@ -917,6 +981,9 @@ model RepairJob {
   ornamentName        String           @db.VarChar(150)
   intakeGrossWeight   Decimal          @db.Decimal(10, 3)
   problemDescription  String           @db.Text
+  conditionNotes      String?          @db.Text
+  agreedServices      String?          @db.Text
+  intakePhotosJson    Json?
   estimatedCost       Decimal          @db.Decimal(10, 2)
   finalCost           Decimal?         @db.Decimal(10, 2)
   advancePaid         Decimal          @default(0) @db.Decimal(10, 2)
@@ -924,6 +991,8 @@ model RepairJob {
   intakeDate          DateTime         @default(now()) @db.Timestamptz
   deliveryPromiseDate DateTime         @db.Timestamptz
   deliveredAt         DateTime?        @db.Timestamptz
+  trackingTokenHash   String?          @unique @db.VarChar(64)
+  publicNotes         String?          @db.Text
 
   business            Business         @relation(fields: [businessId], references: [id], onDelete: Restrict)
   customer            Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
@@ -944,10 +1013,15 @@ model CustomBookingOrder {
   targetGrossWeight    Decimal          @db.Decimal(10, 3)
   purity               String           @db.VarChar(10)
   lockedGoldRatePer10g Decimal?         @db.Decimal(12, 2)
+  pricingPolicy        String           @default("LOCKED_RATE") @db.VarChar(30)
   advanceAmountPaid    Decimal          @db.Decimal(12, 2)
+  refundedAmount       Decimal          @default(0) @db.Decimal(12, 2)
   estimatedTotalAmount Decimal          @db.Decimal(12, 2)
   deliveryPromiseDate  DateTime         @db.Timestamptz
   status               String           @default("placed") @db.VarChar(30)
+  cancelledAt          DateTime?        @db.Timestamptz
+  cancelReason         String?          @db.Text
+  finalInvoiceId       String?
   createdAt            DateTime         @default(now()) @db.Timestamptz
 
   business             Business         @relation(fields: [businessId], references: [id], onDelete: Restrict)
@@ -1088,6 +1162,9 @@ model Account {
 model JournalEntry {
   id              String        @id @default(cuid())
   businessId      String
+  branchId        String?
+  branchScopeKey  String        @default("HEAD_OFFICE") @db.VarChar(60)
+  transactionType String?       @db.VarChar(40)
   voucherNumber   String        @db.VarChar(50)
   date            DateTime      @default(now()) @db.Timestamptz
   description     String        @db.Text
@@ -1103,6 +1180,7 @@ model JournalEntry {
   @@unique([businessId, voucherNumber])
   @@unique([businessId, idempotencyKey])
   @@index([businessId, date(sort: Desc)])
+  @@index([businessId, branchScopeKey, date(sort: Desc)])
   @@map("journal_entries")
 }
 
@@ -1120,20 +1198,25 @@ model JournalLine {
 }
 
 model ShopExpense {
-  id             String   @id @default(cuid())
+  id             String    @id @default(cuid())
   businessId     String
-  category       String   @db.VarChar(100)
-  amount         Decimal  @db.Decimal(10, 2)
-  paymentMode    String   @db.VarChar(30)
-  paidTo         String   @db.VarChar(100)
-  voucherNumber  String?  @db.VarChar(50)
-  date           DateTime @default(now()) @db.Timestamptz
-  notes          String?  @db.Text
-  recordedBy     String   @db.VarChar(100)
-  idempotencyKey String?  @db.VarChar(100)
+  branchId       String?
+  branchScopeKey String    @default("HEAD_OFFICE") @db.VarChar(60)
+  category       String    @db.VarChar(100)
+  amount         Decimal   @db.Decimal(10, 2)
+  paymentMode    String    @db.VarChar(30)
+  paidTo         String    @db.VarChar(100)
+  voucherNumber  String?   @db.VarChar(50)
+  date           DateTime  @default(now()) @db.Timestamptz
+  notes          String?   @db.Text
+  recordedBy     String    @db.VarChar(100)
+  status         String    @default("POSTED") @db.VarChar(20)
+  reversedById   String?
+  reversedAt     DateTime? @db.Timestamptz
+  idempotencyKey String?   @db.VarChar(100)
   createdById    String?
 
-  business       Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  business       Business  @relation(fields: [businessId], references: [id], onDelete: Restrict)
 
   @@unique([businessId, idempotencyKey])
   @@map("shop_expenses")
@@ -1496,4 +1579,407 @@ model PlatformOutboxEvent {
   @@index([status, createdAt])
   @@index([businessId, eventType])
   @@map("platform_outbox_events")
+}
+
+// ==========================================
+// 13. PHASE 5: METAL CUSTODY LEDGER & PHYSICAL STOCK AUDIT
+// ==========================================
+
+enum MetalCustodyLocation {
+  VAULT
+  SHOWCASE
+  KARIGAR
+  GIRVI_CUSTODY
+  REPAIR_BENCH
+  WHOLESALE_MEMO
+  MELTING_SCRAP
+  EXTERNAL_SOLD
+  SUPPLIER_RETURNED
+}
+
+enum MetalOwnershipType {
+  BUSINESS_OWNED
+  CUSTOMER_OWNED
+}
+
+enum MetalMovementKind {
+  INWARD
+  TRANSFER
+  KARIGAR_ISSUE
+  KARIGAR_RETURN
+  SCRAP_CONVERSION
+  SALE
+  SALES_RETURN
+  OLD_GOLD_INTAKE
+  GIRVI_PLEDGE_IN
+  GIRVI_PLEDGE_RELEASE
+  REPAIR_IN
+  REPAIR_DELIVER
+  WHOLESALE_MEMO_OUT
+  WHOLESALE_MEMO_RETURN
+  WHOLESALE_MEMO_SALE
+  AUDIT_ADJUSTMENT
+  ASSAY_ADJUSTMENT
+  REVERSAL
+}
+
+model MetalCustodyMovement {
+  id                 String               @id @default(cuid())
+  businessId         String
+  branchId           String?
+  custodyLocation    MetalCustodyLocation
+  ownershipType      MetalOwnershipType   @default(BUSINESS_OWNED)
+  metal              MetalType
+  purityKey          String               @db.VarChar(20)
+  finenessRatio      Decimal              @db.Decimal(8, 6)
+  grossWeightDelta   Decimal              @db.Decimal(12, 3)
+  netWeightDelta     Decimal              @db.Decimal(12, 3)
+  fineWeightDelta    Decimal              @db.Decimal(12, 3)
+  movementKind       MetalMovementKind
+  pairGroupId        String?              @db.VarChar(100)
+  stockItemId        String?
+  sourceType         String               @db.VarChar(50)
+  sourceId           String               @db.VarChar(100)
+  reversesMovementId String?
+  actorId            String?
+  notes              String?              @db.Text
+  occurredAt         DateTime             @default(now()) @db.Timestamptz
+  createdAt          DateTime             @default(now()) @db.Timestamptz
+
+  business           Business             @relation(fields: [businessId], references: [id], onDelete: Restrict)
+
+  @@index([businessId, metal, custodyLocation])
+  @@index([businessId, ownershipType, custodyLocation])
+  @@index([businessId, sourceType, sourceId])
+  @@index([pairGroupId])
+  @@map("metal_custody_movements")
+}
+
+enum StockAuditStatus {
+  IN_PROGRESS
+  PENDING_REVIEW
+  APPROVED
+  CANCELLED
+}
+
+enum AuditScanResult {
+  PENDING
+  FOUND
+  MISSING
+  UNEXPECTED
+  DUPLICATE_SCAN
+  BULK_VARIANCE
+  SOLD_DURING_AUDIT
+  TRANSFERRED_DURING_AUDIT
+}
+
+model StockAuditSession {
+  id                      String               @id @default(cuid())
+  businessId              String
+  branchId                String?
+  auditNumber             String               @db.VarChar(50)
+  trayLocation            String               @db.VarChar(120)
+  category                String?              @db.VarChar(50)
+  status                  StockAuditStatus     @default(IN_PROGRESS)
+  expectedCount           Int                  @default(0)
+  scannedCount            Int                  @default(0)
+  missingCount            Int                  @default(0)
+  unexpectedCount         Int                  @default(0)
+  expectedTotalNetGrams   Decimal              @default(0) @db.Decimal(12, 3)
+  measuredTotalNetGrams   Decimal              @default(0) @db.Decimal(12, 3)
+  netVarianceGrams        Decimal              @default(0) @db.Decimal(12, 3)
+  expectedSnapshotJson    Json
+  startedById             String?
+  startedByName           String?              @db.VarChar(100)
+  submittedById           String?
+  approvedById            String?
+  approvalNotes           String?              @db.Text
+  missingAction           String?              @db.VarChar(50)
+  reconciliationGlVoucher String?              @db.VarChar(50)
+  startedAt               DateTime             @default(now()) @db.Timestamptz
+  submittedAt             DateTime?            @db.Timestamptz
+  approvedAt              DateTime?            @db.Timestamptz
+  updatedAt               DateTime             @updatedAt @db.Timestamptz
+
+  business                Business             @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  items                   StockAuditScanItem[]
+
+  @@unique([businessId, auditNumber])
+  @@index([businessId, status, startedAt])
+  @@map("stock_audit_sessions")
+}
+
+model StockAuditScanItem {
+  id                 String            @id @default(cuid())
+  sessionId          String
+  businessId         String
+  stockItemId        String?
+  barcode            String            @db.VarChar(100)
+  sku                String?           @db.VarChar(100)
+  title              String            @db.VarChar(150)
+  category           String?           @db.VarChar(50)
+  metal              MetalType?
+  purityKey          String?           @db.VarChar(20)
+  trayLocation       String?           @db.VarChar(120)
+  isBulkLot          Boolean           @default(false)
+  expectedStatus     String?           @db.VarChar(40)
+  expectedNetWeight  Decimal           @default(0) @db.Decimal(12, 3)
+  expectedPieces     Int               @default(1)
+  measuredNetWeight  Decimal?          @db.Decimal(12, 3)
+  measuredPieces     Int?
+  weightVariance     Decimal           @default(0) @db.Decimal(12, 3)
+  scanCount          Int               @default(0)
+  scanResult         AuditScanResult   @default(PENDING)
+  adjustmentApproved Boolean           @default(false)
+  resolutionNote     String?           @db.Text
+  lastScannedAt      DateTime?         @db.Timestamptz
+
+  session            StockAuditSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, scanResult])
+  @@index([sessionId, barcode])
+  @@map("stock_audit_scan_items")
+}
+
+// ==========================================
+// 14. PHASE 6: BANK RECONCILIATION & APPROVAL WORKFLOWS
+// ==========================================
+
+enum BankLineStatus {
+  UNMATCHED
+  SUGGESTED
+  MATCHED
+  PARTIAL
+  AMBIGUOUS
+  DISPUTED
+}
+
+model BankStatementLine {
+  id              String                    @id @default(cuid())
+  businessId      String
+  branchId        String?
+  accountCode     String                    @default("1020") @db.VarChar(20)
+  txnDate         DateTime                  @db.Timestamptz
+  valueDate       DateTime?                 @db.Timestamptz
+  narration       String                    @db.Text
+  referenceNumber String?                   @db.VarChar(100)
+  direction       String                    @db.VarChar(10)
+  amount          Decimal                   @db.Decimal(14, 2)
+  matchedAmount   Decimal                   @default(0) @db.Decimal(14, 2)
+  fingerprint     String                    @db.VarChar(64)
+  status          BankLineStatus            @default(UNMATCHED)
+  importBatchId   String?                   @db.VarChar(100)
+  importedById    String?
+  createdAt       DateTime                  @default(now()) @db.Timestamptz
+
+  business        Business                  @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  matches         BankReconciliationMatch[]
+
+  @@unique([businessId, fingerprint])
+  @@index([businessId, status, txnDate])
+  @@index([businessId, referenceNumber])
+  @@map("bank_statement_lines")
+}
+
+model BankReconciliationMatch {
+  id              String            @id @default(cuid())
+  businessId      String
+  statementLineId String
+  targetType      String            @db.VarChar(40)
+  targetId        String            @db.VarChar(100)
+  matchedAmount   Decimal           @db.Decimal(14, 2)
+  confidenceScore Int               @default(100)
+  matchMethod     String            @db.VarChar(40)
+  notes           String?           @db.Text
+  matchedById     String?
+  glVoucherNumber String?           @db.VarChar(50)
+  createdAt       DateTime          @default(now()) @db.Timestamptz
+
+  statementLine   BankStatementLine @relation(fields: [statementLineId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, targetType, targetId])
+  @@index([statementLineId])
+  @@map("bank_reconciliation_matches")
+}
+
+enum ApprovalActionType {
+  LARGE_DISCOUNT
+  INVOICE_REFUND
+  STOCK_ADJUSTMENT
+  EXCESS_WASTAGE
+  CASH_VARIANCE
+  RATE_OVERRIDE
+  PAYROLL_CORRECTION
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXECUTED
+  EXPIRED
+}
+
+model ApprovalPolicy {
+  id                  String             @id @default(cuid())
+  businessId          String
+  actionType          ApprovalActionType
+  isEnabled           Boolean            @default(true)
+  thresholdValue      Decimal            @default(0) @db.Decimal(14, 2)
+  requireDualApproval Boolean            @default(false)
+  approverRoles       String[]
+  updatedAt           DateTime           @updatedAt @db.Timestamptz
+  createdAt           DateTime           @default(now()) @db.Timestamptz
+
+  business            Business           @relation(fields: [businessId], references: [id], onDelete: Restrict)
+
+  @@unique([businessId, actionType])
+  @@map("approval_policies")
+}
+
+model ApprovalRequest {
+  id                  String             @id @default(cuid())
+  businessId          String
+  branchId            String?
+  actionType          ApprovalActionType
+  status              ApprovalStatus     @default(PENDING)
+  requestedById       String
+  requestedByName     String?            @db.VarChar(100)
+  requestedByRole     String?            @db.VarChar(30)
+  entityType          String             @db.VarChar(50)
+  entityId            String?            @db.VarChar(100)
+  summary             String             @db.VarChar(250)
+  reason              String             @db.Text
+  requestedValue      Decimal            @db.Decimal(14, 2)
+  payloadJson         Json
+  idempotencyKey      String?            @db.VarChar(100)
+  reviewedById        String?
+  reviewedByName      String?            @db.VarChar(100)
+  reviewNote          String?            @db.Text
+  reviewedAt          DateTime?          @db.Timestamptz
+  executedAt          DateTime?          @db.Timestamptz
+  executionResultJson Json?
+  createdAt           DateTime           @default(now()) @db.Timestamptz
+  updatedAt           DateTime           @updatedAt @db.Timestamptz
+
+  business            Business           @relation(fields: [businessId], references: [id], onDelete: Restrict)
+
+  @@unique([businessId, idempotencyKey])
+  @@index([businessId, status, createdAt])
+  @@map("approval_requests")
+}
+
+// ==========================================
+// 15. PHASE 7: CUSTOMER CRM, CATALOGUE & EXTERNAL PORTALS
+// ==========================================
+
+model CustomerFollowUp {
+  id           String    @id @default(cuid())
+  businessId   String
+  customerId   String
+  title        String    @db.VarChar(150)
+  notes        String?   @db.Text
+  dueDate      DateTime  @db.Timestamptz
+  status       String    @default("PENDING") @db.VarChar(20)
+  assignedToId String?
+  completedAt  DateTime? @db.Timestamptz
+  createdAt    DateTime  @default(now()) @db.Timestamptz
+
+  business     Business  @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  customer     Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, status, dueDate])
+  @@index([customerId])
+  @@map("customer_follow_ups")
+}
+
+model LoyaltyPointTransaction {
+  id          String   @id @default(cuid())
+  businessId  String
+  customerId  String
+  deltaPoints Int
+  txnType     String   @db.VarChar(20)
+  sourceType  String?  @db.VarChar(40)
+  sourceId    String?  @db.VarChar(100)
+  notes       String?  @db.Text
+  actorId     String?
+  createdAt   DateTime @default(now()) @db.Timestamptz
+
+  business    Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, customerId, createdAt])
+  @@map("loyalty_point_transactions")
+}
+
+model ShareableCatalogue {
+  id               String             @id @default(cuid())
+  businessId       String
+  title            String             @db.VarChar(150)
+  description      String?            @db.Text
+  tokenHash        String             @unique @db.VarChar(64)
+  tokenPreview     String             @db.VarChar(16)
+  showPrices       Boolean            @default(true)
+  showAvailability Boolean            @default(true)
+  itemIdsJson      Json
+  expiresAt        DateTime?          @db.Timestamptz
+  isRevoked        Boolean            @default(false)
+  viewCount        Int                @default(0)
+  createdById      String?
+  createdAt        DateTime           @default(now()) @db.Timestamptz
+
+  business         Business           @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  enquiries        CatalogueEnquiry[]
+
+  @@index([businessId, isRevoked])
+  @@map("shareable_catalogues")
+}
+
+model CatalogueEnquiry {
+  id            String             @id @default(cuid())
+  businessId    String
+  catalogueId   String
+  stockItemId   String?
+  customerName  String             @db.VarChar(100)
+  customerPhone String             @db.VarChar(20)
+  message       String?            @db.Text
+  status        String             @default("NEW") @db.VarChar(20)
+  createdAt     DateTime           @default(now()) @db.Timestamptz
+
+  business      Business           @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  catalogue     ShareableCatalogue @relation(fields: [catalogueId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, status, createdAt])
+  @@map("catalogue_enquiries")
+}
+
+model KarigarPortalToken {
+  id          String    @id @default(cuid())
+  businessId  String
+  karigarId   String
+  tokenHash   String    @unique @db.VarChar(64)
+  label       String    @db.VarChar(100)
+  expiresAt   DateTime? @db.Timestamptz
+  isRevoked   Boolean   @default(false)
+  createdById String?
+  createdAt   DateTime  @default(now()) @db.Timestamptz
+
+  business    Business  @relation(fields: [businessId], references: [id], onDelete: Restrict)
+
+  @@index([businessId, karigarId])
+  @@map("karigar_portal_tokens")
+}
+
+model KarigarJobProgressUpdate {
+  id             String   @id @default(cuid())
+  businessId     String
+  karigarId      String
+  jobCardId      String
+  stage          String   @db.VarChar(50)
+  note           String?  @db.Text
+  updatedByActor String   @db.VarChar(100)
+  createdAt      DateTime @default(now()) @db.Timestamptz
+
+  @@index([businessId, jobCardId, createdAt])
+  @@map("karigar_job_progress_updates")
 }

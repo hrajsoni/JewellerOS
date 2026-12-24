@@ -113,8 +113,14 @@ export const CustomizableInvoiceDocument: React.FC<CustomizableInvoiceDocumentPr
   const isThermal = printLayout === "thermal" || templateId === "counter_thermal";
   const isCentered = headerAlignment === "center";
 
-  const badgeLabel = pc?.headerBadgeText?.trim() || "TAX INVOICE";
-  const fullBadge = bilingual ? `${badgeLabel} / कर बीजक` : badgeLabel;
+  const isProvisional =
+    invoiceData.submissionState === "PENDING_SYNC" ||
+    invoiceData.invoiceNumber.startsWith("PROV-");
+
+  const badgeLabel = isProvisional
+    ? "PROVISIONAL RECEIPT · NOT A TAX INVOICE"
+    : pc?.headerBadgeText?.trim() || "TAX INVOICE";
+  const fullBadge = bilingual && !isProvisional ? `${badgeLabel} / कर बीजक` : badgeLabel;
 
   return (
     <div
@@ -208,6 +214,11 @@ export const CustomizableInvoiceDocument: React.FC<CustomizableInvoiceDocumentPr
           <div className="text-xs font-mono font-bold text-[#1C1B18] mt-2">
             {invoiceData.invoiceNumber}
           </div>
+          {isProvisional && (
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-amber-700">
+              Provisional Ref (Awaiting Server Sync)
+            </div>
+          )}
           <div className="text-[11px] text-[#666] mt-0.5">
             {bilingual ? "दिनांक / Date: " : "Date: "}
             {invoiceData.invoiceDate}

@@ -89,12 +89,28 @@ export async function runQaCleanup(): Promise<void> {
         await prisma.consignmentMemo.deleteMany({ where: { businessId: { in: bizIds } } });
       }
       await prisma.b2BPartner.deleteMany({ where: { businessId: { in: bizIds } } });
+      await (prisma as any).servicePayment?.deleteMany?.({ where: { businessId: { in: bizIds } } }).catch(() => {});
       await prisma.repairJob.deleteMany({ where: { businessId: { in: bizIds } } });
       await prisma.customBookingOrder.deleteMany({ where: { businessId: { in: bizIds } } });
       await prisma.staffPayment.deleteMany({ where: { businessId: { in: bizIds } } });
+      await (prisma as any).staffSalaryPeriod?.deleteMany?.({ where: { businessId: { in: bizIds } } }).catch(() => {});
       await prisma.staffMember.deleteMany({ where: { businessId: { in: bizIds } } });
       await prisma.customer.deleteMany({ where: { businessId: { in: bizIds } } });
 
+      await (prisma as any).karigarJobProgressUpdate?.deleteMany?.({ where: { businessId: { in: bizIds } } }).catch(() => {});
+      await (prisma as any).karigarPortalToken?.deleteMany?.({ where: { businessId: { in: bizIds } } }).catch(() => {});
+      await (prisma as any).catalogueEnquiry?.deleteMany?.({ where: { businessId: { in: bizIds } } }).catch(() => {});
+      await (prisma as any).shareableCatalogue?.deleteMany?.({ where: { businessId: { in: bizIds } } }).catch(() => {});
+      await (prisma as any).loyaltyPointTransaction?.deleteMany?.({ where: { businessId: { in: bizIds } } }).catch(() => {});
+      await (prisma as any).customerFollowUp?.deleteMany?.({ where: { businessId: { in: bizIds } } }).catch(() => {});
+      await (prisma as any).bankReconciliationMatch?.deleteMany?.({ where: { businessId: { in: bizIds } } }).catch(() => {});
+      await (prisma as any).bankStatementLine?.deleteMany?.({ where: { businessId: { in: bizIds } } }).catch(() => {});
+      await (prisma as any).approvalRequest?.deleteMany?.({ where: { businessId: { in: bizIds } } }).catch(() => {});
+      await (prisma as any).approvalPolicy?.deleteMany?.({ where: { businessId: { in: bizIds } } }).catch(() => {});
+      await (prisma as any).stockAuditScanItem?.deleteMany?.({ where: { businessId: { in: bizIds } } }).catch(() => {});
+      await (prisma as any).stockAuditSession?.deleteMany?.({ where: { businessId: { in: bizIds } } }).catch(() => {});
+      await (prisma as any).metalCustodyMovement?.deleteMany?.({ where: { businessId: { in: bizIds } } }).catch(() => {});
+      await (prisma as any).businessSequence?.deleteMany?.({ where: { businessId: { in: bizIds } } }).catch(() => {});
       await prisma.offlineOutboxMutation.deleteMany({ where: { businessId: { in: bizIds } } });
       await prisma.platformOutboxEvent.deleteMany({ where: { businessId: { in: bizIds } } });
       await prisma.barcodeTag.deleteMany({ where: { businessId: { in: bizIds } } });

@@ -18,6 +18,7 @@ import { GlassInput } from "../glass/GlassInput";
 import { GlassSelect } from "../glass/GlassSelect";
 import { GlassBadge } from "../glass/GlassBadge";
 import { GlassDialog } from "../glass/GlassDialog";
+import { ShareCataloguePanel } from "./ShareCataloguePanel";
 import {
   Sparkles,
   Plus,
@@ -165,6 +166,8 @@ export const CatalogueManager: React.FC<CatalogueManagerProps> = ({
           </GlassButton>
         </div>
       </div>
+
+      <ShareCataloguePanel />
 
       {/* KPI Counters */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

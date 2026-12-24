@@ -23,6 +23,8 @@ import {
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
+  Scale,
+  ShieldAlert,
 } from "lucide-react";
 import { cn } from "../../lib/utils";
 import { useAuth } from "../../modules/auth/AuthContext";
@@ -48,6 +50,7 @@ export const NAV_ITEMS: NavItem[] = [
   { name: "Counter POS", href: "/calculator", icon: Calculator },
   { name: "Invoices", href: "/invoices", icon: Receipt },
   { name: "Inventory", href: "/inventory", icon: Package },
+  { name: "Metal Ledger", href: "/metal-ledger", icon: Scale, requiredPermission: "MANAGE_INVENTORY", requiredFeature: "module.inventory" },
   { name: "Catalogue", href: "/catalogue", icon: Tag },
   { name: "Customers", href: "/customers", icon: Users },
   { name: "Girvi Loans", href: "/girvi", icon: Landmark, requiredPermission: "MANAGE_GIRVI", requiredFeature: "module.girvi" },
@@ -56,6 +59,7 @@ export const NAV_ITEMS: NavItem[] = [
   { name: "Wholesale", href: "/wholesale", icon: FileSpreadsheet, requiredPermission: "VIEW_PURCHASE_COSTS", requiredFeature: "module.consignment" },
   { name: "Repairs", href: "/repairs", icon: Wrench },
   { name: "Accounts", href: "/accounts", icon: BookOpen, requiredPermission: "VIEW_OWNER_REPORTS" },
+  { name: "Approvals", href: "/approvals", icon: ShieldAlert, requiredPermission: "VIEW_OWNER_REPORTS" },
   { name: "Staff & Payroll", href: "/staff", icon: Briefcase, requiredPermission: "MANAGE_EMPLOYEES" },
   { name: "Reports", href: "/reports", icon: BarChart3, requiredPermission: "VIEW_OWNER_REPORTS", requiredFeature: "module.advanced_reports" },
   { name: "Settings", href: "/settings", icon: Settings },

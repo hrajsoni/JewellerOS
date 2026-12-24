@@ -1,15 +1,19 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { AppShell } from "../components/layout/AppShell";
 import { FinancialOverview } from "../components/dashboard/FinancialOverview";
+import { OwnerExceptionsPanel } from "../components/dashboard/OwnerExceptionsPanel";
 import { TaxInvoiceModal } from "../components/invoicing/TaxInvoiceModal";
 import { useShowroom } from "../context/ShowroomContext";
+import { useAuth } from "../modules/auth/AuthContext";
 import { useRouter } from "next/navigation";
 import { FinalizedInvoice } from "../modules/invoicing/types";
 import { GlassButton } from "../components/glass/GlassButton";
+import { GlassPanel } from "../components/glass/GlassPanel";
 import { ShowroomBrandMark } from "../components/glass/ShowroomBrandMark";
 import { SkymetricsCard } from "../components/motion/MotionPrimitives";
+import { formatINR, formatGrams } from "../lib/formatters";
 import {
   Calculator,
   Receipt,
@@ -19,10 +23,17 @@ import {
   Hammer,
   BookOpen,
   Settings,
+  RefreshCw,
+  AlertTriangle,
+  Database,
+  Sparkles,
 } from "lucide-react";
 
 function DashboardContent() {
   const router = useRouter();
+  const { hasPermission } = useAuth();
+  const isOwnerOrManager = hasPermission("VIEW_OWNER_REPORTS");
+
   const {
     invoices,
     stockItems,
@@ -37,10 +48,25 @@ function DashboardContent() {
     goldRate,
     silverRate,
     activeTenant,
+    activeBranchId,
     showroomSettings,
+    dashboardState,
+    loadDashboardAggregates,
   } = useShowroom();
 
   const [selectedInvoice, setSelectedInvoice] = useState<FinalizedInvoice | null>(null);
+
+  useEffect(() => {
+    void loadDashboardAggregates();
+  }, [activeTenant.id, activeBranchId, loadDashboardAggregates]);
+
+  const dashboardData = dashboardState.data;
+  const agg = dashboardData?.aggregates;
+  const isInitialLoading = dashboardState.loading && !dashboardData;
+  const isEmptyShowroom =
+    Boolean(agg) &&
+    agg!.sales.invoiceCount === 0 &&
+    agg!.inventory.activeStockCount === 0;
 
   const baseQuickLinks = [
     {
@@ -118,6 +144,19 @@ function DashboardContent() {
     return ai - bi;
   });
 
+  const effectiveInvoices = dashboardData?.recentInvoices?.length
+    ? dashboardData.recentInvoices
+    : invoices;
+  const effectiveAccounts = dashboardData?.accounts?.length
+    ? dashboardData.accounts
+    : accounts;
+  const effectiveBookings = dashboardData?.bookings?.length
+    ? dashboardData.bookings
+    : bookings;
+  const effectiveRepairs = dashboardData?.repairs?.length
+    ? dashboardData.repairs
+    : repairs;
+
   return (
     <div className="space-y-5">
       {/* Executive Welcome & Multi-Counter Quick Access */}
@@ -132,6 +171,15 @@ function DashboardContent() {
         />
 
         <div className="flex items-center gap-2 shrink-0">
+          <GlassButton
+            variant="secondary"
+            size="sm"
+            icon={<RefreshCw size={13} className={dashboardState.loading ? "animate-spin" : ""} />}
+            onClick={() => void loadDashboardAggregates({ force: true, isRetry: true })}
+            disabled={dashboardState.loading}
+          >
+            Sync Ledger
+          </GlassButton>
           <GlassButton
             variant="primary"
             size="sm"
@@ -167,26 +215,198 @@ function DashboardContent() {
         })}
       </div>
 
+      {/* Error & Retry State */}
+      {dashboardState.error && (
+        <GlassPanel className="p-4 border-[var(--accent-coral-border)] bg-[var(--accent-coral-soft)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle size={16} className="text-[var(--accent-coral)] shrink-0 mt-0.5" />
+            <div>
+              <p className="text-xs font-semibold text-[var(--accent-coral)]">
+                Unable to load live server aggregates
+              </p>
+              <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                {dashboardState.error}
+              </p>
+            </div>
+          </div>
+          <GlassButton
+            variant="secondary"
+            size="sm"
+            icon={<RefreshCw size={13} />}
+            onClick={() => void loadDashboardAggregates({ force: true, isRetry: true })}
+          >
+            Retry Dashboard
+          </GlassButton>
+        </GlassPanel>
+      )}
+
+      {/* Initial Loading Skeleton */}
+      {isInitialLoading && (
+        <GlassPanel className="p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-medium text-[var(--text-secondary)]">
+              <div className="w-4 h-4 rounded-full border-2 border-[var(--accent-gold)] border-t-transparent animate-spin" />
+              <span>
+                {dashboardState.slow
+                  ? "Slow network detected — still computing authoritative showroom aggregates..."
+                  : "Computing authoritative showroom aggregates..."}
+              </span>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {[0, 1, 2, 3].map((idx) => (
+              <div
+                key={idx}
+                className="h-20 rounded-xl bg-[var(--surface-secondary)] animate-pulse border border-[var(--border-subtle)]"
+              />
+            ))}
+          </div>
+        </GlassPanel>
+      )}
+
+      {/* Authoritative Server Aggregates Summary Strip (untruncated across all DB rows) */}
+      {agg && (
+        <GlassPanel className="p-3.5 sm:p-4 border-[var(--border-subtle)]">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-2">
+              <Database size={14} className="text-[var(--accent-gold-text)]" />
+              <span className="text-xs font-bold text-[var(--text-primary)]">
+                Authoritative Server Ledger Aggregates
+              </span>
+              {activeBranchId && (
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-[var(--surface-secondary)] border border-[var(--border-subtle)] text-[var(--text-secondary)] font-mono">
+                  Branch Scoped
+                </span>
+              )}
+            </div>
+            {dashboardData?.meta && (
+              <span className="text-[10px] font-mono text-[var(--text-tertiary)]">
+                {dashboardData.meta.queryCount} queries ·{" "}
+                {(dashboardData.meta.payloadBytes / 1024).toFixed(1)} KB
+              </span>
+            )}
+          </div>
+
+          {isOwnerOrManager ? (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+              <div className="p-2.5 rounded-lg bg-[var(--surface-secondary)]/70 border border-[var(--border-subtle)]">
+                <div className="text-[10px] text-[var(--text-tertiary)]">All-Time Sales</div>
+                <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400 num-tabular mt-0.5">
+                  {formatINR(Math.round(agg.sales.totalSalesVolume ?? 0))}
+                </div>
+                <div className="text-[10px] text-[var(--text-secondary)]">
+                  {agg.sales.invoiceCount} total bills
+                </div>
+              </div>
+              <div className="p-2.5 rounded-lg bg-[var(--surface-secondary)]/70 border border-[var(--border-subtle)]">
+                <div className="text-[10px] text-[var(--text-tertiary)]">Vault &amp; Showcase Stock</div>
+                <div className="text-sm font-bold text-[var(--text-primary)] num-tabular mt-0.5">
+                  {formatINR(Math.round(agg.inventory.totalEstimatedStockValuation ?? 0))}
+                </div>
+                <div className="text-[10px] text-[var(--text-secondary)]">
+                  {agg.inventory.activeStockCount} pcs · {formatGrams(agg.inventory.totalGoldFineGrams)} fine
+                </div>
+              </div>
+              <div className="p-2.5 rounded-lg bg-[var(--surface-secondary)]/70 border border-[var(--border-subtle)]">
+                <div className="text-[10px] text-[var(--text-tertiary)]">Treasury &amp; Receivables</div>
+                <div className="text-sm font-bold text-teal-600 dark:text-teal-400 num-tabular mt-0.5">
+                  {formatINR(Math.round(agg.workingCapital.liquidCashBank ?? 0))}
+                </div>
+                <div className="text-[10px] text-[var(--text-secondary)]">
+                  Udhar: {formatINR(Math.round(agg.workingCapital.customerReceivables ?? 0))}
+                </div>
+              </div>
+              <div className="p-2.5 rounded-lg bg-[var(--surface-secondary)]/70 border border-[var(--border-subtle)]">
+                <div className="text-[10px] text-[var(--text-tertiary)]">Girvi &amp; Dues</div>
+                <div className="text-sm font-bold text-[var(--accent-gold-text)] num-tabular mt-0.5">
+                  {formatINR(Math.round(agg.workingCapital.girviCapitalDeployed ?? 0))}
+                </div>
+                <div className="text-[10px] text-[var(--text-secondary)]">
+                  {agg.workingCapital.activeGirviCount ?? 0} active · Dues {formatINR(Math.round(agg.workingCapital.supplierPayables ?? 0))}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+              <div className="p-2.5 rounded-lg bg-[var(--surface-secondary)]/70 border border-[var(--border-subtle)]">
+                <div className="text-[10px] text-[var(--text-tertiary)]">Bills Settled</div>
+                <div className="text-sm font-bold text-[var(--text-primary)] num-tabular mt-0.5">
+                  {agg.sales.invoiceCount} Invoices
+                </div>
+              </div>
+              <div className="p-2.5 rounded-lg bg-[var(--surface-secondary)]/70 border border-[var(--border-subtle)]">
+                <div className="text-[10px] text-[var(--text-tertiary)]">Gold Dispatched</div>
+                <div className="text-sm font-bold text-[var(--text-primary)] num-tabular mt-0.5">
+                  {formatGrams(agg.sales.goldDispatchedGrams)}
+                </div>
+              </div>
+              <div className="p-2.5 rounded-lg bg-[var(--surface-secondary)]/70 border border-[var(--border-subtle)]">
+                <div className="text-[10px] text-[var(--text-tertiary)]">Active Counter Stock</div>
+                <div className="text-sm font-bold text-[var(--text-primary)] num-tabular mt-0.5">
+                  {agg.inventory.activeStockCount} pcs
+                </div>
+              </div>
+              <div className="p-2.5 rounded-lg bg-[var(--surface-secondary)]/70 border border-[var(--border-subtle)]">
+                <div className="text-[10px] text-[var(--text-tertiary)]">Ready for Pickup</div>
+                <div className="text-sm font-bold text-[var(--text-primary)] num-tabular mt-0.5">
+                  {agg.operations.readyBookingsCount + agg.operations.readyRepairsCount} Orders
+                </div>
+              </div>
+            </div>
+          )}
+        </GlassPanel>
+      )}
+
+      {/* Empty Showroom State */}
+      {isEmptyShowroom && (
+        <GlassPanel className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-[var(--accent-gold-border)] bg-[var(--accent-gold-soft)]/40">
+          <div className="flex items-start gap-2.5">
+            <Sparkles size={16} className="text-[var(--accent-gold-text)] shrink-0 mt-0.5" />
+            <div>
+              <p className="text-xs font-semibold text-[var(--text-primary)]">
+                Showroom Ledger Ready
+              </p>
+              <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                No ornaments or counter invoices recorded yet. Add your first stock tag or create a POS bill to begin.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <GlassButton variant="secondary" size="sm" onClick={() => router.push("/inventory")}>
+              Add Stock
+            </GlassButton>
+            <GlassButton variant="primary" size="sm" onClick={() => router.push("/pos")}>
+              Create First Bill
+            </GlassButton>
+          </div>
+        </GlassPanel>
+      )}
+
+      {/* Owner Exception Dashboard (Phase 6C) */}
+      {isOwnerOrManager && !isInitialLoading && <OwnerExceptionsPanel />}
+
       {/* Core Financial Overview Dashboard */}
-      <FinancialOverview
-        onSelectCalculator={() => router.push("/pos")}
-        onOpenInvoice={() => router.push("/pos")}
-        onNavigateTab={(href) => router.push(href)}
-        invoices={invoices}
-        stockItems={stockItems}
-        customers={customers}
-        karigars={karigars}
-        suppliers={suppliers}
-        girviLoans={girviLoans}
-        repairs={repairs}
-        bookings={bookings}
-        memos={memos}
-        accounts={accounts}
-        gold24kRate={goldRate}
-        silverRate={silverRate}
-        onViewInvoice={(inv) => setSelectedInvoice(inv)}
-        shopName={activeTenant.businessName}
-      />
+      {!isInitialLoading && (
+        <FinancialOverview
+          onSelectCalculator={() => router.push("/pos")}
+          onOpenInvoice={() => router.push("/pos")}
+          onNavigateTab={(href) => router.push(href)}
+          invoices={effectiveInvoices}
+          stockItems={stockItems}
+          customers={customers}
+          karigars={karigars}
+          suppliers={suppliers}
+          girviLoans={girviLoans}
+          repairs={effectiveRepairs}
+          bookings={effectiveBookings}
+          memos={memos}
+          accounts={effectiveAccounts}
+          gold24kRate={goldRate}
+          silverRate={silverRate}
+          onViewInvoice={(inv) => setSelectedInvoice(inv)}
+          shopName={activeTenant.businessName}
+        />
+      )}
 
       {/* Selected Invoice Modal */}
       {selectedInvoice && (

@@ -10,7 +10,11 @@ import { useShowroom } from "../../context/ShowroomContext";
 import { useAuth } from "../../modules/auth/AuthContext";
 import { InvoiceLineItem, FinalizedInvoice, CustomerProfile, OldGoldExchangeItem } from "../../modules/invoicing/types";
 import { GoldPurityKey, SilverPurityKey } from "../../modules/pricing/types";
-import { Calculator, Receipt } from "lucide-react";
+import {
+  generateIdempotencyKey,
+  type InvoiceSubmissionOutcome,
+} from "../../lib/invoicing/posSubmissionLifecycle";
+import { Calculator, Receipt, AlertTriangle } from "lucide-react";
 
 function PosContent() {
   const { user } = useAuth();
@@ -21,6 +25,7 @@ function PosContent() {
     activeTenant,
     stockItems,
     customers,
+    bookings,
     showroomSettings,
     recordNewInvoice,
     refreshData,
@@ -28,6 +33,30 @@ function PosContent() {
 
   const [activeView, setActiveView] = useState<"calculator" | "billing">("calculator");
   const [draftItems, setDraftItems] = useState<InvoiceLineItem[]>([]);
+  const draftStorageKey = `jewelbill_pos_draft_${activeTenant.id || "default"}`;
+
+  // Persist POS draft cart across accidental page refreshes
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(draftStorageKey);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setDraftItems(parsed);
+        }
+      }
+    } catch {}
+  }, [draftStorageKey]);
+
+  useEffect(() => {
+    try {
+      if (draftItems.length > 0) {
+        window.localStorage.setItem(draftStorageKey, JSON.stringify(draftItems));
+      } else {
+        window.localStorage.removeItem(draftStorageKey);
+      }
+    } catch {}
+  }, [draftItems, draftStorageKey]);
   const [preloadedItem, setPreloadedItem] = useState<PreloadedCalcData | null>(null);
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerProfile | null>(null);
   const [handoffGst, setHandoffGst] = useState<boolean>(true);
@@ -35,6 +64,8 @@ function PosContent() {
   const [handoffSplit, setHandoffSplit] = useState<{ cash?: number; upi?: number; card?: number } | undefined>(undefined);
   const [finalizedInvoice, setFinalizedInvoice] = useState<FinalizedInvoice | null>(null);
   const [isInvoiceModalOpen, setIsInvoiceModalOpen] = useState(false);
+  const [quickSubmitError, setQuickSubmitError] = useState<string | null>(null);
+  const isQuickSubmittingRef = React.useRef(false);
 
   // Preload ornament from ?stockId=... when arriving from Inventory "Bill" button
   const stockIdParam = searchParams.get("stockId");
@@ -70,58 +101,83 @@ function PosContent() {
     setDraftItems((prev) => prev.filter((item) => item.id !== id));
   };
 
-  const handleFinalizeInvoice = (invoice: FinalizedInvoice) => {
-    void recordNewInvoice(invoice, user.id);
-    setFinalizedInvoice(invoice);
-    setIsInvoiceModalOpen(true);
-    setDraftItems([]);
+  const handleFinalizeInvoice = async (invoice: FinalizedInvoice): Promise<InvoiceSubmissionOutcome> => {
+    setQuickSubmitError(null);
+    const outcome = await recordNewInvoice(invoice, user.id);
+    if (
+      (outcome.submissionState === "CONFIRMED" || outcome.submissionState === "PENDING_SYNC") &&
+      outcome.invoice
+    ) {
+      setFinalizedInvoice(outcome.invoice);
+      setIsInvoiceModalOpen(true);
+      setDraftItems([]);
+    } else {
+      setQuickSubmitError(
+        outcome.error || "Invoice could not be confirmed by server. Your cart items are preserved."
+      );
+    }
+    return outcome;
   };
 
-  const handleQuickCashBill = (applyGst: boolean, singleItem?: InvoiceLineItem) => {
+  const handleQuickCashBill = async (applyGst: boolean, singleItem?: InvoiceLineItem) => {
+    if (isQuickSubmittingRef.current) return;
     const itemsToBill = singleItem && draftItems.length === 0 ? [singleItem] : draftItems;
     if (itemsToBill.length === 0) return;
-    const subtotal = itemsToBill.reduce((s, it) => s + it.totalBeforeTax, 0);
-    const gstAmount = applyGst ? Math.round(subtotal * 0.03) : 0;
-    const cgst = Math.round((gstAmount / 2) * 100) / 100;
-    const sgst = Math.round((gstAmount / 2) * 100) / 100;
-    const grandTotal = subtotal + gstAmount;
-    const now = new Date();
+    isQuickSubmittingRef.current = true;
+    try {
+      const subtotal = itemsToBill.reduce((s, it) => s + it.totalBeforeTax, 0);
+      const gstAmount = applyGst ? Math.round(subtotal * 0.03) : 0;
+      const cgst = Math.round((gstAmount / 2) * 100) / 100;
+      const sgst = Math.round((gstAmount / 2) * 100) / 100;
+      const grandTotal = subtotal + gstAmount;
+      const now = new Date();
+      const idempotencyKey = generateIdempotencyKey();
 
-    const quickInvoice: FinalizedInvoice = {
-      id: `inv-cash-${Date.now()}`,
-      invoiceNumber: `INV-${now.getFullYear()}-${String(Math.floor(1000 + Math.random() * 9000))}`,
-      invoiceDate: now.toISOString().split("T")[0],
-      createdAt: now.toISOString(),
-      customer: {
-        id: `walkin-${Date.now()}`,
-        name: "Walk-in Cash Customer",
-        phone: "",
-        city: "Local",
-        gstin: "URP (Retail Consumer)",
-      },
-      items: itemsToBill,
-      itemsSubtotal: subtotal,
-      oldGoldTotalCredit: 0,
-      discountTotal: 0,
-      taxableAmount: subtotal,
-      gstPercentage: applyGst ? 3 : 0,
-      cgstAmount: cgst,
-      sgstAmount: sgst,
-      totalGst: gstAmount,
-      roundoff: 0,
-      grandTotal,
-      payments: [{ method: "Cash", amount: grandTotal, transactionRef: "Counter Quick Cash" }],
-      totalPaid: grandTotal,
-      balanceDue: 0,
-      status: "paid",
-      shopSnapshot: {
-        name: activeTenant.businessName,
-        address: activeTenant.address,
-        phone: activeTenant.phone,
-        gstin: activeTenant.gstin,
-      },
-    };
-    handleFinalizeInvoice(quickInvoice);
+      const quickInvoice: FinalizedInvoice = {
+        id: `inv-cash-${Date.now()}`,
+        invoiceNumber: `PENDING-${idempotencyKey.slice(0, 8).toUpperCase()}`,
+        idempotencyKey,
+        schemaVersion: "1.0",
+        submissionState: "SUBMITTING",
+        invoiceDate: now.toISOString().split("T")[0],
+        createdAt: now.toISOString(),
+        customer: {
+          id: `walkin-${Date.now()}`,
+          name: "Walk-in Cash Customer",
+          phone: "",
+          city: "Local",
+          gstin: "URP (Retail Consumer)",
+        },
+        items: itemsToBill,
+        itemsSubtotal: subtotal,
+        oldGoldTotalCredit: 0,
+        discountTotal: 0,
+        taxableAmount: subtotal,
+        gstPercentage: applyGst ? 3 : 0,
+        cgstAmount: cgst,
+        sgstAmount: sgst,
+        totalGst: gstAmount,
+        roundoff: 0,
+        grandTotal,
+        payments: [{ method: "Cash", amount: grandTotal, transactionRef: "Counter Quick Cash" }],
+        totalPaid: grandTotal,
+        balanceDue: 0,
+        status: "paid",
+        rateSnapshot: {
+          gold24kPer10g: goldRate,
+          silverPerKg: silverRate,
+        },
+        shopSnapshot: {
+          name: activeTenant.businessName,
+          address: activeTenant.address,
+          phone: activeTenant.phone,
+          gstin: activeTenant.gstin,
+        },
+      };
+      await handleFinalizeInvoice(quickInvoice);
+    } finally {
+      isQuickSubmittingRef.current = false;
+    }
   };
 
   return (
@@ -166,6 +222,23 @@ function PosContent() {
         </div>
       </div>
 
+      {/* Error Banner for rejected submissions when in Quick Counter View */}
+      {quickSubmitError && (
+        <div className="p-3 rounded-xl border border-red-500/35 bg-red-500/10 text-xs text-red-400 flex items-start justify-between gap-3">
+          <div className="flex items-start gap-2">
+            <AlertTriangle size={15} className="shrink-0 mt-0.5 text-red-400" />
+            <span>{quickSubmitError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setQuickSubmitError(null)}
+            className="text-[11px] underline shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* Main View Area */}
       {activeView === "calculator" ? (
         <CounterCalculator
@@ -196,6 +269,7 @@ function PosContent() {
           gold24kRate={goldRate}
           silverRate={silverRate}
           stockItems={stockItems}
+          activeBookings={bookings.filter((b) => b.status !== "delivered" && b.status !== "cancelled")}
           onAddScannedItem={handleAddToCart}
           onReturnProcessed={async (record) => {
             try {

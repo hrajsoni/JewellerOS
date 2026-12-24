@@ -50,6 +50,12 @@ function AccountsContent() {
     await refreshData();
   };
 
+  const handleFetchBranchReconciliation = async () => {
+    const res = await neonApi.reconcileBranch(activeTenant.id);
+    if (!res.ok) throw new Error(res.error);
+    return res.data.reconciliation;
+  };
+
   return (
     <div className="space-y-6">
       <AccountsManager
@@ -65,6 +71,7 @@ function AccountsContent() {
         onRecordClosing={handleRecordClosing}
         onPreviewClosing={handlePreviewClosing}
         onReverseClosing={handleReverseClosing}
+        onFetchBranchReconciliation={handleFetchBranchReconciliation}
         shopName={activeTenant.businessName}
         tenantId={activeTenant.id}
         currentUser={user.fullName}

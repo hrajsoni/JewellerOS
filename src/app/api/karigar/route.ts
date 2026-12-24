@@ -1,38 +1,84 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { Prisma } from "@prisma/client";
-import Decimal from "decimal.js";
 import { mapDbKarigar, mapDbKarigarTxn, mapDbJobCard } from "@/lib/prismaMappers";
 import { ensureBusinessRecord } from "@/lib/prismaBusinessHelper";
 import { requirePermission, authErrorResponse } from "@/lib/authSessionHelper";
 import { checkFeatureAccess, checkUsageLimit } from "@/lib/entitlements/service";
+import { buildAllKarigarReconciliations } from "@/modules/karigar/reconciliation";
 import {
-  postBalancedJournalEntry,
-  resolveCashBankAccountCode,
-} from "@/lib/accounting/journalService";
-import { allocateFySequenceNumber } from "@/lib/accounting/sequenceService";
+  BulkLotConflictError,
+  adjustWastageInTransaction,
+  createJobCardInTransaction,
+  issueMetalInTransaction,
+  payLabourInTransaction,
+  receiveOrnamentInTransaction,
+  returnScrapInTransaction,
+  type KarigarServiceContext,
+} from "@/modules/karigar/service";
+import type { JobCard, KarigarTransaction, KarigarTransactionType } from "@/modules/karigar/types";
+
+const TXN_TYPE_MAP: Record<string, KarigarTransactionType> = {
+  ISSUE_METAL: "issue_metal",
+  RECEIVE_ORNAMENT: "receive_ornament",
+  PAY_LABOUR: "labour_payment",
+  RETURN_SCRAP: "return_scrap",
+  WASTAGE_ADJUSTMENT: "wastage_adjustment",
+};
+
+function serializeKarigarTxn(t: any): KarigarTransaction {
+  const base = mapDbKarigarTxn(t);
+  return {
+    ...base,
+    type: TXN_TYPE_MAP[String(t.type || "").toUpperCase()] || base.type,
+    jobCardId: t.jobCardId || undefined,
+    wastageGrams: t.wastageGrams != null ? Number(t.wastageGrams) : undefined,
+    wastageApprovedById: t.wastageApprovedById || undefined,
+    huid: t.huid || undefined,
+    voucherNumber: t.voucherNumber || undefined,
+    paymentMode: t.paymentMode || undefined,
+  };
+}
+
+function serializeJobCard(j: any): JobCard {
+  const base = mapDbJobCard(j);
+  return {
+    ...base,
+    returnedFineWeightGrams:
+      j.returnedFineWeightGrams != null ? Number(j.returnedFineWeightGrams) : 0,
+  };
+}
 
 export async function GET(request: Request) {
   try {
     const session = await requirePermission(request, "MANAGE_KARIGAR");
     const tenantId = session.businessId;
 
-    const [karigars, transactions, jobCards] = await Promise.all([
+    const [karigarsRaw, transactionsRaw, jobCardsRaw] = await Promise.all([
       prisma.karigar.findMany({ where: { businessId: tenantId }, orderBy: { name: "asc" } }),
       prisma.karigarTransaction.findMany({
         where: { karigar: { businessId: tenantId } },
         include: { karigar: { select: { name: true } } },
         orderBy: { date: "desc" },
-        take: 200,
+        take: 300,
       }),
-      prisma.jobCard.findMany({ where: { businessId: tenantId }, orderBy: { createdAt: "desc" }, take: 200 }),
+      prisma.jobCard.findMany({
+        where: { businessId: tenantId },
+        orderBy: { createdAt: "desc" },
+        take: 300,
+      }),
     ]);
+
+    const karigars = karigarsRaw.map(mapDbKarigar);
+    const transactions = transactionsRaw.map(serializeKarigarTxn);
+    const jobCards = jobCardsRaw.map(serializeJobCard);
+    const reconciliations = buildAllKarigarReconciliations(karigars, transactions, jobCards);
 
     return NextResponse.json({
       success: true,
-      karigars: karigars.map(mapDbKarigar),
-      transactions: transactions.map(mapDbKarigarTxn),
-      jobCards: jobCards.map(mapDbJobCard),
+      karigars,
+      transactions,
+      jobCards,
+      reconciliations,
     });
   } catch (error) {
     const authErr = authErrorResponse(error);
@@ -68,14 +114,21 @@ export async function POST(request: Request) {
     await ensureBusinessRecord(businessId);
 
     const effectiveKarigarId = payload?.karigarId || body?.karigarId;
-    if (
-      action === "issue_metal" ||
-      action === "receive_ornament" ||
-      action === "pay_labour" ||
-      action === "create_job_card"
-    ) {
+    const karigarScopedActions = new Set([
+      "issue_metal",
+      "receive_ornament",
+      "return_scrap",
+      "wastage_adjustment",
+      "pay_labour",
+      "create_job_card",
+    ]);
+
+    if (karigarScopedActions.has(action)) {
       if (!effectiveKarigarId) {
-        return NextResponse.json({ error: "karigarId is required for this Karigar operation." }, { status: 400 });
+        return NextResponse.json(
+          { error: "karigarId is required for this Karigar operation." },
+          { status: 400 }
+        );
       }
       const ownedKarigar = await prisma.karigar.findFirst({
         where: { id: String(effectiveKarigarId), businessId },
@@ -92,12 +145,29 @@ export async function POST(request: Request) {
     }
 
     const idemKey = payload.idempotencyKey || body.idempotencyKey;
+    if (idemKey && !payload.idempotencyKey) {
+      payload.idempotencyKey = idemKey;
+    }
+
+    const ctx: KarigarServiceContext = {
+      businessId,
+      userId: session.id,
+      branchId: session.branchId ?? null,
+      role: session.role,
+      permissions: session.permissions,
+    };
 
     if (action === "add_karigar") {
+      if (!payload.name || !String(payload.name).trim()) {
+        return NextResponse.json(
+          { error: "VALIDATION_ERROR: Karigar name is required." },
+          { status: 400 }
+        );
+      }
       const created = await prisma.karigar.create({
         data: {
           businessId,
-          name: payload.name,
+          name: String(payload.name).trim(),
           phone: payload.phone || "",
           workshopCity: payload.workshopCity || "Jaipur",
           specialty: payload.specialty || "General Jewellery",
@@ -107,67 +177,12 @@ export async function POST(request: Request) {
     }
 
     if (action === "issue_metal") {
-      const metalType = String(payload.metal || "gold").toUpperCase() === "SILVER" ? "SILVER" : "GOLD";
-      const fine = Number(payload.fineWeight || 0);
-      if (!Number.isFinite(fine) || fine <= 0) {
-        return NextResponse.json(
-          { error: "VALIDATION_ERROR: Issued fine weight must be greater than 0g." },
-          { status: 400 }
-        );
-      }
-
-      const res = await prisma.$transaction(async (tx) => {
-        if (idemKey) {
-          const dup = await tx.karigarTransaction.findFirst({
-            where: { karigarId: payload.karigarId, idempotencyKey: String(idemKey) } as any,
-          });
-          if (dup) {
-            throw new Error("DUPLICATE_SUBMISSION: This Karigar issue key was already processed.");
-          }
-        }
-
-        await tx.$executeRaw`
-          SELECT id FROM "karigars" WHERE id = ${String(payload.karigarId)} AND "businessId" = ${businessId} FOR UPDATE
-        `;
-
-        const ownedKarigar = await tx.karigar.findFirst({
-          where: { id: payload.karigarId, businessId },
-          select: { id: true },
-        });
-        if (!ownedKarigar) {
-          throw new Error("Security Exception: Karigar does not belong to this showroom.");
-        }
-        const karigar = await tx.karigar.update({
-          where: { id: ownedKarigar.id },
-          data:
-            metalType === "SILVER"
-              ? { pureSilverBalance: { increment: new Prisma.Decimal(fine) } }
-              : { pureGoldBalanceGrams: { increment: new Prisma.Decimal(fine) } },
-        });
-
-        const txn = await tx.karigarTransaction.create({
-          data: {
-            karigarId: karigar.id,
-            type: "ISSUE_METAL",
-            metal: metalType,
-            grossWeight: new Prisma.Decimal(payload.grossWeight || fine),
-            netWeight: new Prisma.Decimal(fine),
-            fineWeightDelta: new Prisma.Decimal(fine),
-            ornamentName: payload.ornamentOrderName || undefined,
-            notes: payload.notes || undefined,
-            idempotencyKey: idemKey ? String(idemKey) : undefined,
-            createdById: session.id,
-          } as any,
-          include: { karigar: { select: { name: true } } },
-        });
-
-        return { karigar, txn };
-      });
-
+      const res = await prisma.$transaction((tx) => issueMetalInTransaction(tx, ctx, payload));
       return NextResponse.json({
         success: true,
         karigar: mapDbKarigar(res.karigar),
-        transaction: mapDbKarigarTxn(res.txn),
+        transaction: serializeKarigarTxn(res.txn),
+        jobCard: res.jobCard ? serializeJobCard(res.jobCard) : undefined,
       });
     }
 
@@ -182,272 +197,63 @@ export async function POST(request: Request) {
         }
       }
 
-      const metalType = String(payload.metal || "gold").toUpperCase() === "SILVER" ? "SILVER" : "GOLD";
-      const grossWeight = Number(payload.grossWeight || payload.netWeight || 0);
-      const stoneWeight = Math.max(0, Number(payload.stoneWeight || 0));
-      const netWeight = Number(
-        payload.netWeight !== undefined ? payload.netWeight : Math.max(0, grossWeight - stoneWeight)
+      const res = await prisma.$transaction((tx) =>
+        receiveOrnamentInTransaction(tx, ctx, payload)
       );
-
-      if (grossWeight < netWeight + stoneWeight - 0.001 || netWeight < 0) {
-        return NextResponse.json(
-          { error: "VALIDATION_ERROR: Ornament netWeight + stoneWeight cannot exceed grossWeight." },
-          { status: 400 }
-        );
-      }
-
-      let fineReturned = Number(payload.fineReturned || 0);
-      if (fineReturned <= 0 && netWeight > 0) {
-        const purityStr = String(payload.purity || "22K").toUpperCase();
-        let purityPercent = 0.9167;
-        if (purityStr.includes("24K") || purityStr.includes("999")) purityPercent = 1.0;
-        else if (purityStr.includes("22K") || purityStr.includes("916")) purityPercent = 0.9167;
-        else if (purityStr.includes("18K") || purityStr.includes("750")) purityPercent = 0.75;
-        else if (purityStr.includes("14K") || purityStr.includes("585")) purityPercent = 0.5833;
-        else if (purityStr.includes("925")) purityPercent = 0.925;
-        else if (parseFloat(purityStr) > 0) {
-          const num = parseFloat(purityStr);
-          purityPercent = num > 1 ? num / 100 : num;
-        }
-        fineReturned = Math.round(netWeight * purityPercent * 1000) / 1000;
-      }
-
-      const labourDueDec = new Decimal(String(payload.labourCharges ?? 0)).toDecimalPlaces(
-        2,
-        Decimal.ROUND_HALF_UP
-      );
-      if (labourDueDec.isNegative()) {
-        return NextResponse.json(
-          { error: "VALIDATION_ERROR: Labour charges cannot be negative." },
-          { status: 400 }
-        );
-      }
-
-      const res = await prisma.$transaction(async (tx) => {
-        if (idemKey) {
-          const dup = await tx.karigarTransaction.findFirst({
-            where: { karigarId: payload.karigarId, idempotencyKey: String(idemKey) } as any,
-          });
-          if (dup) {
-            throw new Error("DUPLICATE_SUBMISSION: This Karigar receipt key was already processed.");
-          }
-        }
-
-        await tx.$executeRaw`
-          SELECT id FROM "karigars" WHERE id = ${String(payload.karigarId)} AND "businessId" = ${businessId} FOR UPDATE
-        `;
-
-        const ownedKarigar = await tx.karigar.findFirst({
-          where: { id: payload.karigarId, businessId },
-          select: { id: true, name: true },
-        });
-        if (!ownedKarigar) {
-          throw new Error("Security Exception: Karigar does not belong to this showroom.");
-        }
-
-        const karigar = await tx.karigar.update({
-          where: { id: ownedKarigar.id },
-          data: {
-            ...(metalType === "SILVER"
-              ? { pureSilverBalance: { decrement: new Prisma.Decimal(fineReturned) } }
-              : { pureGoldBalanceGrams: { decrement: new Prisma.Decimal(fineReturned) } }),
-            labourBalanceDue: { increment: new Prisma.Decimal(labourDueDec.toFixed(2)) },
-          },
-        });
-
-        let voucherNumber: string | undefined;
-        if (labourDueDec.gt(0)) {
-          voucherNumber = await allocateFySequenceNumber(tx, businessId, "KGR");
-          const debitAccount = payload.inwardToStock !== false ? "1040" : "4060";
-          await postBalancedJournalEntry(tx, businessId, {
-            voucherNumber,
-            description: `Karigar Ornament Received from ${ownedKarigar.name}: ${payload.ornamentName || "Finished Ornament"}`,
-            date: new Date(),
-            idempotencyKey: idemKey ? `kgr-jv:${idemKey}` : undefined,
-            createdById: session.id,
-            lines: [
-              { accountCode: debitAccount, debit: labourDueDec, credit: 0 },
-              { accountCode: "2020", debit: 0, credit: labourDueDec },
-            ],
-          });
-        }
-
-        const txn = await tx.karigarTransaction.create({
-          data: {
-            karigarId: karigar.id,
-            type: "RECEIVE_ORNAMENT",
-            metal: metalType,
-            grossWeight: new Prisma.Decimal(grossWeight || fineReturned),
-            netWeight: new Prisma.Decimal(netWeight || fineReturned),
-            fineWeightDelta: new Prisma.Decimal(-fineReturned),
-            ornamentName: payload.ornamentName || "Finished Ornament",
-            labourAmount: new Prisma.Decimal(labourDueDec.toFixed(2)),
-            voucherNumber,
-            idempotencyKey: idemKey ? String(idemKey) : undefined,
-            createdById: session.id,
-            notes: payload.notes || undefined,
-          } as any,
-          include: { karigar: { select: { name: true } } },
-        });
-
-        if (payload.inwardToStock !== false) {
-          let product = await tx.product.findFirst({
-            where: { businessId, name: payload.ornamentName || "Karigar Finished Ornament" },
-          });
-          if (!product) {
-            product = await tx.product.create({
-              data: {
-                businessId,
-                name: payload.ornamentName || "Karigar Finished Ornament",
-                category: payload.category || "Rings",
-                metal: metalType,
-                defaultPurity: payload.purity || "22K",
-                hsnCode: "7113",
-              },
-            });
-          }
-
-          const barcode = payload.barcode || `KAR-${Date.now()}-${Math.floor(Math.random() * 900)}`;
-          await tx.stockItem.create({
-            data: {
-              businessId,
-              branchId: session.branchId || undefined,
-              productId: product.id,
-              barcode,
-              sku: payload.sku || barcode,
-              title: payload.ornamentName || "Karigar Finished Ornament",
-              metal: metalType,
-              purityKey: payload.purity || "22K",
-              grossWeight: new Prisma.Decimal(grossWeight || fineReturned),
-              stoneWeight: new Prisma.Decimal(stoneWeight),
-              otherDeductions: new Prisma.Decimal(0),
-              netWeight: new Prisma.Decimal(netWeight || fineReturned),
-              fineGoldEq: new Prisma.Decimal(fineReturned),
-              makingValue: new Prisma.Decimal(15),
-              acquisitionCost: new Prisma.Decimal(labourDueDec.toFixed(2)),
-              trayLocation: "Showcase Tray #1",
-              status: "IN_SHOWCASE",
-              huid: payload.huid || undefined,
-            },
-          });
-        }
-
-        return { karigar, txn };
-      });
-
       return NextResponse.json({
         success: true,
         karigar: mapDbKarigar(res.karigar),
-        transaction: mapDbKarigarTxn(res.txn),
+        transaction: serializeKarigarTxn(res.txn),
+        jobCard: res.jobCard ? serializeJobCard(res.jobCard) : undefined,
+        stockItem: res.stockItem
+          ? {
+              id: res.stockItem.id,
+              barcode: res.stockItem.barcode,
+              sku: res.stockItem.sku,
+              huid: res.stockItem.huid || undefined,
+              status: res.stockItem.status,
+            }
+          : undefined,
+      });
+    }
+
+    if (action === "return_scrap") {
+      const res = await prisma.$transaction((tx) => returnScrapInTransaction(tx, ctx, payload));
+      return NextResponse.json({
+        success: true,
+        karigar: mapDbKarigar(res.karigar),
+        transaction: serializeKarigarTxn(res.txn),
+        jobCard: res.jobCard ? serializeJobCard(res.jobCard) : undefined,
+      });
+    }
+
+    if (action === "wastage_adjustment") {
+      const res = await prisma.$transaction((tx) => adjustWastageInTransaction(tx, ctx, payload));
+      return NextResponse.json({
+        success: true,
+        karigar: mapDbKarigar(res.karigar),
+        transaction: serializeKarigarTxn(res.txn),
+        jobCard: res.jobCard ? serializeJobCard(res.jobCard) : undefined,
       });
     }
 
     if (action === "pay_labour") {
-      const amtDec = new Decimal(String(payload.amount ?? 0)).toDecimalPlaces(
-        2,
-        Decimal.ROUND_HALF_UP
-      );
-      if (!amtDec.isFinite() || amtDec.lte(0)) {
-        return NextResponse.json(
-          { error: "VALIDATION_ERROR: Karigar labour payment amount must be positive." },
-          { status: 400 }
-        );
-      }
-
-      const paymentMode = payload.paymentMode || "Cash";
-      const res = await prisma.$transaction(async (tx) => {
-        if (idemKey) {
-          const dup = await tx.karigarTransaction.findFirst({
-            where: { karigarId: payload.karigarId, idempotencyKey: String(idemKey) } as any,
-          });
-          if (dup) {
-            throw new Error("DUPLICATE_SUBMISSION: This Karigar labour payment key was already processed.");
-          }
-        }
-
-        await tx.$executeRaw`
-          SELECT id FROM "karigars" WHERE id = ${String(payload.karigarId)} AND "businessId" = ${businessId} FOR UPDATE
-        `;
-
-        const ownedKarigar = await tx.karigar.findFirst({
-          where: { id: payload.karigarId, businessId },
-          select: { id: true, name: true },
-        });
-        if (!ownedKarigar) {
-          throw new Error("Security Exception: Karigar does not belong to this showroom.");
-        }
-
-        const voucherNumber = await allocateFySequenceNumber(tx, businessId, "KGR");
-        const cashAcct = resolveCashBankAccountCode(paymentMode);
-
-        await postBalancedJournalEntry(tx, businessId, {
-          voucherNumber,
-          description: `Karigar Labour Settlement for ${ownedKarigar.name} via ${paymentMode}`,
-          date: new Date(),
-          idempotencyKey: idemKey ? `kgr-jv:${idemKey}` : undefined,
-          createdById: session.id,
-          lines: [
-            { accountCode: "2020", debit: amtDec, credit: 0 },
-            { accountCode: cashAcct, debit: 0, credit: amtDec },
-          ],
-        });
-
-        const karigar = await tx.karigar.update({
-          where: { id: ownedKarigar.id },
-          data: { labourBalanceDue: { decrement: new Prisma.Decimal(amtDec.toFixed(2)) } },
-        });
-
-        const txn = await tx.karigarTransaction.create({
-          data: {
-            karigarId: karigar.id,
-            type: "PAY_LABOUR",
-            metal: "GOLD",
-            fineWeightDelta: new Prisma.Decimal(0),
-            paymentAmount: new Prisma.Decimal(amtDec.toFixed(2)),
-            paymentMode,
-            voucherNumber,
-            idempotencyKey: idemKey ? String(idemKey) : undefined,
-            createdById: session.id,
-            notes: payload.notes || undefined,
-          } as any,
-          include: { karigar: { select: { name: true } } },
-        });
-
-        return { karigar, txn };
-      });
-
+      const res = await prisma.$transaction((tx) => payLabourInTransaction(tx, ctx, payload));
       return NextResponse.json({
         success: true,
         karigar: mapDbKarigar(res.karigar),
-        transaction: mapDbKarigarTxn(res.txn),
+        transaction: serializeKarigarTxn(res.txn),
       });
     }
 
     if (action === "create_job_card") {
-      const jcNum = payload.jobCardNumber || `JC-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-      const created = await prisma.jobCard.create({
-        data: {
-          businessId,
-          karigarId: payload.karigarId,
-          jobCardNumber: jcNum,
-          karigarName: payload.karigarName || "Artisan",
-          customerName: payload.customerName || undefined,
-          customerPhone: payload.customerPhone || undefined,
-          category: payload.category || "Rings",
-          title: payload.title || "Custom Karigar Piece",
-          description: payload.description || "",
-          metal: String(payload.metal || "gold").toUpperCase() === "SILVER" ? "SILVER" : "GOLD",
-          targetGrossWeight: new Prisma.Decimal(payload.targetGrossWeight || 0),
-          targetNetWeight: new Prisma.Decimal(payload.targetNetWeight || 0),
-          purity: payload.purity || "22K (916)",
-          issuedFineWeightGrams: new Prisma.Decimal(payload.issuedFineWeightGrams || 0),
-          expectedDeliveryDate: new Date(payload.expectedDeliveryDate || Date.now() + 7 * 86400000),
-          labourRate: new Prisma.Decimal(payload.labourRate || 450),
-          labourType: payload.labourType || "per_gram",
-          allowedWastagePercent: new Prisma.Decimal(payload.allowedWastagePercent || 1.2),
-        },
-      });
-      return NextResponse.json({ success: true, jobCard: mapDbJobCard(created) }, { status: 201 });
+      const created = await prisma.$transaction((tx) =>
+        createJobCardInTransaction(tx, ctx, payload)
+      );
+      return NextResponse.json(
+        { success: true, jobCard: serializeJobCard(created) },
+        { status: 201 }
+      );
     }
 
     return NextResponse.json({ error: "Unsupported Karigar action" }, { status: 400 });
@@ -458,7 +264,12 @@ export async function POST(request: Request) {
     if (msg.includes("VALIDATION_ERROR:")) {
       return NextResponse.json({ error: msg }, { status: 400 });
     }
-    if (msg.includes("DUPLICATE_SUBMISSION:")) {
+    if (
+      error instanceof BulkLotConflictError ||
+      msg.includes("DUPLICATE_SUBMISSION:") ||
+      msg.includes("CONFLICT_VAULT_CUSTODY:") ||
+      msg.includes("CONFLICT_CUSTODY_BALANCE:")
+    ) {
       return NextResponse.json({ error: msg }, { status: 409 });
     }
     if (msg.includes("allowance reached")) {
@@ -499,11 +310,11 @@ export async function PATCH(request: Request) {
       where: { id: existing.id },
       data: {
         status,
-        ...(huid ? { huid } : {}),
+        ...(huid ? { huid: String(huid).trim().toUpperCase() } : {}),
         ...(status === "completed" || status === "delivered" ? { completedAt: new Date() } : {}),
       },
     });
-    return NextResponse.json({ success: true, jobCard: mapDbJobCard(updated) });
+    return NextResponse.json({ success: true, jobCard: serializeJobCard(updated) });
   } catch (error) {
     const authErr = authErrorResponse(error);
     if (authErr) return authErr;

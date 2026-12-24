@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { mapDbSettings, redactSettingsForPermissions } from "@/lib/prismaMappers";
 import { ensureBusinessRecord } from "@/lib/prismaBusinessHelper";
@@ -6,15 +5,24 @@ import {
   requireMerchantSession,
   getSessionPermissions,
   requirePermission,
-  authErrorResponse,
 } from "@/lib/authSessionHelper";
 import { checkFeatureAccess } from "@/lib/entitlements/service";
 import {
   encodeSettingsEnvelope,
   mergeWithCustomizationDefaults,
 } from "@/modules/settings/customization";
+import {
+  ApiContractError,
+  SettingsPatchSchema,
+  apiErrorResponse,
+  apiSuccessResponse,
+  getOrCreateRequestId,
+  parseJsonBody,
+  validateWithSchema,
+} from "@/lib/api/contracts";
 
 export async function GET(request: Request) {
+  const requestId = getOrCreateRequestId(request);
   try {
     const session = await requireMerchantSession(request);
     const tenantId = session.businessId;
@@ -29,31 +37,36 @@ export async function GET(request: Request) {
       }),
     ]);
 
-    return NextResponse.json({
-      success: true,
-      settings: redactSettingsForPermissions(mapDbSettings(settings, tenantId, business), perms),
-    });
-  } catch (error) {
-    const authErr = authErrorResponse(error);
-    if (authErr) return authErr;
-    return NextResponse.json(
-      { error: "Failed to fetch showroom settings.", details: String(error) },
-      { status: 500 }
+    return apiSuccessResponse(
+      {
+        settings: redactSettingsForPermissions(mapDbSettings(settings, tenantId, business), perms),
+      },
+      { requestId }
     );
+  } catch (error) {
+    return apiErrorResponse(error, requestId, {
+      route: "GET /api/settings",
+      fallbackMessage: "Failed to fetch showroom settings.",
+    });
   }
 }
 
 export async function PATCH(request: Request) {
+  const requestId = getOrCreateRequestId(request);
   try {
-    const body = await request.json();
-    const session = await requirePermission(request, "MANAGE_EMPLOYEES", body);
+    const rawBody = await parseJsonBody(request);
+    const session = await requirePermission(request, "MANAGE_EMPLOYEES", rawBody);
     const resolvedTenantId = session.businessId;
-    if ((body?.tenantId && body.tenantId !== resolvedTenantId) || (body?.businessId && body.businessId !== resolvedTenantId)) {
-      return NextResponse.json(
-        { error: "Cross-tenant settings modification is strictly forbidden." },
-        { status: 403 }
+    if (
+      (rawBody?.tenantId && rawBody.tenantId !== resolvedTenantId) ||
+      (rawBody?.businessId && rawBody.businessId !== resolvedTenantId)
+    ) {
+      throw new ApiContractError(
+        "FORBIDDEN",
+        "Cross-tenant settings modification is strictly forbidden."
       );
     }
+    const body = validateWithSchema(SettingsPatchSchema, rawBody) as Record<string, any>;
     const tenantId = resolvedTenantId;
     const {
       businessName,
@@ -69,13 +82,13 @@ export async function PATCH(request: Request) {
 
     const access = await checkFeatureAccess(tenantId, "module.pos");
     if (!access.allowed) {
-      return NextResponse.json(
-        { error: access.reason || "Showroom settings update disabled for current plan status." },
-        { status: 403 }
+      throw new ApiContractError(
+        "ENTITLEMENT_RESTRICTED",
+        access.reason || "Showroom settings update disabled for current plan status."
       );
     }
 
-    await ensureBusinessRecord(tenantId, businessName);
+    await ensureBusinessRecord(tenantId, businessName || undefined);
 
     const paperSize = body?.printConfig?.paperSize;
     const invoiceFormat =
@@ -160,16 +173,16 @@ export async function PATCH(request: Request) {
         : prisma.business.findUnique({ where: { id: tenantId } }),
     ]);
 
-    return NextResponse.json({
-      success: true,
-      settings: mapDbSettings(updated, tenantId, updatedBusiness),
-    });
-  } catch (error) {
-    const authErr = authErrorResponse(error);
-    if (authErr) return authErr;
-    return NextResponse.json(
-      { error: "Failed to persist showroom settings.", details: String(error) },
-      { status: 500 }
+    return apiSuccessResponse(
+      {
+        settings: mapDbSettings(updated, tenantId, updatedBusiness),
+      },
+      { requestId }
     );
+  } catch (error) {
+    return apiErrorResponse(error, requestId, {
+      route: "PATCH /api/settings",
+      fallbackMessage: "Failed to persist showroom settings.",
+    });
   }
 }

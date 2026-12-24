@@ -32,6 +32,7 @@ export interface PurchaseItemInput {
   purityDisplay: string;
   grossWeight: number;
   stoneWeight: number;
+  otherDeductions?: number;
   netWeight: number;
   fineWeight: number; // Fine metal equivalent in 24ct / 999
 
@@ -44,8 +45,24 @@ export interface PurchaseItemInput {
   stoneValue: number;
   subtotal: number;
 
+  // Stock mode & allocation
+  stockMode?: "single" | "bulk_weight";
+  quantity?: number;
+  pieceCount?: number;
+  isUncountedBulk?: boolean;
+  barcode?: string;
+  sku?: string;
+  huid?: string;
+  acquisitionCostAllocated?: number;
+
   // Inventory destination
   trayLocation: string; // e.g. "Vault Safe #A", "Tray #2 · Chains Display"
+}
+
+export interface PurchaseSplitPaymentInput {
+  method: string;
+  amount: number;
+  referenceNo?: string;
 }
 
 export interface PurchaseInvoice {
@@ -64,12 +81,22 @@ export interface PurchaseInvoice {
   totalGst: number;
   grandTotal: number;
 
+  // Tax & Documentation
+  inputTaxEligible?: boolean;
+  itcAccountCode?: "2040" | "1080";
+  documentUrl?: string | null;
+
   // Settlement
   amountPaid: number;
   balanceDue: number; // Added to supplier's outstanding ledger
-  paymentMethod: "Cash" | "Bank Transfer" | "UPI" | "Cheque" | "Bullion Settlement" | "Credit";
+  paymentMethod: "Cash" | "Bank Transfer" | "UPI" | "Cheque" | "Bullion Settlement" | "Credit" | "SPLIT";
+  payments?: PurchaseSplitPaymentInput[];
   paymentRef?: string;
-  status: "paid" | "partial" | "pending";
+  status: "paid" | "partial" | "pending" | "credit" | "returned";
+  voucherNumber?: string;
+  idempotencyKey?: string;
+  fineMetalCreditedGrams?: number;
+  fineMetalType?: "GOLD" | "SILVER";
   notes?: string;
 }
 
@@ -79,9 +106,46 @@ export interface SupplierPaymentRecord {
   supplierName: string;
   date: string;
   amount: number;
-  method: "Cash" | "Bank Transfer" | "UPI" | "Cheque";
+  method: "Cash" | "Bank Transfer" | "UPI" | "Cheque" | "Bullion Bhav-Cut";
+  settlementMode?: "CASH_BANK" | "BHAV_CUT";
+  fineGrams?: number;
+  bhavRatePerGram?: number;
+  paymentDate?: string;
+  allowAdvance?: boolean;
+  purchaseInvoiceId?: string;
   referenceNo?: string; // UTR, Cheque No
   notes?: string;
+  voucherNumber?: string;
+  status?: "POSTED" | "REVERSED";
+  reversedById?: string | null;
+  reversedAt?: string | null;
+  idempotencyKey?: string;
+}
+
+export interface SupplierStatementEntry {
+  id: string;
+  date: string;
+  type: "PURCHASE" | "PAYMENT" | "PAYMENT_REVERSAL";
+  reference: string;
+  description: string;
+  debitINR: number; // Reduces payable (payments)
+  creditINR: number; // Increases payable (credit purchases / payment reversals)
+  runningBalanceINR: number;
+  status?: string;
+  documentUrl?: string | null;
+}
+
+export interface SupplierStatementSummary {
+  supplierId: string;
+  supplierName: string;
+  currentOutstandingINR: number;
+  fineGoldBalanceGrams: number;
+  fineSilverBalanceGrams: number;
+  totalInvoicedINR: number;
+  totalPaidAtPurchaseINR: number;
+  totalPaymentsPostedINR: number;
+  totalPaymentsReversedINR: number;
+  entries: SupplierStatementEntry[];
 }
 
 export interface SupplierBullionSettlementRecord {

@@ -8,7 +8,7 @@ on:
 
 jobs:
   verify:
-    name: TypeScript, Lint, Unit Tests, Smoke Browser & Production Build
+    name: TypeScript, Lint, Unit Tests, DB Integration, Browser Smoke & Build
     runs-on: ubuntu-latest
 
     services:
@@ -27,7 +27,8 @@ jobs:
           --health-retries 5
 
     env:
-      DATABASE_URL: postgresql://ci_user:ci_ephemeral_password@localhost:5432/jewelbill_ci?schema=public
+      TEST_DATABASE_URL: postgresql://ci_user:ci_ephemeral_password@localhost:5432/jewelbill_ci?schema=public
+      TEST_EXPECTED_DB_NAME: jewelbill_ci
       QA_DATABASE_URL: postgresql://ci_user:ci_ephemeral_password@localhost:5432/jewelbill_ci?schema=public
       QA_EXPECTED_DB_NAME: jewelbill_ci
       ADMIN_SESSION_SECRET: ci_ephemeral_admin_session_secret_key_32bytes_minimum_2026
@@ -50,8 +51,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Generate Prisma Client & Sync Ephemeral CI Schema
-        run: npx prisma generate && npx prisma db push
+      - name: Generate Prisma Client
+        run: npx prisma generate
 
       - name: Typecheck TypeScript Codebase
         run: npx tsc --noEmit
@@ -59,14 +60,30 @@ jobs:
       - name: Run ESLint Check
         run: npm run lint
 
-      - name: Run JewelBill Automated Test Suite
-        run: npm test
+      - name: Run Pure Unit Test Suite (No Database Required)
+        env:
+          DATABASE_URL: ""
+          TEST_DATABASE_URL: ""
+          QA_DATABASE_URL: ""
+        run: npm run test:unit
+
+      - name: Apply Test Migrations on Disposable Ephemeral Postgres
+        env:
+          DATABASE_URL: postgresql://ci_user:ci_ephemeral_password@localhost:5432/jewelbill_ci?schema=public
+        run: npx prisma migrate deploy && npx prisma db push
+
+      - name: Run Isolated Database Integration Tests
+        run: npm run test:integration
 
       - name: Build Next.js Production Bundle
+        env:
+          DATABASE_URL: postgresql://ci_user:ci_ephemeral_password@localhost:5432/jewelbill_ci?schema=public
         run: npm run build
 
       - name: Install Playwright Chromium for Smoke Browser Verification
         run: npx playwright install --with-deps chromium
 
       - name: Run Playwright Browser Smoke Tests
-        run: npx tsx qa/database/setup.ts && npx playwright test qa/journeys/01-public-onboarding.spec.ts --project=chromium-desktop
+        env:
+          DATABASE_URL: postgresql://ci_user:ci_ephemeral_password@localhost:5432/jewelbill_ci?schema=public
+        run: npm run qa:setup && npm run qa:smoke

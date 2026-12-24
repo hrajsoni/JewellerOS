@@ -21,6 +21,7 @@ export interface JobCard {
   targetNetWeight: number; // in grams
   purity: string; // "22K (916)" | "18K (750)" | "24K (999)"
   issuedFineWeightGrams: number;
+  returnedFineWeightGrams?: number;
   expectedDeliveryDate: string; // YYYY-MM-DD
   status: JobCardStatus;
   labourRate: number; // ₹ per gram or fixed ₹
@@ -49,7 +50,10 @@ export interface CreateJobCardInput {
   labourRate: number;
   labourType: "per_gram" | "fixed";
   allowedWastagePercent: number;
+  sourceStockItemId?: string;
+  recordInitialIssue?: boolean;
   notes?: string;
+  idempotencyKey?: string;
 }
 
 export interface Karigar {
@@ -60,26 +64,38 @@ export interface Karigar {
   specialty: string; // e.g. "Plain Gold Bangles", "Kundan Meena", "Casting & Chains", "Diamond Setting"
   pureGoldBalanceGrams: number; // positive = karigar owes gold to shop
   pureSilverBalanceGrams: number;
-  labourBalanceDue: number; // ₹ shop owes to karigar for labour
+  labourBalanceDue: number; // ₹ shop owes to karigar for labour (negative = cash advance)
   status: "active" | "inactive";
   notes?: string;
 }
+
+export type KarigarTransactionType =
+  | "issue_metal"
+  | "receive_ornament"
+  | "labour_payment"
+  | "return_scrap"
+  | "wastage_adjustment";
 
 export interface KarigarTransaction {
   id: string;
   karigarId: string;
   karigarName: string;
   date: string;
-  type: "issue_metal" | "receive_ornament" | "labour_payment";
+  type: KarigarTransactionType;
   metal: "gold" | "silver";
   ornamentName?: string;
   jobCardId?: string;
   grossWeight?: number;
   netWeight?: number;
-  fineWeightDelta: number; // positive = gold issued to karigar, negative = fine gold received back
+  fineWeightDelta: number; // positive = metal issued to karigar, negative = fine metal settled/returned
+  wastageGrams?: number;
+  wastageApprovedById?: string;
+  huid?: string;
   purity?: string;
   labourAmount?: number;
   paymentAmount?: number;
+  paymentMode?: string;
+  voucherNumber?: string;
   notes?: string;
 }
 
@@ -88,10 +104,13 @@ export interface IssueMetalInput {
   metal: "gold" | "silver";
   grossWeight: number;
   purity: string;
+  fineness?: number | string;
   fineWeight: number;
   ornamentOrderName: string;
+  sourceStockItemId?: string;
   jobCardId?: string;
   notes?: string;
+  idempotencyKey?: string;
 }
 
 export interface ReceiveOrnamentInput {
@@ -99,20 +118,120 @@ export interface ReceiveOrnamentInput {
   metal: "gold" | "silver";
   ornamentName: string;
   grossWeight: number;
+  stoneWeight?: number;
+  otherDeductions?: number;
   netWeight: number;
   purity: string;
+  fineness?: number | string;
   fineWeightDeducted: number;
+  fineReturned?: number;
+  wastageGrams?: number;
+  wastageApprovedById?: string;
+  makingValue?: number;
   labourCharges: number;
+  trayLocation?: string;
   jobCardId?: string;
   huid?: string;
+  barcode?: string;
+  sku?: string;
+  category?: string;
+  inwardToStock?: boolean;
+  isFinalBatch?: boolean;
   notes?: string;
+  idempotencyKey?: string;
+}
+
+export interface ReturnScrapInput {
+  karigarId: string;
+  metal: "gold" | "silver";
+  grossWeight: number;
+  netWeight?: number;
+  purity: string;
+  fineness?: number | string;
+  fineWeight?: number;
+  jobCardId?: string;
+  targetStockItemId?: string;
+  ornamentName?: string;
+  markCompleted?: boolean;
+  notes?: string;
+  idempotencyKey?: string;
+}
+
+export interface WastageAdjustmentInput {
+  karigarId: string;
+  metal: "gold" | "silver";
+  wastageGrams: number;
+  jobCardId?: string;
+  wastageApprovedById?: string;
+  ornamentName?: string;
+  markCompleted?: boolean;
+  notes?: string;
+  idempotencyKey?: string;
 }
 
 export interface PayLabourInput {
   karigarId: string;
   amount: number;
   paymentMethod: "Cash" | "UPI" | "Bank";
+  paymentMode?: string;
+  paymentType?: "LABOUR_SETTLEMENT" | "CASH_ADVANCE";
   notes?: string;
+  idempotencyKey?: string;
+}
+
+export interface MetalCustodyReconciliation {
+  metal: "gold" | "silver";
+  issuedFineGrams: number;
+  finishedOrnamentFineGrams: number;
+  scrapReturnedFineGrams: number;
+  approvedWastageGrams: number;
+  totalSettledFineGrams: number;
+  computedRemainingCustodyGrams: number;
+  ledgerBalanceGrams: number;
+  unreconciledVarianceGrams: number;
+}
+
+export interface JobCardOverdueInfo {
+  isOverdue: boolean;
+  daysOverdue: number;
+  daysRemaining: number;
+  severity: "on_track" | "due_soon" | "overdue" | "critical";
+}
+
+export interface JobCardReconciliationSummary {
+  jobCardId: string;
+  jobCardNumber: string;
+  title: string;
+  karigarId: string;
+  karigarName: string;
+  metal: "gold" | "silver";
+  status: JobCardStatus;
+  issuedFineGrams: number;
+  finishedOrnamentFineGrams: number;
+  scrapReturnedFineGrams: number;
+  approvedWastageGrams: number;
+  returnedFineGrams: number;
+  remainingCustodyGrams: number;
+  allowedWastagePercent: number;
+  allowedWastageGrams: number;
+  wastagePercentUsed: number;
+  batchCount: number;
+  expectedDeliveryDate: string;
+  overdue: JobCardOverdueInfo;
+}
+
+export interface KarigarReconciliationStatement {
+  karigarId: string;
+  karigarName: string;
+  gold: MetalCustodyReconciliation;
+  silver: MetalCustodyReconciliation;
+  totalLabourAccruedINR: number;
+  totalLabourSettledINR: number;
+  totalCashAdvanceINR: number;
+  labourBalanceDueINR: number;
+  activeJobCardsCount: number;
+  overdueJobCardsCount: number;
+  jobCards: JobCardReconciliationSummary[];
 }
 
 /**
@@ -158,12 +277,16 @@ export function generateKarigarWhatsAppText(
 
   if (recentTxns.length > 0) {
     lines.push(`📋 *RECENT ENTRIES (हालिया लेन-देन):*`);
-    recentTxns.slice(0, 3).forEach((t) => {
+    recentTxns.slice(0, 5).forEach((t) => {
       const typeLabel =
         t.type === "issue_metal"
           ? "Metal Issued (+)"
           : t.type === "receive_ornament"
           ? "Ornament Received (-)"
+          : t.type === "return_scrap"
+          ? "Scrap Returned (-)"
+          : t.type === "wastage_adjustment"
+          ? "Wastage Approved (-)"
           : "Labour Paid (₹)";
       lines.push(
         `• ${new Date(t.date).toLocaleDateString("en-IN")}: ${t.ornamentName || "Bullion"} | ${typeLabel} ${

@@ -2,11 +2,19 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import prisma from "@/lib/prisma";
 import { signAdminToken } from "@/lib/adminAuth";
+import {
+  checkAuthAttemptRateLimit,
+  clearAuthAttemptFailures,
+  extractClientIp,
+  recordAuthAttemptFailure,
+  verifyTotpCode,
+} from "@/lib/security/hardening";
+import { logStructuredEvent } from "@/lib/observability/logger";
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { email, password } = body;
+    const { email, password, mfaCode } = body;
 
     if (!email || !password) {
       return NextResponse.json(
@@ -15,11 +23,24 @@ export async function POST(request: Request) {
       );
     }
 
+    const rateKey = `admin:${extractClientIp(request)}:${String(email).trim().toLowerCase()}`;
+    const rl = checkAuthAttemptRateLimit(rateKey, { maxFailures: 6 });
+    if (!rl.allowed) {
+      return NextResponse.json(
+        {
+          error: `Admin login temporarily locked. Retry in ${rl.retryAfterSeconds}s.`,
+          retryAfterSeconds: rl.retryAfterSeconds,
+        },
+        { status: 429, headers: { "Retry-After": String(rl.retryAfterSeconds) } }
+      );
+    }
+
     const admin = await prisma.platformAdmin.findUnique({
       where: { email: String(email).trim().toLowerCase() },
     });
 
     if (!admin) {
+      recordAuthAttemptFailure(rateKey, { maxFailures: 6 });
       return NextResponse.json(
         { error: "Invalid admin credentials." },
         { status: 401 }
@@ -27,6 +48,7 @@ export async function POST(request: Request) {
     }
 
     if (!admin.isActive) {
+      recordAuthAttemptFailure(rateKey, { maxFailures: 6 });
       return NextResponse.json(
         { error: "This admin account has been deactivated." },
         { status: 403 }
@@ -35,11 +57,29 @@ export async function POST(request: Request) {
 
     const passwordMatch = await bcrypt.compare(String(password), admin.passwordHash);
     if (!passwordMatch) {
+      recordAuthAttemptFailure(rateKey, { maxFailures: 6 });
       return NextResponse.json(
         { error: "Invalid admin credentials." },
         { status: 401 }
       );
     }
+
+    const mfaSecret = process.env.ADMIN_MFA_TOTP_SECRET?.trim();
+    if (mfaSecret && !verifyTotpCode(mfaSecret, String(mfaCode || ""))) {
+      recordAuthAttemptFailure(rateKey, { maxFailures: 6 });
+      return NextResponse.json(
+        { error: "Valid 6-digit MFA code required.", requiresMfa: true },
+        { status: 401 }
+      );
+    }
+
+    clearAuthAttemptFailures(rateKey);
+    logStructuredEvent({
+      level: "INFO",
+      event: "PLATFORM_ADMIN_LOGIN",
+      route: "POST /api/admin/auth/login",
+      userId: admin.id,
+    });
 
     // Update last login
     await prisma.platformAdmin.update({

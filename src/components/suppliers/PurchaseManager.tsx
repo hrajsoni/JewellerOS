@@ -7,7 +7,9 @@ import {
   PurchaseItemInput,
   SupplierPaymentRecord,
   NewSupplierInput,
+  SupplierStatementSummary,
 } from "../../modules/suppliers/types";
+import { buildSupplierStatement, isSafeClientDocumentUrl } from "../../modules/suppliers/statement";
 import { JewelleryCategory, StockItem } from "../../modules/inventory/types";
 import { GoldPurityKey, SilverPurityKey, MakingChargeType } from "../../modules/pricing/types";
 import { formatINR, formatGrams } from "../../lib/formatters";
@@ -35,8 +37,12 @@ import {
   ArrowRight,
   ShieldCheck,
   Scale,
+  FileText,
+  RotateCcw,
+  ExternalLink,
 } from "lucide-react";
 import { useAuth } from "../../modules/auth/AuthContext";
+import { toIstDateString } from "../../lib/datePolicy";
 
 export interface PurchaseManagerProps {
   suppliers: SupplierProfile[];
@@ -44,11 +50,25 @@ export interface PurchaseManagerProps {
   payments: SupplierPaymentRecord[];
   onRecordPurchase: (
     invoice: Omit<PurchaseInvoice, "id" | "createdAt">
-  ) => void;
-  onAddSupplier: (input: NewSupplierInput) => void;
+  ) => Promise<void> | void;
+  onAddSupplier: (input: NewSupplierInput) => Promise<void> | void;
   onPaySupplier: (
     payment: Omit<SupplierPaymentRecord, "id" | "date">
-  ) => void;
+  ) => Promise<void> | void;
+  onPurchaseReturn?: (payload: {
+    purchaseId: string;
+    returnAmount: number;
+    gstReversed?: number;
+    refundMode?: "PAYABLE_CREDIT" | "Cash" | "Bank Transfer" | "UPI";
+    reason?: string;
+    idempotencyKey?: string;
+  }) => Promise<void> | void;
+  onReversePayment?: (payload: {
+    paymentId: string;
+    reason: string;
+    idempotencyKey?: string;
+  }) => Promise<void> | void;
+  onLoadSupplierStatement?: (supplierId: string) => Promise<SupplierStatementSummary | null>;
   gold24kRate: number;
 }
 
@@ -59,6 +79,9 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
   onRecordPurchase,
   onAddSupplier,
   onPaySupplier,
+  onPurchaseReturn,
+  onReversePayment,
+  onLoadSupplierStatement,
   gold24kRate,
 }) => {
   const { hasPermission } = useAuth();
@@ -94,11 +117,31 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
   );
   const [purDate, setPurDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [purApplyGst, setPurApplyGst] = useState(true);
+  const [purInputTaxEligible, setPurInputTaxEligible] = useState(true);
+  const [purDocumentUrl, setPurDocumentUrl] = useState("");
+  const [purUseSplitSettlement, setPurUseSplitSettlement] = useState(false);
+  const [splitCash, setSplitCash] = useState("0");
+  const [splitBank, setSplitBank] = useState("0");
+  const [splitUpi, setSplitUpi] = useState("0");
+  const [purchaseError, setPurchaseError] = useState<string | null>(null);
   const [purPaymentMode, setPurPaymentMode] = useState<
     "Cash" | "Bank Transfer" | "UPI" | "Cheque" | "Credit"
   >("Credit");
   const [purAmountPaid, setPurAmountPaid] = useState("0");
   const [purPaymentRef, setPurPaymentRef] = useState("");
+
+  // Statement, Purchase Return & Payment Reversal Modal States
+  const [statementData, setStatementData] = useState<SupplierStatementSummary | null>(null);
+  const [statementLoading, setStatementLoading] = useState(false);
+  const [returnTargetPurchase, setReturnTargetPurchase] = useState<PurchaseInvoice | null>(null);
+  const [returnAmountStr, setReturnAmountStr] = useState("");
+  const [returnGstStr, setReturnGstStr] = useState("0");
+  const [returnRefundMode, setReturnRefundMode] = useState<"PAYABLE_CREDIT" | "Cash" | "Bank Transfer" | "UPI">("PAYABLE_CREDIT");
+  const [returnReason, setReturnReason] = useState("Supplier quality/rate return");
+  const [returnError, setReturnError] = useState<string | null>(null);
+  const [reverseTargetPayment, setReverseTargetPayment] = useState<SupplierPaymentRecord | null>(null);
+  const [reverseReason, setReverseReason] = useState("");
+  const [reverseError, setReverseError] = useState<string | null>(null);
 
   // Purchase Items State
   const [purchaseItems, setPurchaseItems] = useState<PurchaseItemInput[]>([
@@ -124,6 +167,12 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
   ]);
 
   // Payment Modal State
+  const [paySettlementMode, setPaySettlementMode] = useState<"CASH_BANK" | "BHAV_CUT">("CASH_BANK");
+  const [payFineGrams, setPayFineGrams] = useState("");
+  const [payBhavRate, setPayBhavRate] = useState(() => String(Math.round(gold24kRate / 10) || 14500));
+  const [payDate, setPayDate] = useState(() => toIstDateString());
+  const [payAllowAdvance, setPayAllowAdvance] = useState(false);
+  const [payError, setPayError] = useState<string | null>(null);
   const [payAmount, setPayAmount] = useState("");
   const [payMethod, setPayMethod] = useState<"Cash" | "Bank Transfer" | "UPI" | "Cheque">("Bank Transfer");
   const [payRef, setPayRef] = useState("");
@@ -233,18 +282,57 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
     : purchaseItems.reduce((sum, i) => sum + i.makingCharges, 0);
   const purchaseGst = purApplyGst ? Math.round(purchaseSubtotal * 0.03) : 0;
   const purchaseGrandTotal = purchaseSubtotal + purchaseGst;
-  const purchasePaid = parseFloat(purAmountPaid) || 0;
-  const purchaseBalanceDue = Math.max(0, purchaseGrandTotal - purchasePaid);
+  const splitCashNum = Math.max(0, parseFloat(splitCash) || 0);
+  const splitBankNum = Math.max(0, parseFloat(splitBank) || 0);
+  const splitUpiNum = Math.max(0, parseFloat(splitUpi) || 0);
+  const purchasePaid = purUseSplitSettlement
+    ? Math.round((splitCashNum + splitBankNum + splitUpiNum) * 100) / 100
+    : parseFloat(purAmountPaid) || 0;
+  const purchaseBalanceDue = Math.max(0, Math.round((purchaseGrandTotal - purchasePaid) * 100) / 100);
 
-  const handleSubmitPurchaseInvoice = (e: React.FormEvent) => {
+  const handleOpenStatement = async (sup: SupplierProfile) => {
+    setSelectedSupplierStatement(sup);
+    setStatementLoading(true);
+    try {
+      if (onLoadSupplierStatement) {
+        const res = await onLoadSupplierStatement(sup.id);
+        setStatementData(res || buildSupplierStatement(sup, purchases, payments));
+      } else {
+        setStatementData(buildSupplierStatement(sup, purchases, payments));
+      }
+    } finally {
+      setStatementLoading(false);
+    }
+  };
+
+  const handleSubmitPurchaseInvoice = async (e: React.FormEvent) => {
     e.preventDefault();
+    setPurchaseError(null);
     const activeSupId = purSupplierId || suppliers[0]?.id;
     if (!activeSupId) {
-      alert("Please add or select a supplier first.");
+      setPurchaseError("Please add or select a supplier first.");
       return;
     }
     const sup = suppliers.find((s) => s.id === activeSupId);
     if (!sup) return;
+
+    if (purDocumentUrl.trim() && !isSafeClientDocumentUrl(purDocumentUrl)) {
+      setPurchaseError("Document URL must be a safe https:// URL or relative /api/media/ key.");
+      return;
+    }
+
+    if (purchasePaid > purchaseGrandTotal) {
+      setPurchaseError("Amount paid cannot exceed Grand Purchase Total.");
+      return;
+    }
+
+    const splitPayments = purUseSplitSettlement
+      ? [
+          ...(splitCashNum > 0 ? [{ method: "Cash", amount: splitCashNum }] : []),
+          ...(splitBankNum > 0 ? [{ method: "Bank Transfer", amount: splitBankNum, referenceNo: purPaymentRef || undefined }] : []),
+          ...(splitUpiNum > 0 ? [{ method: "UPI", amount: splitUpiNum }] : []),
+        ]
+      : undefined;
 
     const finalItems: PurchaseItemInput[] = isSimpleParchaMode
       ? [
@@ -270,30 +358,91 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
             makingCharges: 0,
             stoneValue: 0,
             subtotal: purchaseSubtotal,
+            stockMode: "bulk_weight",
             trayLocation: "Vault Safe #A",
           },
         ]
       : purchaseItems;
 
-    onRecordPurchase({
-      invoiceNumber: purInvoiceNumber.trim(),
-      supplierId: sup.id,
-      supplierName: sup.name,
-      invoiceDate: purDate,
-      items: finalItems,
-      itemsSubtotal: purchaseSubtotal,
-      totalMaking: purchaseTotalMaking,
-      totalGst: purchaseGst,
-      grandTotal: purchaseGrandTotal,
-      amountPaid: purchasePaid,
-      balanceDue: purchaseBalanceDue,
-      paymentMethod: purPaymentMode,
-      paymentRef: purPaymentRef || undefined,
-      status: purchaseBalanceDue === 0 ? "paid" : purchasePaid > 0 ? "partial" : "pending",
-    });
+    try {
+      await onRecordPurchase({
+        invoiceNumber: purInvoiceNumber.trim(),
+        supplierId: sup.id,
+        supplierName: sup.name,
+        invoiceDate: purDate,
+        items: finalItems,
+        itemsSubtotal: purchaseSubtotal,
+        totalMaking: purchaseTotalMaking,
+        totalGst: purchaseGst,
+        grandTotal: purchaseGrandTotal,
+        amountPaid: purchasePaid,
+        balanceDue: purchaseBalanceDue,
+        paymentMethod: purUseSplitSettlement ? "SPLIT" : purPaymentMode,
+        payments: splitPayments,
+        paymentRef: purPaymentRef || undefined,
+        inputTaxEligible: purApplyGst ? purInputTaxEligible : true,
+        documentUrl: purDocumentUrl.trim() || null,
+        status: purchaseBalanceDue === 0 ? "paid" : purchasePaid > 0 ? "partial" : "pending",
+      });
 
-    setIsNewPurchaseModalOpen(false);
-    setParchaTotalAmount("");
+      setIsNewPurchaseModalOpen(false);
+      setParchaTotalAmount("");
+      setPurDocumentUrl("");
+      setSplitCash("0");
+      setSplitBank("0");
+      setSplitUpi("0");
+      setPurInvoiceNumber(`PUR-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`);
+    } catch (err) {
+      setPurchaseError(err instanceof Error ? err.message : "Failed to record purchase invoice.");
+    }
+  };
+
+  const handleSubmitPurchaseReturn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!returnTargetPurchase || !onPurchaseReturn) return;
+    setReturnError(null);
+    const amt = parseFloat(returnAmountStr) || 0;
+    const gstRev = returnTargetPurchase.inputTaxEligible === false ? 0 : parseFloat(returnGstStr) || 0;
+    if (amt <= 0) {
+      setReturnError("Return amount must be positive.");
+      return;
+    }
+    try {
+      await onPurchaseReturn({
+        purchaseId: returnTargetPurchase.id,
+        returnAmount: amt,
+        gstReversed: gstRev,
+        refundMode: returnRefundMode,
+        reason: returnReason.trim() || "Supplier quality/rate return",
+        idempotencyKey: `pret-${returnTargetPurchase.id}-${Date.now()}`,
+      });
+      setReturnTargetPurchase(null);
+      setReturnAmountStr("");
+      setReturnGstStr("0");
+    } catch (err) {
+      setReturnError(err instanceof Error ? err.message : "Failed to process purchase return.");
+    }
+  };
+
+  const handleSubmitReversePayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reverseTargetPayment || !onReversePayment) return;
+    setReverseError(null);
+    if (reverseReason.trim().length < 3) {
+      setReverseError("Please provide a reversal reason (at least 3 characters).");
+      return;
+    }
+    try {
+      await onReversePayment({
+        paymentId: reverseTargetPayment.id,
+        reason: reverseReason.trim(),
+        idempotencyKey: `rev-${reverseTargetPayment.id}-${Date.now()}`,
+      });
+      setReverseTargetPayment(null);
+      setReverseReason("");
+    } catch (err) {
+      setReverseError(err instanceof Error ? err.message : "Failed to reverse supplier payment.");
+    }
   };
 
   const handleCreateSupplier = (e: React.FormEvent) => {
@@ -317,26 +466,41 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
     setSupPhone("+91 ");
   };
 
-  const handleExecutePayment = (e: React.FormEvent) => {
+  const handleExecutePayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedSupplierForPay) return;
-    const amt = parseFloat(payAmount) || 0;
+    const fine = parseFloat(payFineGrams) || 0;
+    const rate = parseFloat(payBhavRate) || 0;
+    const amt = paySettlementMode === "BHAV_CUT" && fine > 0 && rate > 0
+      ? Math.round(fine * rate * 100) / 100
+      : parseFloat(payAmount) || 0;
     if (amt <= 0) return;
 
-    onPaySupplier({
-      supplierId: selectedSupplierForPay.id,
-      supplierName: selectedSupplierForPay.name,
-      amount: amt,
-      method: payMethod,
-      referenceNo: payRef.trim() || undefined,
-      notes: payNotes.trim() || undefined,
-    });
+    setPayError(null);
+    try {
+      await onPaySupplier({
+        supplierId: selectedSupplierForPay.id,
+        supplierName: selectedSupplierForPay.name,
+        amount: amt,
+        method: paySettlementMode === "BHAV_CUT" ? "Bullion Bhav-Cut" : payMethod,
+        settlementMode: paySettlementMode,
+        fineGrams: paySettlementMode === "BHAV_CUT" ? fine : undefined,
+        bhavRatePerGram: paySettlementMode === "BHAV_CUT" ? rate : undefined,
+        paymentDate: payDate,
+        allowAdvance: payAllowAdvance,
+        referenceNo: payRef.trim() || undefined,
+        notes: payNotes.trim() || undefined,
+      });
 
-    setIsPaySupplierModalOpen(false);
-    setSelectedSupplierForPay(null);
-    setPayAmount("");
-    setPayRef("");
-    setPayNotes("");
+      setIsPaySupplierModalOpen(false);
+      setSelectedSupplierForPay(null);
+      setPayAmount("");
+      setPayFineGrams("");
+      setPayRef("");
+      setPayNotes("");
+    } catch (err) {
+      setPayError(err instanceof Error ? err.message : "Failed to record supplier payment");
+    }
   };
 
   const handleShareStatement = (sup: SupplierProfile) => {
@@ -558,6 +722,15 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
                   <GlassButton
                     variant="ghost"
                     size="sm"
+                    onClick={() => handleOpenStatement(sup)}
+                    icon={<FileText size={13} className="text-[#DFC488]" />}
+                  >
+                    Ledger
+                  </GlassButton>
+
+                  <GlassButton
+                    variant="ghost"
+                    size="sm"
                     onClick={() => handleShareStatement(sup)}
                     icon={<MessageCircle size={13} className="text-[#25D366]" />}
                     className="text-[#25D366] hover:bg-[#25D366]/10"
@@ -603,20 +776,40 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
                     <th className="p-3 text-right">GST (3%)</th>
                     <th className="p-3 text-right">Grand Total</th>
                     <th className="p-3 text-right">Paid / Balance</th>
-                    <th className="p-3 text-center">Status</th>
+                    <th className="p-3 text-center">Status / Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.04]">
                   {purchases.map((pur) => {
                     const grossTotal = pur.items.reduce((sum, i) => sum + i.grossWeight, 0);
+                    const safeDocHref =
+                      pur.documentUrl && isSafeClientDocumentUrl(pur.documentUrl)
+                        ? pur.documentUrl
+                        : null;
                     return (
                       <tr key={pur.id} className="hover:bg-white/[0.02]">
                         <td className="p-3 font-mono">
-                          <div className="font-semibold text-[var(--text-primary)]">
-                            {pur.invoiceNumber}
+                          <div className="font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+                            <span>{pur.invoiceNumber}</span>
+                            {safeDocHref && (
+                              <a
+                                href={safeDocHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[10px] text-[#DFC488] hover:underline inline-flex items-center gap-0.5"
+                                title="View attached invoice/assay document"
+                              >
+                                <ExternalLink size={10} /> Doc
+                              </a>
+                            )}
                           </div>
                           <div className="text-[10px] text-[var(--text-tertiary)]">
                             {pur.invoiceDate}
+                            {pur.totalGst > 0 && (
+                              <span className="ml-1.5 text-[9px] uppercase px-1 py-0.5 rounded bg-white/[0.05]">
+                                {pur.inputTaxEligible === false ? "Non-ITC" : "ITC"}
+                              </span>
+                            )}
                           </div>
                         </td>
                         <td className="p-3">
@@ -645,17 +838,39 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
                           )}
                         </td>
                         <td className="p-3 text-center">
-                          <GlassBadge
-                            variant={
-                              pur.status === "paid"
-                                ? "emerald"
-                                : pur.status === "partial"
-                                ? "gold"
-                                : "coral"
-                            }
-                          >
-                            {pur.status.toUpperCase()}
-                          </GlassBadge>
+                          <div className="inline-flex items-center gap-1.5">
+                            <GlassBadge
+                              variant={
+                                pur.status === "paid"
+                                  ? "emerald"
+                                  : pur.status === "partial"
+                                  ? "gold"
+                                  : "coral"
+                              }
+                            >
+                              {pur.status.toUpperCase()}
+                            </GlassBadge>
+                            {onPurchaseReturn && pur.status !== "returned" && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setReturnTargetPurchase(pur);
+                                  setReturnAmountStr(String(pur.grandTotal));
+                                  setReturnGstStr(
+                                    pur.inputTaxEligible === false ? "0" : String(pur.totalGst || 0)
+                                  );
+                                  setReturnRefundMode(
+                                    pur.balanceDue > 0 ? "PAYABLE_CREDIT" : "Bank Transfer"
+                                  );
+                                  setReturnError(null);
+                                }}
+                                className="px-1.5 py-0.5 rounded bg-white/[0.05] hover:bg-red-500/20 text-[10px] text-[var(--text-secondary)] hover:text-red-300 inline-flex items-center gap-1"
+                                title="Return items or amount to supplier"
+                              >
+                                <RotateCcw size={10} /> Return
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -682,24 +897,52 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
                     <th className="p-3">Payment Date</th>
                     <th className="p-3">Supplier Name</th>
                     <th className="p-3">Payment Mode</th>
-                    <th className="p-3">Reference / UTR</th>
+                    <th className="p-3">Voucher / UTR</th>
                     <th className="p-3 text-right">Amount Paid</th>
+                    <th className="p-3 text-center">Status / Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.04]">
-                  {payments.map((p) => (
-                    <tr key={p.id} className="hover:bg-white/[0.02]">
-                      <td className="p-3 font-mono">{p.date}</td>
-                      <td className="p-3 font-semibold text-[var(--text-primary)]">{p.supplierName}</td>
-                      <td className="p-3">{p.method}</td>
-                      <td className="p-3 font-mono text-[11px] text-[var(--text-tertiary)]">
-                        {p.referenceNo || "—"}
-                      </td>
-                      <td className="p-3 text-right font-mono font-bold text-emerald-400 text-sm">
-                        {formatINR(p.amount)}
-                      </td>
-                    </tr>
-                  ))}
+                  {payments.map((p) => {
+                    const isReversed = p.status === "REVERSED";
+                    return (
+                      <tr key={p.id} className="hover:bg-white/[0.02]">
+                        <td className="p-3 font-mono">{p.date}</td>
+                        <td className="p-3 font-semibold text-[var(--text-primary)]">{p.supplierName}</td>
+                        <td className="p-3">{p.method}</td>
+                        <td className="p-3 font-mono text-[11px] text-[var(--text-tertiary)]">
+                          {p.voucherNumber || p.referenceNo || "—"}
+                        </td>
+                        <td
+                          className={`p-3 text-right font-mono font-bold text-sm ${
+                            isReversed ? "line-through text-zinc-500" : "text-emerald-400"
+                          }`}
+                        >
+                          {formatINR(p.amount)}
+                        </td>
+                        <td className="p-3 text-center">
+                          <div className="inline-flex items-center gap-1.5">
+                            <GlassBadge variant={isReversed ? "coral" : "emerald"}>
+                              {isReversed ? "REVERSED" : "POSTED"}
+                            </GlassBadge>
+                            {onReversePayment && !isReversed && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setReverseTargetPayment(p);
+                                  setReverseReason("");
+                                  setReverseError(null);
+                                }}
+                                className="px-1.5 py-0.5 rounded bg-white/[0.05] hover:bg-red-500/20 text-[10px] text-[var(--text-secondary)] hover:text-red-300 inline-flex items-center gap-1"
+                              >
+                                <RotateCcw size={10} /> Reverse
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -710,12 +953,21 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
       {/* MODAL 1: RECORD PURCHASE INVOICE */}
       <GlassDialog
         isOpen={isNewPurchaseModalOpen}
-        onClose={() => setIsNewPurchaseModalOpen(false)}
+        onClose={() => {
+          setIsNewPurchaseModalOpen(false);
+          setPurchaseError(null);
+        }}
         title="Record Wholesale Purchase Invoice (माल खरीद वाउचर)"
         description="Dual entry: Inward physical ornaments into inventory while booking supplier liabilities"
         maxWidth="xl"
       >
         <form onSubmit={handleSubmitPurchaseInvoice} className="space-y-4">
+          {purchaseError && (
+            <div className="p-2.5 rounded-lg bg-red-500/15 border border-red-500/40 text-red-400 text-xs">
+              {purchaseError}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pb-3 border-b border-white/[0.06]">
             <GlassSelect
               label="Supplier Profile"
@@ -742,6 +994,13 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
               required
             />
           </div>
+
+          <GlassInput
+            label="Invoice / Assay Document URL (Optional — https:// or /api/media/...)"
+            placeholder="https://cdn.example.com/invoices/pur-8891.pdf or /api/media/invoices/pur-8891.pdf"
+            value={purDocumentUrl}
+            onChange={(e) => setPurDocumentUrl(e.target.value)}
+          />
 
           {/* Entry Mode Toggle: Simple Parcha vs Detailed Item Breakdown */}
           <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-[var(--surface-secondary)] border border-[var(--border-subtle)] text-xs">
@@ -835,7 +1094,7 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
                   key={idx}
                   className="p-3 rounded-lg bg-black/30 border border-white/[0.06] grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end text-xs"
                 >
-                  <div className="sm:col-span-4">
+                  <div className="sm:col-span-3">
                     <label className="text-[10px] text-[var(--text-tertiary)] block">Description</label>
                     <input
                       type="text"
@@ -871,19 +1130,47 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="text-[10px] text-[var(--text-tertiary)] block">Gross Wt (g)</label>
-                    <input
-                      type="number"
-                      step="0.001"
-                      value={item.grossWeight || ""}
-                      onChange={(e) => handleItemWeightChange(idx, e.target.value, item.stoneWeight.toString())}
-                      className="w-full px-2 py-1.5 rounded bg-black/40 border border-white/[0.08] text-xs text-[var(--text-primary)] font-mono"
+                    <label className="text-[10px] text-[var(--text-tertiary)] block">Gross / Stone (g)</label>
+                    <div className="flex gap-1">
+                      <input
+                        type="number"
+                        step="0.001"
+                        value={item.grossWeight || ""}
+                        onChange={(e) => handleItemWeightChange(idx, e.target.value, item.stoneWeight.toString())}
+                        className="w-1/2 px-1.5 py-1.5 rounded bg-black/40 border border-white/[0.08] text-xs text-[var(--text-primary)] font-mono"
+                        title="Gross Weight (g)"
+                      />
+                      <input
+                        type="number"
+                        step="0.001"
+                        value={item.stoneWeight || 0}
+                        onChange={(e) => handleItemWeightChange(idx, item.grossWeight.toString(), e.target.value)}
+                        className="w-1/2 px-1.5 py-1.5 rounded bg-black/40 border border-white/[0.08] text-xs text-[var(--text-primary)] font-mono"
+                        title="Stone Deduction (g)"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <GlassSelect
+                      label="Stock Mode"
+                      size="sm"
+                      value={item.stockMode || "single"}
+                      onChange={(val) => {
+                        setPurchaseItems((prev) =>
+                          prev.map((it, i) => (i === idx ? { ...it, stockMode: val as "single" | "bulk_weight" } : it))
+                        );
+                      }}
+                      options={[
+                        { value: "single", label: "Serialized" },
+                        { value: "bulk_weight", label: "Bulk Weight" },
+                      ]}
                     />
                   </div>
 
-                  <div className="sm:col-span-3">
+                  <div className="sm:col-span-2">
                     <GlassSelect
-                      label="Tray Destination"
+                      label="Tray"
                       size="sm"
                       value={item.trayLocation}
                       onChange={(val) => {
@@ -934,37 +1221,99 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
                   className="rounded border-white/20 bg-black/40 text-[#C5A059]"
                 />
                 <label htmlFor="purApplyGst" className="cursor-pointer text-[var(--text-secondary)]">
-                  Add 3% GST Input Tax Credit (ITC)
+                  Add 3% Purchase GST
                 </label>
               </div>
               <span className="font-mono">{purApplyGst ? `+${formatINR(purchaseGst)}` : "₹0"}</span>
             </div>
+
+            {purApplyGst && (
+              <div className="flex items-center justify-between py-1 border-t border-white/[0.04]">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    id="purInputTaxEligible"
+                    checked={purInputTaxEligible}
+                    onChange={(e) => setPurInputTaxEligible(e.target.checked)}
+                    className="rounded border-white/20 bg-black/40 text-[#C5A059]"
+                  />
+                  <label htmlFor="purInputTaxEligible" className="cursor-pointer text-[var(--text-secondary)]">
+                    Input Tax Credit (ITC) Eligible — uncheck to capitalize GST into Inventory (1040)
+                  </label>
+                </div>
+                <span className="text-[10px] font-mono text-[#DFC488]">
+                  {purInputTaxEligible ? "GL: ITC Receivable" : "GL: Capitalized in 1040"}
+                </span>
+              </div>
+            )}
 
             <div className="flex justify-between items-center text-sm font-bold border-t border-white/[0.06] pt-1">
               <span>Grand Purchase Total:</span>
               <span className="font-mono text-[#DFC488] text-base">{formatINR(purchaseGrandTotal)}</span>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 pt-2 border-t border-white/[0.06]">
-              <GlassInput
-                label="Amount Paid at Inward (₹)"
-                type="number"
-                prefixSymbol="₹"
-                value={purAmountPaid}
-                onChange={(e) => setPurAmountPaid(e.target.value)}
-              />
-              <GlassSelect
-                label="Payment Mode"
-                value={purPaymentMode}
-                onChange={(val) => setPurPaymentMode(val as any)}
-                options={[
-                  { value: "Credit", label: "Credit / Udhar (Pay Later)", dotColor: "#C93B3B" },
-                  { value: "Bank Transfer", label: "Bank Transfer / NEFT / RTGS", dotColor: "#9B6CF6" },
-                  { value: "Cash", label: "Cash at Counter", dotColor: "#1B7F46" },
-                  { value: "Cheque", label: "Cheque", dotColor: "#4F8FF7" },
-                ]}
-              />
+            <div className="flex items-center justify-between pt-2 border-t border-white/[0.06]">
+              <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                Settlement Breakdown
+              </span>
+              <label className="flex items-center gap-1.5 text-[11px] cursor-pointer text-[#DFC488]">
+                <input
+                  type="checkbox"
+                  checked={purUseSplitSettlement}
+                  onChange={(e) => setPurUseSplitSettlement(e.target.checked)}
+                  className="rounded border-white/20 bg-black/40"
+                />
+                <span>Split Cash / Bank / UPI + Credit</span>
+              </label>
             </div>
+
+            {purUseSplitSettlement ? (
+              <div className="grid grid-cols-3 gap-2 pt-1">
+                <GlassInput
+                  label="Cash (1010)"
+                  type="number"
+                  prefixSymbol="₹"
+                  value={splitCash}
+                  onChange={(e) => setSplitCash(e.target.value)}
+                />
+                <GlassInput
+                  label="Bank / NEFT (1020)"
+                  type="number"
+                  prefixSymbol="₹"
+                  value={splitBank}
+                  onChange={(e) => setSplitBank(e.target.value)}
+                />
+                <GlassInput
+                  label="UPI (1030)"
+                  type="number"
+                  prefixSymbol="₹"
+                  value={splitUpi}
+                  onChange={(e) => setSplitUpi(e.target.value)}
+                />
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                <GlassInput
+                  label="Amount Paid at Inward (₹)"
+                  type="number"
+                  prefixSymbol="₹"
+                  value={purAmountPaid}
+                  onChange={(e) => setPurAmountPaid(e.target.value)}
+                />
+                <GlassSelect
+                  label="Payment Mode"
+                  value={purPaymentMode}
+                  onChange={(val) => setPurPaymentMode(val as any)}
+                  options={[
+                    { value: "Credit", label: "Credit / Udhar (Pay Later)", dotColor: "#C93B3B" },
+                    { value: "Bank Transfer", label: "Bank Transfer / NEFT / RTGS", dotColor: "#9B6CF6" },
+                    { value: "Cash", label: "Cash at Counter", dotColor: "#1B7F46" },
+                    { value: "UPI", label: "UPI / QR", dotColor: "#4F8FF7" },
+                    { value: "Cheque", label: "Cheque", dotColor: "#4F8FF7" },
+                  ]}
+                />
+              </div>
+            )}
 
             {purchaseBalanceDue > 0 && (
               <div className="text-[11px] text-[var(--accent-coral)] text-right font-medium">
@@ -1069,34 +1418,104 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
         description={`Current Outstanding Balance: ${formatINR(selectedSupplierForPay?.outstandingBalanceINR || 0)}`}
         maxWidth="md"
       >
-        <form onSubmit={handleExecutePayment} className="space-y-3">
+        <form onSubmit={handleExecutePayment} className="space-y-3 text-xs">
+          {payError && (
+            <div className="p-2.5 rounded-lg bg-red-500/15 border border-red-500/40 text-red-400">
+              {payError}
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-3">
+            <GlassSelect
+              label="Settlement Mode"
+              value={paySettlementMode}
+              onChange={(val) => setPaySettlementMode(val as "CASH_BANK" | "BHAV_CUT")}
+              options={[
+                { value: "CASH_BANK", label: "Cash / Bank / UPI Settlement" },
+                { value: "BHAV_CUT", label: "Fine Bullion Bhav-Cut (धातु कटौती)" },
+              ]}
+            />
+            <GlassInput
+              label="Payment Date *"
+              type="date"
+              value={payDate}
+              onChange={(e) => setPayDate(e.target.value)}
+              required
+            />
+          </div>
+
+          {paySettlementMode === "BHAV_CUT" ? (
+            <div className="grid grid-cols-2 gap-3">
+              <GlassInput
+                label="Fine Metal Weight (g) *"
+                type="number"
+                step="0.001"
+                placeholder="10.000"
+                value={payFineGrams}
+                onChange={(e) => {
+                  setPayFineGrams(e.target.value);
+                  const fg = parseFloat(e.target.value) || 0;
+                  const rt = parseFloat(payBhavRate) || 0;
+                  setPayAmount(String(Math.round(fg * rt)));
+                }}
+                required
+              />
+              <GlassInput
+                label="Bhav Rate / Gram (₹) *"
+                type="number"
+                prefixSymbol="₹"
+                value={payBhavRate}
+                onChange={(e) => {
+                  setPayBhavRate(e.target.value);
+                  const fg = parseFloat(payFineGrams) || 0;
+                  const rt = parseFloat(e.target.value) || 0;
+                  setPayAmount(String(Math.round(fg * rt)));
+                }}
+                required
+              />
+            </div>
+          ) : null}
+
           <GlassInput
-            label="Payment Amount (₹)"
+            label="Settlement Value (₹)"
             type="number"
             prefixSymbol="₹"
             value={payAmount}
             onChange={(e) => setPayAmount(e.target.value)}
             required
           />
-          <div className="grid grid-cols-2 gap-3">
-            <GlassSelect
-              label="Payment Channel"
-              value={payMethod}
-              onChange={(val) => setPayMethod(val as any)}
-              options={[
-                { value: "Bank Transfer", label: "Bank Transfer / NEFT / RTGS", dotColor: "#9B6CF6" },
-                { value: "Cash", label: "Cash Voucher", dotColor: "#1B7F46" },
-                { value: "UPI", label: "UPI / QR", dotColor: "#4F8FF7" },
-                { value: "Cheque", label: "Bank Cheque", dotColor: "#D99B26" },
-              ]}
+
+          <label className="flex items-center gap-2 text-[11px] text-[var(--text-secondary)] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={payAllowAdvance}
+              onChange={(e) => setPayAllowAdvance(e.target.checked)}
+              className="rounded border-[var(--border-strong)]"
             />
-            <GlassInput
-              label="UTR / Cheque No"
-              placeholder="e.g. UTR-98218902"
-              value={payRef}
-              onChange={(e) => setPayRef(e.target.value)}
-            />
-          </div>
+            <span>Allow advance payment exceeding current payable due</span>
+          </label>
+
+          {paySettlementMode === "CASH_BANK" && (
+            <div className="grid grid-cols-2 gap-3">
+              <GlassSelect
+                label="Payment Channel"
+                value={payMethod}
+                onChange={(val) => setPayMethod(val as any)}
+                options={[
+                  { value: "Bank Transfer", label: "Bank Transfer / NEFT / RTGS", dotColor: "#9B6CF6" },
+                  { value: "Cash", label: "Cash Voucher", dotColor: "#1B7F46" },
+                  { value: "UPI", label: "UPI / QR", dotColor: "#4F8FF7" },
+                  { value: "Cheque", label: "Bank Cheque", dotColor: "#D99B26" },
+                ]}
+              />
+              <GlassInput
+                label="UTR / Cheque No"
+                placeholder="e.g. UTR-98218902"
+                value={payRef}
+                onChange={(e) => setPayRef(e.target.value)}
+              />
+            </div>
+          )}
           <GlassInput
             label="Internal Notes"
             placeholder="e.g. Cleared 18K hollow chain invoice"
@@ -1109,6 +1528,242 @@ export const PurchaseManager: React.FC<PurchaseManagerProps> = ({
             </GlassButton>
             <GlassButton variant="primary" size="sm" type="submit">
               Record Payment
+            </GlassButton>
+          </div>
+        </form>
+      </GlassDialog>
+
+      {/* MODAL 4: SUPPLIER STATEMENT & OUTSTANDING LEDGER */}
+      <GlassDialog
+        isOpen={Boolean(selectedSupplierStatement)}
+        onClose={() => {
+          setSelectedSupplierStatement(null);
+          setStatementData(null);
+        }}
+        title={`Supplier Statement · ${selectedSupplierStatement?.name || ""}`}
+        description="Chronological purchases, settlements, reversals, and running payable balance"
+        maxWidth="xl"
+      >
+        {statementLoading ? (
+          <div className="p-8 text-center text-xs text-[var(--text-tertiary)]">
+            Loading supplier ledger statement...
+          </div>
+        ) : statementData ? (
+          <div className="space-y-4 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="p-3 rounded-lg bg-black/30 border border-white/[0.06]">
+                <div className="text-[10px] text-[var(--text-tertiary)] uppercase">Outstanding Payable</div>
+                <div className="font-mono font-bold text-base text-[var(--accent-coral)]">
+                  {formatINR(statementData.currentOutstandingINR)}
+                </div>
+              </div>
+              <div className="p-3 rounded-lg bg-black/30 border border-white/[0.06]">
+                <div className="text-[10px] text-[var(--text-tertiary)] uppercase">Fine Gold Owed</div>
+                <div className="font-mono font-bold text-base text-[#DFC488]">
+                  {formatGrams(statementData.fineGoldBalanceGrams)}
+                </div>
+              </div>
+              <div className="p-3 rounded-lg bg-black/30 border border-white/[0.06]">
+                <div className="text-[10px] text-[var(--text-tertiary)] uppercase">Total Invoiced</div>
+                <div className="font-mono font-bold text-base text-[var(--text-primary)]">
+                  {formatINR(statementData.totalInvoicedINR)}
+                </div>
+              </div>
+              <div className="p-3 rounded-lg bg-black/30 border border-white/[0.06]">
+                <div className="text-[10px] text-[var(--text-tertiary)] uppercase">Net Payments</div>
+                <div className="font-mono font-bold text-base text-emerald-400">
+                  {formatINR(statementData.totalPaymentsPostedINR - statementData.totalPaymentsReversedINR)}
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-white/[0.06] overflow-x-auto max-h-72">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-white/[0.06] text-[10px] uppercase text-[var(--text-tertiary)] bg-black/30">
+                    <th className="p-2.5">Date</th>
+                    <th className="p-2.5">Type</th>
+                    <th className="p-2.5">Reference</th>
+                    <th className="p-2.5">Description</th>
+                    <th className="p-2.5 text-right">Debit (-Due)</th>
+                    <th className="p-2.5 text-right">Credit (+Due)</th>
+                    <th className="p-2.5 text-right">Running Bal</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/[0.04]">
+                  {statementData.entries.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="p-6 text-center text-[var(--text-tertiary)]">
+                        No ledger transactions recorded yet for this supplier.
+                      </td>
+                    </tr>
+                  ) : (
+                    statementData.entries.map((entry) => (
+                      <tr key={entry.id} className="hover:bg-white/[0.02]">
+                        <td className="p-2.5 font-mono">{entry.date}</td>
+                        <td className="p-2.5">
+                          <GlassBadge
+                            variant={
+                              entry.type === "PAYMENT"
+                                ? "emerald"
+                                : entry.type === "PAYMENT_REVERSAL"
+                                ? "coral"
+                                : "gold"
+                            }
+                          >
+                            {entry.type.replace("_", " ")}
+                          </GlassBadge>
+                        </td>
+                        <td className="p-2.5 font-mono">{entry.reference}</td>
+                        <td className="p-2.5">{entry.description}</td>
+                        <td className="p-2.5 text-right font-mono text-emerald-400">
+                          {entry.debitINR > 0 ? formatINR(entry.debitINR) : "—"}
+                        </td>
+                        <td className="p-2.5 text-right font-mono text-[var(--accent-coral)]">
+                          {entry.creditINR > 0 ? formatINR(entry.creditINR) : "—"}
+                        </td>
+                        <td className="p-2.5 text-right font-mono font-semibold text-[var(--text-primary)]">
+                          {formatINR(entry.runningBalanceINR)}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex justify-end gap-2">
+              {selectedSupplierStatement && (
+                <GlassButton
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => handleShareStatement(selectedSupplierStatement)}
+                  icon={<MessageCircle size={13} className="text-[#25D366]" />}
+                >
+                  Share on WhatsApp
+                </GlassButton>
+              )}
+              <GlassButton
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setSelectedSupplierStatement(null);
+                  setStatementData(null);
+                }}
+              >
+                Close
+              </GlassButton>
+            </div>
+          </div>
+        ) : null}
+      </GlassDialog>
+
+      {/* MODAL 5: PURCHASE RETURN */}
+      <GlassDialog
+        isOpen={Boolean(returnTargetPurchase)}
+        onClose={() => setReturnTargetPurchase(null)}
+        title={`Purchase Return · ${returnTargetPurchase?.invoiceNumber || ""}`}
+        description={`Adjust supplier payable / cash refund and inventory valuation (${returnTargetPurchase?.supplierName || ""})`}
+        maxWidth="md"
+      >
+        <form onSubmit={handleSubmitPurchaseReturn} className="space-y-3 text-xs">
+          {returnError && (
+            <div className="p-2.5 rounded-lg bg-red-500/15 border border-red-500/40 text-red-400">
+              {returnError}
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-3">
+            <GlassInput
+              label="Return Amount (₹)"
+              type="number"
+              prefixSymbol="₹"
+              value={returnAmountStr}
+              onChange={(e) => setReturnAmountStr(e.target.value)}
+              required
+            />
+            <GlassInput
+              label={
+                returnTargetPurchase?.inputTaxEligible === false
+                  ? "GST Reversed (Non-ITC = ₹0)"
+                  : "GST Reversed (₹)"
+              }
+              type="number"
+              prefixSymbol="₹"
+              value={returnTargetPurchase?.inputTaxEligible === false ? "0" : returnGstStr}
+              onChange={(e) => setReturnGstStr(e.target.value)}
+              disabled={returnTargetPurchase?.inputTaxEligible === false}
+            />
+          </div>
+
+          <GlassSelect
+            label="Refund Mode"
+            value={returnRefundMode}
+            onChange={(val) => setReturnRefundMode(val as any)}
+            options={[
+              { value: "PAYABLE_CREDIT", label: "Adjust Supplier Payable (GL 2010)" },
+              { value: "Bank Transfer", label: "Bank Refund (GL 1020)" },
+              { value: "Cash", label: "Cash Refund (GL 1010)" },
+              { value: "UPI", label: "UPI Refund (GL 1030)" },
+            ]}
+          />
+
+          <GlassInput
+            label="Return Reason *"
+            value={returnReason}
+            onChange={(e) => setReturnReason(e.target.value)}
+            required
+          />
+
+          <div className="flex justify-end gap-2 pt-2">
+            <GlassButton type="button" variant="ghost" size="sm" onClick={() => setReturnTargetPurchase(null)}>
+              Cancel
+            </GlassButton>
+            <GlassButton type="submit" variant="primary" size="sm">
+              Confirm Purchase Return
+            </GlassButton>
+          </div>
+        </form>
+      </GlassDialog>
+
+      {/* MODAL 6: REVERSE SUPPLIER PAYMENT */}
+      <GlassDialog
+        isOpen={Boolean(reverseTargetPayment)}
+        onClose={() => setReverseTargetPayment(null)}
+        title={`Reverse Payment · ${reverseTargetPayment?.voucherNumber || reverseTargetPayment?.supplierName || ""}`}
+        description="Creates an exact mirror contra journal entry and restores supplier payable balance"
+        maxWidth="md"
+      >
+        <form onSubmit={handleSubmitReversePayment} className="space-y-3 text-xs">
+          {reverseError && (
+            <div className="p-2.5 rounded-lg bg-red-500/15 border border-red-500/40 text-red-400">
+              {reverseError}
+            </div>
+          )}
+
+          <div className="p-3 rounded-lg bg-black/30 border border-white/[0.06] flex justify-between">
+            <span className="text-[var(--text-secondary)]">Payment Amount to Reverse:</span>
+            <span className="font-mono font-bold text-[var(--accent-coral)]">
+              {formatINR(reverseTargetPayment?.amount || 0)}
+            </span>
+          </div>
+
+          <GlassInput
+            label="Reversal Reason *"
+            placeholder="e.g. Cheque bounced / Wrong UTR entry"
+            value={reverseReason}
+            onChange={(e) => setReverseReason(e.target.value)}
+            required
+          />
+
+          <div className="flex justify-end gap-2 pt-2">
+            <GlassButton type="button" variant="ghost" size="sm" onClick={() => setReverseTargetPayment(null)}>
+              Cancel
+            </GlassButton>
+            <GlassButton type="submit" variant="primary" size="sm">
+              Confirm Reversal
             </GlassButton>
           </div>
         </form>

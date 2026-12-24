@@ -135,14 +135,33 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
     window.open(url, "_blank");
   };
 
+  const isProvisional =
+    invoiceData.submissionState === "PENDING_SYNC" ||
+    invoiceData.invoiceNumber.startsWith("PROV-");
+
   return (
     <GlassDialog
       isOpen={isOpen}
       onClose={onClose}
-      title="Official GST Tax Invoice Preview"
-      description="Customized to your showroom's Bill Studio layout · Ready for A4 or thermal print"
+      title={
+        isProvisional
+          ? "Provisional Offline Receipt (Pending Server Sync)"
+          : "Official GST Tax Invoice Preview"
+      }
+      description={
+        isProvisional
+          ? "Saved securely in offline queue · Official tax invoice number will be assigned automatically upon reconnect"
+          : "Customized to your showroom's Bill Studio layout · Ready for A4 or thermal print"
+      }
       maxWidth="xl"
     >
+      {isProvisional && (
+        <div className="mb-3 px-3 py-2 rounded-lg bg-amber-500/15 border border-amber-500/35 text-xs text-amber-300 no-print">
+          <strong>Provisional Offline Receipt:</strong> This bill has NOT received an official
+          FY tax invoice number yet. Open the Sync Console once online to receive the confirmed
+          invoice sequence number.
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-white/[0.08] no-print">
         <div className="flex items-center gap-2">
           <span className="text-xs text-[var(--text-secondary)]">Layout:</span>

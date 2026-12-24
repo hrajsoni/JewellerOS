@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useRef } from "react";
 import Link from "next/link";
 import { GlassDialog } from "../glass/GlassDialog";
 import { GlassButton } from "../glass/GlassButton";
@@ -8,7 +8,9 @@ import { GlassInput } from "../glass/GlassInput";
 import { GlassBadge } from "../glass/GlassBadge";
 import { ThemeSelector } from "../glass/ThemeSelector";
 import { useAuth, SendOtpResponse } from "../../modules/auth/AuthContext";
+import { UserSession } from "../../modules/auth/types";
 import { useShowroom } from "../../context/ShowroomContext";
+import { OtpTwofold, type OtpTwofoldHandle } from "./otp-twofold";
 import { PermissionKey } from "../../modules/auth/types";
 import { getRoleBadgeColor, ROLE_PERMISSIONS } from "../../modules/auth/permissions";
 import {
@@ -26,7 +28,6 @@ import {
   Store,
   Eye,
   EyeOff,
-  RefreshCw,
   AlertTriangle,
   Sun,
   Moon,
@@ -116,7 +117,16 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
     sendOtp,
     loginWithOtp,
     registerAccount,
+    commitPendingSession,
   } = useAuth();
+  const { theme } = useShowroom();
+  const otpCardTheme: "light" | "dark" = theme === "light" ? "light" : "dark";
+  const loginOtpRef = useRef<OtpTwofoldHandle>(null);
+  const signupOtpRef = useRef<OtpTwofoldHandle>(null);
+  const loginAttemptsRef = useRef(5);
+  const signupAttemptsRef = useRef(5);
+  const pendingVerifiedSessionRef = useRef<{ session: UserSession; pin?: string } | null>(null);
+  const committedSessionRef = useRef(false);
 
   const [activeTab, setActiveTab] = useState<AuthTab>(
     isGateMode || !isAuthenticated ? "pin_login" : "quick_switch"
@@ -126,7 +136,6 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successToast, setSuccessToast] = useState<string | null>(null);
-  const [resendTimer, setResendTimer] = useState<number>(0);
 
   // PIN Login State
   const [emailOrPhone, setEmailOrPhone] = useState("");
@@ -138,7 +147,6 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
   const [otpLoginEmail, setOtpLoginEmail] = useState("");
   const [otpLoginPhone, setOtpLoginPhone] = useState("");
   const [otpLoginChallenge, setOtpLoginChallenge] = useState<SendOtpResponse | null>(null);
-  const [otpLoginCode, setOtpLoginCode] = useState("");
 
   // Signup State
   const [signupName, setSignupName] = useState("");
@@ -149,13 +157,6 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
   const [signupPin, setSignupPin] = useState("");
   const [showSignupPin, setShowSignupPin] = useState(false);
   const [signupChallenge, setSignupChallenge] = useState<SendOtpResponse | null>(null);
-  const [signupOtpCode, setSignupOtpCode] = useState("");
-
-  useEffect(() => {
-    if (resendTimer <= 0) return;
-    const id = setTimeout(() => setResendTimer((t) => t - 1), 1000);
-    return () => clearTimeout(id);
-  }, [resendTimer]);
 
   const resetMessages = () => {
     setErrorMsg(null);
@@ -228,48 +229,88 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
       return;
     }
     setOtpLoginChallenge(res);
-    setOtpLoginCode("");
-    setResendTimer(30);
-    setSuccessToast(
-      res.deliveredVia === "dev_sandbox"
-        ? `Sandbox OTP generated for ${res.maskedTarget}`
-        : `6-digit OTP sent to ${res.maskedTarget}`
-    );
+    loginAttemptsRef.current = 5;
+    pendingVerifiedSessionRef.current = null;
+    committedSessionRef.current = false;
+    setSuccessToast(null);
+  };
+
+  const commitVerifiedNow = () => {
+    if (committedSessionRef.current || !pendingVerifiedSessionRef.current) return;
+    committedSessionRef.current = true;
+    const pending = pendingVerifiedSessionRef.current;
+    pendingVerifiedSessionRef.current = null;
+    setOtpLoginChallenge(null);
+    setSignupChallenge(null);
+    commitPendingSession(pending.session, pending.pin);
+    if (!isGateMode) {
+      closeLoginModal();
+    }
+  };
+
+  const verifyLoginOtpTwofold = async (code: string) => {
+    if (!otpLoginChallenge?.challengeId) {
+      return { ok: false, attemptsLeft: 0 };
+    }
+    const res = await loginWithOtp({
+      email: otpLoginMethod === "EMAIL" ? otpLoginEmail.trim() : undefined,
+      phone: otpLoginMethod === "PHONE" ? otpLoginPhone.trim() : undefined,
+      challengeId: otpLoginChallenge.challengeId,
+      otp: code,
+      deferSessionApply: true,
+    });
+    if (res.success && res.session) {
+      pendingVerifiedSessionRef.current = { session: res.session };
+      committedSessionRef.current = false;
+      return { ok: true, attemptsLeft: 0 };
+    }
+    const errText = (res.error || "").toLowerCase();
+    if (errText.includes("network") || errText.includes("failed to fetch")) {
+      throw new Error(res.error || "Network error");
+    }
+    if (errText.includes("too many") || errText.includes("expired") || errText.includes("not found")) {
+      loginAttemptsRef.current = 0;
+      return { ok: false, attemptsLeft: 0 };
+    }
+    loginAttemptsRef.current = Math.max(0, loginAttemptsRef.current - 1);
+    return { ok: false, attemptsLeft: loginAttemptsRef.current };
+  };
+
+  const verifySignupOtpTwofold = async (code: string) => {
+    if (!signupChallenge?.challengeId) {
+      return { ok: false, attemptsLeft: 0 };
+    }
+    const res = await registerAccount({
+      fullName: signupName.trim(),
+      email: signupMethod === "EMAIL" ? signupEmail.trim() : undefined,
+      phone: signupMethod === "PHONE" ? signupPhone.trim() : undefined,
+      pin: signupPin.trim(),
+      role: "OWNER",
+      businessName: signupBusinessName.trim(),
+      challengeId: signupChallenge.challengeId,
+      otp: code,
+      deferSessionApply: true,
+    });
+    if (res.success && res.session) {
+      pendingVerifiedSessionRef.current = { session: res.session, pin: signupPin.trim() };
+      committedSessionRef.current = false;
+      return { ok: true, attemptsLeft: 0 };
+    }
+    const errText = (res.error || "").toLowerCase();
+    if (errText.includes("network") || errText.includes("failed to fetch")) {
+      throw new Error(res.error || "Network error");
+    }
+    if (errText.includes("too many") || errText.includes("expired") || errText.includes("not found")) {
+      signupAttemptsRef.current = 0;
+      return { ok: false, attemptsLeft: 0 };
+    }
+    signupAttemptsRef.current = Math.max(0, signupAttemptsRef.current - 1);
+    return { ok: false, attemptsLeft: signupAttemptsRef.current };
   };
 
   const handleSendLoginOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     await dispatchLoginOtp();
-  };
-
-  const handleVerifyLoginOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    resetMessages();
-    if (!otpLoginChallenge?.challengeId || otpLoginCode.trim().length !== 6) {
-      setErrorMsg("Enter the 6-digit OTP code.");
-      return;
-    }
-    setBusy(true);
-    const res = await loginWithOtp({
-      email: otpLoginMethod === "EMAIL" ? otpLoginEmail.trim() : undefined,
-      phone: otpLoginMethod === "PHONE" ? otpLoginPhone.trim() : undefined,
-      challengeId: otpLoginChallenge.challengeId,
-      otp: otpLoginCode.trim(),
-    });
-    setBusy(false);
-
-    if (res.success) {
-      setSuccessToast("OTP verified! Signing in...");
-      setOtpLoginChallenge(null);
-      if (!isGateMode) {
-        setTimeout(() => {
-          setSuccessToast(null);
-          closeLoginModal();
-        }, 450);
-      }
-    } else {
-      setErrorMsg(res.error || "OTP verification failed.");
-    }
   };
 
   const dispatchSignupOtp = async () => {
@@ -313,53 +354,15 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
     }
 
     setSignupChallenge(res);
-    setSignupOtpCode("");
-    setResendTimer(30);
-    setSuccessToast(
-      res.deliveredVia === "dev_sandbox"
-        ? `Sandbox OTP generated for ${res.maskedTarget}`
-        : `Verification OTP sent to ${res.maskedTarget}`
-    );
+    signupAttemptsRef.current = 5;
+    pendingVerifiedSessionRef.current = null;
+    committedSessionRef.current = false;
+    setSuccessToast(null);
   };
 
   const handleSendSignupOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     await dispatchSignupOtp();
-  };
-
-  const handleCompleteSignup = async (e: React.FormEvent) => {
-    e.preventDefault();
-    resetMessages();
-    if (!signupChallenge?.challengeId || signupOtpCode.trim().length !== 6) {
-      setErrorMsg("Enter the 6-digit OTP to verify your showroom account.");
-      return;
-    }
-
-    setBusy(true);
-    const res = await registerAccount({
-      fullName: signupName.trim(),
-      email: signupMethod === "EMAIL" ? signupEmail.trim() : undefined,
-      phone: signupMethod === "PHONE" ? signupPhone.trim() : undefined,
-      pin: signupPin.trim(),
-      role: "OWNER",
-      businessName: signupBusinessName.trim(),
-      challengeId: signupChallenge.challengeId,
-      otp: signupOtpCode.trim(),
-    });
-    setBusy(false);
-
-    if (res.success) {
-      setSuccessToast("Showroom account created & verified!");
-      setSignupChallenge(null);
-      if (!isGateMode) {
-        setTimeout(() => {
-          setSuccessToast(null);
-          closeLoginModal();
-        }, 500);
-      }
-    } else {
-      setErrorMsg(res.error || "Registration failed.");
-    }
   };
 
   return (
@@ -688,47 +691,47 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
               </div>
             </form>
           ) : (
-            <form onSubmit={handleVerifyLoginOtp} className="space-y-4">
+            <div className="space-y-3">
               <OtpDeliveryBanner
                 challenge={otpLoginChallenge}
-                onAutofill={(code) => setOtpLoginCode(code)}
+                onAutofill={(code) => loginOtpRef.current?.paste(code)}
               />
 
-              <GlassInput
-                label="Enter 6-Digit Verification OTP"
-                type="text"
-                maxLength={6}
-                placeholder="123456"
-                value={otpLoginCode}
-                onChange={(e) => setOtpLoginCode(e.target.value.replace(/[^0-9]/g, ""))}
-                prefixSymbol={<KeyRound size={14} className="text-[var(--text-tertiary)]" />}
-                required
+              <OtpTwofold
+                ref={loginOtpRef}
+                theme={otpCardTheme}
+                brandLabel="JewelBill · Showroom Access"
+                destination={otpLoginChallenge.maskedTarget || ""}
+                resendAfter={30}
+                autoFocus
+                verify={verifyLoginOtpTwofold}
+                resend={dispatchLoginOtp}
+                verifiedTitle="Verified"
+                verifiedSubtitle={
+                  <>
+                    Welcome back to JewelBill.
+                    <br />
+                    Entering your showroom...
+                  </>
+                }
+                continueLabel="Enter Showroom"
+                onVerified={commitVerifiedNow}
+                onContinue={commitVerifiedNow}
               />
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setOtpLoginChallenge(null)}
-                    className="text-xs text-[var(--text-tertiary)] hover:text-[var(--text-primary)] underline"
-                  >
-                    Change Contact
-                  </button>
-                  <button
-                    type="button"
-                    disabled={resendTimer > 0 || busy}
-                    onClick={dispatchLoginOtp}
-                    className="text-xs text-[#DFC488] disabled:text-[var(--text-tertiary)] flex items-center gap-1"
-                  >
-                    <RefreshCw size={11} />
-                    {resendTimer > 0 ? `Resend in ${resendTimer}s` : "Resend OTP"}
-                  </button>
-                </div>
-                <GlassButton variant="primary" size="md" type="submit" disabled={busy}>
-                  {busy ? "Signing In..." : "Verify & Sign In"}
-                </GlassButton>
+              <div className="flex items-center justify-between pt-1">
+                <button
+                  type="button"
+                  onClick={() => setOtpLoginChallenge(null)}
+                  className="text-xs text-[var(--text-tertiary)] hover:text-[var(--text-primary)] underline"
+                >
+                  Change Contact
+                </button>
+                <span className="text-[11px] text-[var(--text-tertiary)]">
+                  Auto-verifies on 6th digit
+                </span>
               </div>
-            </form>
+            </div>
           )}
         </div>
       )}
@@ -860,52 +863,52 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
               </div>
             </form>
           ) : (
-            <form onSubmit={handleCompleteSignup} className="space-y-4">
+            <div className="space-y-3">
               <div className="text-xs text-[var(--text-secondary)]">
-                Creating showroom <strong className="text-white">{signupBusinessName}</strong> for{" "}
-                <strong className="text-[#DFC488]">{signupName}</strong>
+                Creating showroom <strong className="text-[var(--text-primary)]">{signupBusinessName}</strong> for{" "}
+                <strong className="text-[var(--accent-gold-text)]">{signupName}</strong>
               </div>
 
               <OtpDeliveryBanner
                 challenge={signupChallenge}
-                onAutofill={(code) => setSignupOtpCode(code)}
+                onAutofill={(code) => signupOtpRef.current?.paste(code)}
               />
 
-              <GlassInput
-                label="Enter 6-Digit Verification OTP *"
-                type="text"
-                maxLength={6}
-                placeholder="123456"
-                value={signupOtpCode}
-                onChange={(e) => setSignupOtpCode(e.target.value.replace(/[^0-9]/g, ""))}
-                prefixSymbol={<KeyRound size={14} className="text-[var(--text-tertiary)]" />}
-                required
+              <OtpTwofold
+                ref={signupOtpRef}
+                theme={otpCardTheme}
+                brandLabel="JewelBill · Showroom Setup"
+                destination={signupChallenge.maskedTarget || ""}
+                resendAfter={30}
+                autoFocus
+                verify={verifySignupOtpTwofold}
+                resend={dispatchSignupOtp}
+                verifiedTitle="Showroom Verified"
+                verifiedSubtitle={
+                  <>
+                    <strong>{signupBusinessName}</strong> is ready.
+                    <br />
+                    Launching your vault...
+                  </>
+                }
+                continueLabel="Launch Showroom"
+                onVerified={commitVerifiedNow}
+                onContinue={commitVerifiedNow}
               />
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setSignupChallenge(null)}
-                    className="text-xs text-[var(--text-tertiary)] hover:text-[var(--text-primary)] underline"
-                  >
-                    Edit Details
-                  </button>
-                  <button
-                    type="button"
-                    disabled={resendTimer > 0 || busy}
-                    onClick={dispatchSignupOtp}
-                    className="text-xs text-[#DFC488] disabled:text-[var(--text-tertiary)] flex items-center gap-1"
-                  >
-                    <RefreshCw size={11} />
-                    {resendTimer > 0 ? `Resend in ${resendTimer}s` : "Resend OTP"}
-                  </button>
-                </div>
-                <GlassButton variant="primary" size="md" type="submit" disabled={busy}>
-                  {busy ? "Creating Showroom..." : "Verify & Launch Showroom"}
-                </GlassButton>
+              <div className="flex items-center justify-between pt-1">
+                <button
+                  type="button"
+                  onClick={() => setSignupChallenge(null)}
+                  className="text-xs text-[var(--text-tertiary)] hover:text-[var(--text-primary)] underline"
+                >
+                  Edit Details
+                </button>
+                <span className="text-[11px] text-[var(--text-tertiary)]">
+                  Auto-verifies on 6th digit
+                </span>
               </div>
-            </form>
+            </div>
           )}
         </div>
       )}

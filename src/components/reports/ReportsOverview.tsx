@@ -12,6 +12,7 @@ import { GlassPanel } from "../glass/GlassPanel";
 import { GlassButton } from "../glass/GlassButton";
 import { GlassBadge } from "../glass/GlassBadge";
 import { GlassStatCard } from "../glass/GlassStatCard";
+import { DemandAnalyticsPanel } from "./DemandAnalyticsPanel";
 import {
   TrendingUp,
   Receipt,
@@ -38,7 +39,7 @@ import {
   Download,
 } from "lucide-react";
 
-export type ReportTab = "sales" | "gst" | "stock" | "pnl" | "karigar";
+export type ReportTab = "sales" | "gst" | "stock" | "pnl" | "karigar" | "analytics";
 
 export interface ReportsOverviewProps {
   invoices: FinalizedInvoice[];
@@ -331,6 +332,7 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
           { key: "stock", label: "Stock Valuation & Aging", icon: Package },
           { key: "pnl", label: "Sarafa Profit & Loss (P&L)", icon: Landmark },
           { key: "karigar", label: "Karigar Bullion Reconciliation", icon: Hammer },
+          { key: "analytics", label: "Demand & Reorder Intelligence", icon: BarChart3 },
         ].map((tab) => (
           <button
             key={tab.key}
@@ -1062,6 +1064,7 @@ export const ReportsOverview: React.FC<ReportsOverviewProps> = ({
           </GlassPanel>
         </div>
       )}
+      {activeTab === "analytics" && <DemandAnalyticsPanel />}
     </div>
   );
 };

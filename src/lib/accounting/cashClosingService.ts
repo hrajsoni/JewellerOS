@@ -6,13 +6,13 @@ import {
   postBalancedJournalEntry,
   reverseJournalEntry,
   seedDefaultAccountsForBusiness,
+  resolveBranchScopeKey,
 } from "@/lib/accounting/journalService";
 
 export const HEAD_OFFICE_BRANCH_SCOPE = "HEAD_OFFICE";
 
 export function toBranchScopeKey(branchId?: string | null): string {
-  const trimmed = typeof branchId === "string" ? branchId.trim() : "";
-  return trimmed ? trimmed.slice(0, 60) : HEAD_OFFICE_BRANCH_SCOPE;
+  return resolveBranchScopeKey(branchId);
 }
 
 export interface CashClosingSummary {
@@ -32,11 +32,30 @@ export interface CashClosingSummary {
   priorClosingSequence: number;
 }
 
-function classifyCashOutflowBucket(description: string, voucherNumber: string):
+function classifyCashOutflowBucket(
+  transactionType: string | null | undefined,
+  description: string,
+  voucherNumber: string
+):
   | "cashAdvances"
   | "supplierCashPaid"
   | "karigarCashPaid"
   | "cashExpenses" {
+  const t = String(transactionType || "").trim().toUpperCase();
+  if (t) {
+    if (t === "STAFF_ADVANCE" || t === "STAFF_SALARY" || t === "STAFF_PAYROLL" || t === "GIRVI_DISBURSAL") {
+      return "cashAdvances";
+    }
+    if (t === "PURCHASE" || t === "SUPPLIER_PAYMENT") {
+      return "supplierCashPaid";
+    }
+    if (t === "KARIGAR_LABOUR" || t === "KARIGAR_SETTLEMENT") {
+      return "karigarCashPaid";
+    }
+    return "cashExpenses";
+  }
+
+  // Legacy fallback ONLY for historical entries without structured transactionType
   const hay = `${voucherNumber} ${description}`.toLowerCase();
   if (
     hay.includes("staff") ||
@@ -119,6 +138,7 @@ export async function computeServerCashWindowSummary(
       accountId: cashAccount.id,
       journalEntry: {
         businessId,
+        branchScopeKey,
         status: "POSTED",
         date: {
           gt: effectiveStartAt,
@@ -128,7 +148,15 @@ export async function computeServerCashWindowSummary(
     },
     include: {
       journalEntry: {
-        select: { id: true, description: true, voucherNumber: true, date: true },
+        select: {
+          id: true,
+          description: true,
+          voucherNumber: true,
+          date: true,
+          branchScopeKey: true,
+          transactionType: true,
+          reversesEntryId: true,
+        },
       },
     },
   });
@@ -142,24 +170,42 @@ export async function computeServerCashWindowSummary(
   for (const line of windowLines) {
     const debit = dec2(line.debitAmount);
     const credit = dec2(line.creditAmount);
+    const entry = line.journalEntry as any;
+    const txType = entry?.transactionType as string | null | undefined;
+    const isReversal = Boolean(entry?.reversesEntryId) || txType === "REVERSAL" || txType === "EXPENSE_REVERSAL";
+
     if (debit.gt(0)) {
-      cashSales = cashSales.plus(debit);
+      if (txType === "EXPENSE_REVERSAL") {
+        // Reversing an earlier cash expense offsets cashExpenses directly rather than inflating cashSales
+        cashExpenses = cashExpenses.minus(debit);
+      } else {
+        cashSales = cashSales.plus(debit);
+      }
     }
     if (credit.gt(0)) {
-      const bucket = classifyCashOutflowBucket(
-        line.journalEntry?.description || "",
-        line.journalEntry?.voucherNumber || ""
-      );
-      if (bucket === "cashAdvances") cashAdvances = cashAdvances.plus(credit);
-      else if (bucket === "supplierCashPaid") supplierCashPaid = supplierCashPaid.plus(credit);
-      else if (bucket === "karigarCashPaid") karigarCashPaid = karigarCashPaid.plus(credit);
-      else cashExpenses = cashExpenses.plus(credit);
+      if (isReversal && txType !== "EXPENSE" && txType !== "EXPENSE_REVERSAL" && !String(entry?.description || "").toLowerCase().includes("expense")) {
+        // Reversal of a cash receipt offsets cashSales when inside the window (or increases net outflow cleanly)
+        cashSales = cashSales.minus(credit);
+      } else {
+        const bucket = classifyCashOutflowBucket(
+          txType,
+          entry?.description || "",
+          entry?.voucherNumber || ""
+        );
+        if (bucket === "cashAdvances") cashAdvances = cashAdvances.plus(credit);
+        else if (bucket === "supplierCashPaid") supplierCashPaid = supplierCashPaid.plus(credit);
+        else if (bucket === "karigarCashPaid") karigarCashPaid = karigarCashPaid.plus(credit);
+        else cashExpenses = cashExpenses.plus(credit);
+      }
     }
   }
 
   let openingCash: Decimal;
   if (prior) {
     openingCash = dec2(prior.physicalCash);
+  } else if (branchScopeKey !== HEAD_OFFICE_BRANCH_SCOPE) {
+    // Non-head-office branches start Day 1 at ₹0.00 until funded by inter-branch transfer or receipts.
+    openingCash = new Decimal(0);
   } else {
     // Derive exact initial Day-1 cash float before any posted historical 1010 movements.
     const allPostedLines = await tx.journalLine.findMany({
@@ -277,6 +323,9 @@ export async function recordDailyCashClosing(
       description: `Cash Closing Variance (${summary.istDate} ${shiftLabel}): ${isExcess ? "Excess" : "Shortage"} ₹${absVariance.toFixed(2)} — ${reason}`,
       date: targetEndAt,
       createdById: params.approvedById,
+      branchId: params.branchId || null,
+      branchScopeKey,
+      transactionType: "CASH_CLOSING_VARIANCE",
       idempotencyKey: `cash-closing-var:${businessId}:${branchScopeKey}:${closingSequence}`,
       lines: isExcess
         ? [
@@ -386,4 +435,156 @@ export async function reverseDailyCashClosing(
       notes: `${target.notes || ""}\n[REVERSED: ${params.reason.trim()}]`.trim(),
     } as any,
   });
+}
+
+/**
+ * Enforces backdated cash-entry policy: blocks posting a cash transaction timestamped
+ * on or before the latest LOCKED closing cutoff for that branch scope unless supervisor
+ * reverses the locked closing first.
+ */
+export async function assertNotInLockedCashWindow(
+  tx: Prisma.TransactionClient,
+  businessId: string,
+  branchId: string | null | undefined,
+  entryDate: Date
+): Promise<void> {
+  const branchScopeKey = toBranchScopeKey(branchId);
+  const latestLocked = await tx.dailyCashClosing.findFirst({
+    where: {
+      businessId,
+      branchScopeKey,
+      status: "LOCKED",
+    } as any,
+    orderBy: { closingSequence: "desc" } as any,
+  });
+  if (latestLocked && entryDate.getTime() <= new Date((latestLocked as any).effectiveEndAt).getTime()) {
+    throw new Error(
+      `LOCKED_PERIOD_CONFLICT: Cannot backdate cash entry (${entryDate.toISOString()}) into locked closing ${latestLocked.date} (${branchScopeKey}). Reverse the closing first.`
+    );
+  }
+}
+
+/**
+ * Records an audited inter-branch cash transfer using balanced clearing entries so
+ * source branch cash decreases, destination branch cash increases, and business-wide
+ * GL balances remain invariant.
+ */
+export async function recordInterBranchCashTransfer(
+  tx: Prisma.TransactionClient,
+  businessId: string,
+  params: {
+    fromBranchId?: string | null;
+    toBranchId?: string | null;
+    amount: number | string | Decimal;
+    notes?: string;
+    createdById?: string;
+    idempotencyKey?: string;
+    date?: Date;
+  }
+) {
+  const fromScope = toBranchScopeKey(params.fromBranchId);
+  const toScope = toBranchScopeKey(params.toBranchId);
+  if (fromScope === toScope) {
+    throw new Error("VALIDATION_ERROR: Source and destination branches must differ for cash transfer.");
+  }
+
+  const amt = dec2(params.amount);
+  if (!amt.isFinite() || amt.lte(0)) {
+    throw new Error("VALIDATION_ERROR: Cash transfer amount must be greater than ₹0.00.");
+  }
+
+  const transferDate = params.date ? new Date(params.date) : new Date();
+  await assertNotInLockedCashWindow(tx, businessId, params.fromBranchId, transferDate);
+  await assertNotInLockedCashWindow(tx, businessId, params.toBranchId, transferDate);
+
+  const anyTx = tx as any;
+  if (fromScope !== HEAD_OFFICE_BRANCH_SCOPE && typeof anyTx.branch?.findFirst === "function") {
+    const b1 = await anyTx.branch.findFirst({ where: { id: fromScope, businessId } });
+    if (!b1) throw new Error(`Security Exception: Source branch '${fromScope}' does not belong to showroom.`);
+  }
+  if (toScope !== HEAD_OFFICE_BRANCH_SCOPE && typeof anyTx.branch?.findFirst === "function") {
+    const b2 = await anyTx.branch.findFirst({ where: { id: toScope, businessId } });
+    if (!b2) throw new Error(`Security Exception: Destination branch '${toScope}' does not belong to showroom.`);
+  }
+
+  const seq = await allocateNextSequence(tx, businessId, "BTR");
+  const transferRef = `BTR-${seq}`;
+  const noteSuffix = params.notes ? ` — ${params.notes}` : "";
+
+  const outEntry = await postBalancedJournalEntry(tx, businessId, {
+    voucherPrefix: "BTO",
+    description: `Inter-branch cash transfer OUT (${fromScope} -> ${toScope}, Ref ${transferRef})${noteSuffix}`,
+    date: transferDate,
+    branchId: params.fromBranchId || null,
+    branchScopeKey: fromScope,
+    transactionType: "BRANCH_CASH_TRANSFER",
+    createdById: params.createdById,
+    idempotencyKey: params.idempotencyKey ? `${params.idempotencyKey}:out` : undefined,
+    lines: [
+      { accountCode: "1020", debit: amt, credit: 0 },
+      { accountCode: "1010", debit: 0, credit: amt },
+    ],
+  });
+
+  const inEntry = await postBalancedJournalEntry(tx, businessId, {
+    voucherPrefix: "BTI",
+    description: `Inter-branch cash transfer IN (${fromScope} -> ${toScope}, Ref ${transferRef})${noteSuffix}`,
+    date: transferDate,
+    branchId: params.toBranchId || null,
+    branchScopeKey: toScope,
+    transactionType: "BRANCH_CASH_TRANSFER",
+    createdById: params.createdById,
+    idempotencyKey: params.idempotencyKey ? `${params.idempotencyKey}:in` : undefined,
+    lines: [
+      { accountCode: "1010", debit: amt, credit: 0 },
+      { accountCode: "1020", debit: 0, credit: amt },
+    ],
+  });
+
+  return { transferRef, fromScope, toScope, amount: amt.toNumber(), outEntry, inEntry };
+}
+
+/**
+ * Generates a branch cash reconciliation report comparing posted GL cash movements
+ * against locked cash closing counts.
+ */
+export async function getBranchCashReconciliationReport(
+  tx: Prisma.TransactionClient,
+  businessId: string,
+  branchId?: string | null
+) {
+  const branchScopeKey = toBranchScopeKey(branchId);
+  const lockedClosings = await tx.dailyCashClosing.findMany({
+    where: { businessId, branchScopeKey, status: "LOCKED" } as any,
+    orderBy: { closingSequence: "desc" } as any,
+    take: 20,
+  });
+  const latestEnd = lockedClosings[0]
+    ? new Date((lockedClosings[0] as any).effectiveEndAt).getTime()
+    : 0;
+  const safeTargetEndAt = new Date(Math.max(Date.now(), latestEnd + 1));
+  const summary = await computeServerCashWindowSummary(tx, businessId, {
+    branchId,
+    targetEndAt: safeTargetEndAt,
+  });
+  const totalVariance = lockedClosings.reduce(
+    (s, c) => s.plus(dec2(c.discrepancy)),
+    new Decimal(0)
+  );
+  return {
+    branchScopeKey,
+    openWindow: {
+      istDate: summary.istDate,
+      openingCash: summary.openingCash.toNumber(),
+      cashSales: summary.cashSales.toNumber(),
+      cashAdvances: summary.cashAdvances.toNumber(),
+      supplierCashPaid: summary.supplierCashPaid.toNumber(),
+      karigarCashPaid: summary.karigarCashPaid.toNumber(),
+      cashExpenses: summary.cashExpenses.toNumber(),
+      expectedCash: summary.expectedCash.toNumber(),
+    },
+    lockedClosingCount: lockedClosings.length,
+    latestLockedPhysicalCash: lockedClosings[0] ? dec2(lockedClosings[0].physicalCash).toNumber() : null,
+    cumulativeDiscrepancy: totalVariance.toNumber(),
+  };
 }

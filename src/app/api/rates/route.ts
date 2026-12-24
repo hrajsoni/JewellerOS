@@ -1,103 +1,116 @@
-import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
-import { resolveRequestBusinessId, requirePermission, authErrorResponse } from "@/lib/authSessionHelper";
+import { resolveRequestBusinessId, requirePermission } from "@/lib/authSessionHelper";
 import { checkFeatureAccess } from "@/lib/entitlements/service";
+import {
+  ApiContractError,
+  PaginationQuerySchema,
+  RateUpdateSchema,
+  apiErrorResponse,
+  apiSuccessResponse,
+  getOrCreateRequestId,
+  parseJsonBody,
+  parseQueryParams,
+  validateWithSchema,
+} from "@/lib/api/contracts";
 
 export async function GET(request: Request) {
+  const requestId = getOrCreateRequestId(request);
   try {
+    const query = parseQueryParams(request, PaginationQuerySchema);
     const tenantId = await resolveRequestBusinessId(request);
 
     const rates = await prisma.metalRate.findMany({
       where: { businessId: tenantId },
       orderBy: { effectiveAt: "desc" },
-      take: 20,
+      take: query.limit ?? 20,
+      ...(query.offset !== undefined
+        ? { skip: query.offset }
+        : query.page !== undefined
+          ? { skip: (query.page - 1) * (query.limit ?? 20) }
+          : {}),
     });
 
-    return NextResponse.json({ success: true, rates });
+    return apiSuccessResponse({ rates }, { requestId });
   } catch (error) {
-    const authErr = authErrorResponse(error);
-    if (authErr) return authErr;
-    return NextResponse.json(
-      { error: "Failed to fetch metal rates from database.", details: String(error) },
-      { status: 500 }
-    );
+    return apiErrorResponse(error, requestId, {
+      route: "GET /api/rates",
+      fallbackMessage: "Failed to fetch metal rates from database.",
+    });
   }
 }
 
 export async function POST(request: Request) {
+  const requestId = getOrCreateRequestId(request);
   try {
-    const body = await request.json();
-    const session = await requirePermission(request, "MANAGE_METAL_RATES", body);
+    const rawBody = await parseJsonBody(request);
+    const session = await requirePermission(request, "MANAGE_METAL_RATES", rawBody);
     const businessId = session.businessId;
-    if (body?.businessId && body.businessId !== businessId) {
-      return NextResponse.json(
-        { error: "Cross-tenant businessId mismatch is strictly forbidden." },
-        { status: 403 }
+    if (rawBody?.businessId && rawBody.businessId !== businessId) {
+      throw new ApiContractError(
+        "FORBIDDEN",
+        "Cross-tenant businessId mismatch is strictly forbidden."
       );
     }
+
+    const access = await checkFeatureAccess(businessId, "module.metal_rates");
+    if (!access.allowed) {
+      throw new ApiContractError(
+        "ENTITLEMENT_RESTRICTED",
+        access.reason || "Metal rates module disabled for current subscription status."
+      );
+    }
+
+    const body = validateWithSchema(RateUpdateSchema, rawBody);
     const {
-      rates = [],
+      rates,
       updatedById,
       source = "MANUAL",
       notes,
     } = body;
 
-    const access = await checkFeatureAccess(businessId, "module.metal_rates");
-    if (!access.allowed) {
-      return NextResponse.json(
-        { error: access.reason || "Metal rates module disabled for current subscription status." },
-        { status: 403 }
-      );
-    }
-
-    if (!Array.isArray(rates) || rates.length === 0) {
-      return NextResponse.json(
-        { error: "Rates array must contain at least one metal rate entry." },
-        { status: 400 }
-      );
-    }
-
     const createdRates = await prisma.$transaction(async (tx) => {
       const records = [];
       for (const r of rates) {
+        const selling = r.sellingRate ?? r.rate!;
+        const purchase = r.purchaseRate ?? selling * 0.97;
         const created = await tx.metalRate.create({
           data: {
             businessId,
-            metal: r.metal || "GOLD",
+            metal: (r.metal || "GOLD") as any,
             purityKey: r.purityKey || r.purity || "24K",
             purityPercent: new Prisma.Decimal(r.purityPercent || 1.0),
-            sellingRate: new Prisma.Decimal(r.sellingRate || r.rate),
-            purchaseRate: new Prisma.Decimal(r.purchaseRate || (r.sellingRate || r.rate) * 0.97),
+            sellingRate: new Prisma.Decimal(selling),
+            purchaseRate: new Prisma.Decimal(purchase),
             updatedById: updatedById || undefined,
-            source,
+            source: source || "MANUAL",
             notes: notes || undefined,
           },
         });
         records.push(created);
       }
 
-      // Record audit log
       await tx.auditLog.create({
         data: {
           userId: updatedById || undefined,
           action: "UPDATE_METAL_RATES",
           entityType: "METAL_RATE",
           entityId: businessId,
-          newData: { ratesCount: rates.length, source, notes },
+          newData: { ratesCount: rates.length, source: source || "MANUAL", notes },
         },
       });
 
       return records;
     });
 
-    return NextResponse.json({ success: true, count: createdRates.length, rates: createdRates }, { status: 201 });
-  } catch (error) {
-    const authErr = authErrorResponse(error);
-    if (authErr) return authErr;
-    return NextResponse.json(
-      { error: "Failed to persist metal rates.", details: String(error) },
-      { status: 500 }
+    return apiSuccessResponse(
+      { count: createdRates.length, rates: createdRates },
+      { status: 201, requestId }
     );
+  } catch (error) {
+    return apiErrorResponse(error, requestId, {
+      route: "POST /api/rates",
+      fallbackMessage: "Failed to persist metal rates.",
+    });
   }
 }
