@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import dynamic from "next/dynamic";
 import { StockItem, JewelleryCategory, StockStatus, StockMovementRecord } from "../../modules/inventory/types";
 import { formatINR, formatGrams } from "../../lib/formatters";
 import { mapDbStockItem, redactStockItemForPermissions } from "../../lib/prismaMappers";
@@ -9,10 +10,23 @@ import { GlassInput } from "../glass/GlassInput";
 import { GlassSelect } from "../glass/GlassSelect";
 import { GlassDialog } from "../glass/GlassDialog";
 import { GlassBadge } from "../glass/GlassBadge";
-import { JewelleryBarcodeTag } from "./JewelleryBarcodeTag";
-import { BulkStockImportModal } from "./BulkStockImportModal";
-import { StockMovementModal } from "./StockMovementModal";
-import { StockAuditModal } from "./StockAuditModal";
+
+const JewelleryBarcodeTag = dynamic(
+  () => import("./JewelleryBarcodeTag").then((m) => m.JewelleryBarcodeTag),
+  { ssr: false }
+);
+const BulkStockImportModal = dynamic(
+  () => import("./BulkStockImportModal").then((m) => m.BulkStockImportModal),
+  { ssr: false }
+);
+const StockMovementModal = dynamic(
+  () => import("./StockMovementModal").then((m) => m.StockMovementModal),
+  { ssr: false }
+);
+const StockAuditModal = dynamic(
+  () => import("./StockAuditModal").then((m) => m.StockAuditModal),
+  { ssr: false }
+);
 import {
   generateBarcodeForIndex,
   generateSkuForCategory,
@@ -1719,46 +1733,54 @@ export const InventoryManager: React.FC<InventoryManagerProps> = ({
       </GlassDialog>
 
       {/* Jewellery Barcode Tag Printable Modal */}
-      <JewelleryBarcodeTag
-        isOpen={isTagModalOpen}
-        onClose={() => setIsTagModalOpen(false)}
-        item={activeTagItem}
-        shopName={shopName}
-      />
+      {isTagModalOpen && (
+        <JewelleryBarcodeTag
+          isOpen={isTagModalOpen}
+          onClose={() => setIsTagModalOpen(false)}
+          item={activeTagItem}
+          shopName={shopName}
+        />
+      )}
 
       {/* Bulk Stock Import Modal */}
-      <BulkStockImportModal
-        isOpen={isBulkModalOpen}
-        onClose={() => setIsBulkModalOpen(false)}
-        onImportItems={(imported) => {
-          if (onBulkImportStockItems) {
-            onBulkImportStockItems(imported);
-          } else {
-            imported.forEach((it) => onAddStockItem(it));
-          }
-        }}
-        existingCount={stockItems.length}
-      />
+      {isBulkModalOpen && (
+        <BulkStockImportModal
+          isOpen={isBulkModalOpen}
+          onClose={() => setIsBulkModalOpen(false)}
+          onImportItems={(imported) => {
+            if (onBulkImportStockItems) {
+              onBulkImportStockItems(imported);
+            } else {
+              imported.forEach((it) => onAddStockItem(it));
+            }
+          }}
+          existingCount={stockItems.length}
+        />
+      )}
 
       {/* Stock Movement Modal */}
-      <StockMovementModal
-        isOpen={isMovementModalOpen}
-        onClose={() => setIsMovementModalOpen(false)}
-        item={activeMovementItem}
-        onUpdateStatus={handleUpdateStatus}
-        movementHistory={movements}
-      />
+      {isMovementModalOpen && (
+        <StockMovementModal
+          isOpen={isMovementModalOpen}
+          onClose={() => setIsMovementModalOpen(false)}
+          item={activeMovementItem}
+          onUpdateStatus={handleUpdateStatus}
+          movementHistory={movements}
+        />
+      )}
 
       {/* Physical Stock Audit & Tray Reconciliation Modal */}
-      <StockAuditModal
-        isOpen={isAuditModalOpen}
-        onClose={() => setIsAuditModalOpen(false)}
-        onStockUpdated={(newStock) => {
-          if (onBulkImportStockItems) {
-            onBulkImportStockItems(newStock);
-          }
-        }}
-      />
+      {isAuditModalOpen && (
+        <StockAuditModal
+          isOpen={isAuditModalOpen}
+          onClose={() => setIsAuditModalOpen(false)}
+          onStockUpdated={(newStock) => {
+            if (onBulkImportStockItems) {
+              onBulkImportStockItems(newStock);
+            }
+          }}
+        />
+      )}
 
       {/* Edit Stock Item Modal */}
       {editTarget && (

@@ -1,10 +1,15 @@
 "use client";
 
 import React, { useState } from "react";
+import dynamic from "next/dynamic";
 import { AppShell } from "../../components/layout/AppShell";
 import { ReportsOverview } from "../../components/reports/ReportsOverview";
-import { TaxInvoiceModal } from "../../components/invoicing/TaxInvoiceModal";
 import { useShowroom } from "../../context/ShowroomContext";
+
+const TaxInvoiceModal = dynamic(
+  () => import("../../components/invoicing/TaxInvoiceModal").then((m) => m.TaxInvoiceModal),
+  { ssr: false }
+);
 import { FinalizedInvoice } from "../../modules/invoicing/types";
 
 function ReportsContent() {

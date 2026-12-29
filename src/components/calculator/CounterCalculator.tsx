@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
+import dynamic from "next/dynamic";
 import {
   calculatePricing,
   GOLD_BASE_PURITY_PERCENTAGES,
@@ -44,7 +45,11 @@ import {
   CustomerProfile,
 } from "../../modules/invoicing/types";
 import { Customer } from "../../modules/customers/types";
-import { CounterQuickCartDrawer } from "./CounterQuickCartDrawer";
+
+const CounterQuickCartDrawer = dynamic(
+  () => import("./CounterQuickCartDrawer").then((m) => m.CounterQuickCartDrawer),
+  { ssr: false }
+);
 
 export interface PreloadedCalcData {
   productName?: string;
@@ -1188,29 +1193,31 @@ Fine Gold Eq (24ct): ${formatGrams(calculationResult.fineWeight)} = ${formatINR(
         )}
       </AnimatePresence>
 
-      {/* Slide-over Quick Cart Drawer */}
-      <CounterQuickCartDrawer
-        isOpen={isCartDrawerOpen}
-        onClose={() => setIsCartDrawerOpen(false)}
-        items={cartItems}
-        onRemoveItem={onRemoveCartItem}
-        onClearCart={onClearCart}
-        onQuickCashBill={(gst) => {
-          setIsCartDrawerOpen(false);
-          onQuickCashBill(gst);
-        }}
-        onBillWithCustomer={(cust, gst, og, split) => {
-          setIsCartDrawerOpen(false);
-          onBillWithCustomer(cust, gst, og, split);
-        }}
-        onAddMoreItems={() => {
-          setIsCartDrawerOpen(false);
-          handleNextOrnament();
-        }}
-        customers={customers}
-        gold24kRate={parseFloat(goldRate) || 150000}
-        shopName={shopName}
-      />
+      {/* Slide-over Quick Cart Drawer (Loaded lazily when opened) */}
+      {isCartDrawerOpen && (
+        <CounterQuickCartDrawer
+          isOpen={isCartDrawerOpen}
+          onClose={() => setIsCartDrawerOpen(false)}
+          items={cartItems}
+          onRemoveItem={onRemoveCartItem}
+          onClearCart={onClearCart}
+          onQuickCashBill={(gst) => {
+            setIsCartDrawerOpen(false);
+            onQuickCashBill(gst);
+          }}
+          onBillWithCustomer={(cust, gst, og, split) => {
+            setIsCartDrawerOpen(false);
+            onBillWithCustomer(cust, gst, og, split);
+          }}
+          onAddMoreItems={() => {
+            setIsCartDrawerOpen(false);
+            handleNextOrnament();
+          }}
+          customers={customers}
+          gold24kRate={parseFloat(goldRate) || 150000}
+          shopName={shopName}
+        />
+      )}
 
       {/* WhatsApp Quote Modal */}
       {isWhatsAppModalOpen && (

@@ -75,9 +75,9 @@ export const PageTransition: React.FC<{
   return (
     <motion.div
       key={routeKey}
-      initial={prefersReduced ? false : { opacity: 0, y: 5 }}
+      initial={prefersReduced ? false : { opacity: 0.92, y: 3 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={prefersReduced ? { duration: 0.01 } : { duration: 0.2, ease: ZAJNO_EASE }}
+      transition={prefersReduced ? { duration: 0.01 } : { duration: 0.14, ease: ZAJNO_EASE }}
       className={className}
     >
       {children}

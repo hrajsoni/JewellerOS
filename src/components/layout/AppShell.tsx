@@ -1,20 +1,41 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
+import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter, usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { useAuth } from "../../modules/auth/AuthContext";
 import { useShowroom } from "../../context/ShowroomContext";
 import { GlassSidebar } from "../glass/GlassSidebar";
 import { TopRateBar } from "./TopRateBar";
-import { JewellerSwitcherModal } from "../tenants/JewellerSwitcherModal";
-import { MetalRatesModal } from "../rates/MetalRatesModal";
-import { LoginModal, AuthGateScreen } from "../auth/LoginModal";
-import { CommandPalette } from "../search/CommandPalette";
-import { SyncConsoleModal } from "../offline/SyncConsoleModal";
 import { PageTransition, ZAJNO_EASE } from "../motion/MotionPrimitives";
 import { registerNewTenant } from "../../modules/tenants/store";
 import { RegisterJewellerInput } from "../../modules/tenants/types";
+
+const LoginModal = dynamic(() => import("../auth/LoginModal").then((m) => m.LoginModal), {
+  ssr: false,
+});
+const AuthGateScreen = dynamic(
+  () => import("../auth/LoginModal").then((m) => m.AuthGateScreen),
+  { ssr: false }
+);
+const JewellerSwitcherModal = dynamic(
+  () => import("../tenants/JewellerSwitcherModal").then((m) => m.JewellerSwitcherModal),
+  { ssr: false }
+);
+const MetalRatesModal = dynamic(
+  () => import("../rates/MetalRatesModal").then((m) => m.MetalRatesModal),
+  { ssr: false }
+);
+const CommandPalette = dynamic(
+  () => import("../search/CommandPalette").then((m) => m.CommandPalette),
+  { ssr: false }
+);
+const SyncConsoleModal = dynamic(
+  () => import("../offline/SyncConsoleModal").then((m) => m.SyncConsoleModal),
+  { ssr: false }
+);
 import {
   X,
   Database,
@@ -39,10 +60,47 @@ interface AppShellContentProps {
   children: React.ReactNode;
 }
 
+const CommandPaletteHost: React.FC<{
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  activeTenantId: string;
+  onOpenRatesModal: () => void;
+}> = ({ isOpen, onOpenChange, activeTenantId, onOpenRatesModal }) => {
+  const router = useRouter();
+  const { stockItems, customers } = useShowroom();
+
+  if (!isOpen) return null;
+
+  return (
+    <CommandPalette
+      isOpen={isOpen}
+      onOpenChange={onOpenChange}
+      stockItems={stockItems}
+      customers={customers}
+      activeTenantId={activeTenantId}
+      onOpenRatesModal={onOpenRatesModal}
+      onAddToPOS={(item) => {
+        onOpenChange(false);
+        router.push(`/pos?stockId=${encodeURIComponent(item.id)}`);
+      }}
+      onSelectCustomer={(customer) => {
+        onOpenChange(false);
+        router.push(`/customers?customerId=${encodeURIComponent(customer.id)}`);
+      }}
+      onNavigateTab={(path: string) => {
+        onOpenChange(false);
+        router.push(path);
+      }}
+    />
+  );
+};
+
+const PREFETCH_ROUTES = ["/calculator", "/pos", "/inventory", "/customers", "/invoices", "/accounts", "/rates"];
+
 const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
   const router = useRouter();
   const pathname = usePathname();
-  const { isAuthenticated, authLoading } = useAuth();
+  const { isAuthenticated, authLoading, isLoginModalOpen } = useAuth();
   const {
     activeTenant,
     allTenants,
@@ -63,8 +121,6 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
     planStatus,
     planName,
     trialDaysRemaining,
-    stockItems,
-    customers,
   } = useShowroom();
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -73,10 +129,46 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isSyncConsoleOpen, setIsSyncConsoleOpen] = useState(false);
 
-  const handleSelectTab = (href: string) => {
-    setIsMobileMenuOpen(false);
-    router.push(href);
-  };
+  // Global Ctrl+K / Cmd+K shortcut & custom event so CommandPalette loads strictly on demand
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setIsCommandPaletteOpen((prev) => !prev);
+      } else if (e.key === "Escape" && isCommandPaletteOpen) {
+        setIsCommandPaletteOpen(false);
+      }
+    };
+    const handleCustomOpen = () => setIsCommandPaletteOpen(true);
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("open-command-palette", handleCustomOpen);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("open-command-palette", handleCustomOpen);
+    };
+  }, [isCommandPaletteOpen]);
+
+  // Pre-warm core showroom route bundles on idle once signed in
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const warm = () => {
+      PREFETCH_ROUTES.forEach((href) => {
+        try {
+          router.prefetch(href);
+        } catch {}
+      });
+    };
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === "function") {
+      const id = win.requestIdleCallback(warm, { timeout: 1200 });
+      return () => win.cancelIdleCallback?.(id);
+    }
+    const timer = setTimeout(warm, 350);
+    return () => clearTimeout(timer);
+  }, [isAuthenticated, router]);
 
   const handleRegisterTenant = (input: RegisterJewellerInput) => {
     const newTenant = registerNewTenant(input);
@@ -125,7 +217,7 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
           logoConfig={showroomSettings.brandLogoConfig}
           ownerName={activeTenant.ownerName}
           activeTab={pathname}
-          onSelectTab={handleSelectTab}
+          onNavigate={() => setIsMobileMenuOpen(false)}
           onOpenShowroomSwitcher={() => setIsTenantModalOpen(true)}
         />
       </div>
@@ -170,7 +262,7 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
                   logoConfig={showroomSettings.brandLogoConfig}
                   ownerName={activeTenant.ownerName}
                   activeTab={pathname}
-                  onSelectTab={handleSelectTab}
+                  onNavigate={() => setIsMobileMenuOpen(false)}
                   isDrawer
                   onOpenShowroomSwitcher={() => {
                     setIsMobileMenuOpen(false);
@@ -324,9 +416,10 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
             pathname === item.href ||
             (item.href === "/pos" && (pathname === "/calculator" || pathname === "/billing"));
           return (
-            <button
+            <Link
               key={item.href}
-              onClick={() => handleSelectTab(item.href)}
+              href={item.href}
+              prefetch={true}
               className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-lg text-[10px] font-medium transition-colors ${
                 isActive
                   ? "text-[var(--accent-gold-text)] bg-[var(--accent-gold-soft)] font-semibold"
@@ -335,7 +428,7 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
             >
               <Icon size={17} />
               <span>{item.label}</span>
-            </button>
+            </Link>
           );
         })}
         <button
@@ -347,62 +440,54 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
         </button>
       </nav>
 
-      {/* Global Modals */}
-      <LoginModal />
-      <JewellerSwitcherModal
-        isOpen={isTenantModalOpen}
-        onClose={() => setIsTenantModalOpen(false)}
-        activeTenant={activeTenant}
-        allTenants={allTenants}
-        onSelectTenant={(id) => {
-          const tenant = allTenants.find((t) => t.id === id);
-          if (tenant) switchTenant(tenant);
-          setIsTenantModalOpen(false);
-        }}
-        onRegisterTenant={handleRegisterTenant}
-      />
-      <MetalRatesModal
-        isOpen={isRatesModalOpen}
-        onClose={() => setIsRatesModalOpen(false)}
-        onRatesUpdated={(rec) => {
-          setGoldRate(rec.gold24k);
-          setSilverRate(rec.silver999PerKg);
-          void refreshData();
-        }}
-      />
-      <CommandPalette
+      {/* Global Modals (Loaded lazily only when opened) */}
+      {isLoginModalOpen && <LoginModal />}
+      {isTenantModalOpen && (
+        <JewellerSwitcherModal
+          isOpen={isTenantModalOpen}
+          onClose={() => setIsTenantModalOpen(false)}
+          activeTenant={activeTenant}
+          allTenants={allTenants}
+          onSelectTenant={(id) => {
+            const tenant = allTenants.find((t) => t.id === id);
+            if (tenant) switchTenant(tenant);
+            setIsTenantModalOpen(false);
+          }}
+          onRegisterTenant={handleRegisterTenant}
+        />
+      )}
+      {isRatesModalOpen && (
+        <MetalRatesModal
+          isOpen={isRatesModalOpen}
+          onClose={() => setIsRatesModalOpen(false)}
+          onRatesUpdated={(rec) => {
+            setGoldRate(rec.gold24k);
+            setSilverRate(rec.silver999PerKg);
+            void refreshData();
+          }}
+        />
+      )}
+      <CommandPaletteHost
         isOpen={isCommandPaletteOpen}
         onOpenChange={(open: boolean) => setIsCommandPaletteOpen(open)}
-        stockItems={stockItems}
-        customers={customers}
         activeTenantId={activeTenant.id}
         onOpenRatesModal={() => {
           setIsCommandPaletteOpen(false);
           setIsRatesModalOpen(true);
         }}
-        onAddToPOS={(item) => {
-          setIsCommandPaletteOpen(false);
-          router.push(`/pos?stockId=${encodeURIComponent(item.id)}`);
-        }}
-        onSelectCustomer={(customer) => {
-          setIsCommandPaletteOpen(false);
-          router.push(`/customers?customerId=${encodeURIComponent(customer.id)}`);
-        }}
-        onNavigateTab={(path: string) => {
-          setIsCommandPaletteOpen(false);
-          router.push(path);
-        }}
       />
-      <SyncConsoleModal
-        isOpen={isSyncConsoleOpen}
-        onClose={() => setIsSyncConsoleOpen(false)}
-        businessId={activeTenant.id}
-        businessName={activeTenant.businessName}
-        onSyncCompleted={() => {
-          void refreshOutboxSummary();
-          void refreshData();
-        }}
-      />
+      {isSyncConsoleOpen && (
+        <SyncConsoleModal
+          isOpen={isSyncConsoleOpen}
+          onClose={() => setIsSyncConsoleOpen(false)}
+          businessId={activeTenant.id}
+          businessName={activeTenant.businessName}
+          onSyncCompleted={() => {
+            void refreshOutboxSummary();
+            void refreshData();
+          }}
+        />
+      )}
     </div>
   );
 };

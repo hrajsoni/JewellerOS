@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import {
   LayoutDashboard,
   Calculator,
@@ -74,11 +75,12 @@ export interface GlassSidebarProps {
   ownerName?: string;
   activeTab?: string;
   onSelectTab?: (href: string) => void;
+  onNavigate?: () => void;
   onOpenShowroomSwitcher?: () => void;
   isDrawer?: boolean;
 }
 
-export const GlassSidebar: React.FC<GlassSidebarProps> = ({
+export const GlassSidebar: React.FC<GlassSidebarProps> = React.memo(({
   currentTheme = "light",
   onSelectTheme,
   onToggleTheme,
@@ -86,6 +88,7 @@ export const GlassSidebar: React.FC<GlassSidebarProps> = ({
   logoConfig,
   activeTab = "/",
   onSelectTab,
+  onNavigate,
   onOpenShowroomSwitcher,
   isDrawer = false,
 }) => {
@@ -166,33 +169,22 @@ export const GlassSidebar: React.FC<GlassSidebarProps> = ({
             (planStatus === "SUSPENDED" && item.href !== "/settings") ||
             (item.requiredFeature ? planFeatures[item.requiredFeature] === false : false);
 
-          return (
-            <button
-              key={item.href}
-              onClick={() => {
-                if (isRestricted) {
-                  openLoginModal();
-                  return;
-                }
-                onSelectTab?.(item.href);
-              }}
-              className={cn(
-                "w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[12px] transition-all duration-150 text-left relative group shrink-0",
-                isCompact && "justify-center px-0",
-                isActive
-                  ? "bg-[var(--surface-secondary)] text-[var(--text-primary)] font-semibold"
-                  : isRestricted || isPlanLocked
-                  ? "text-[var(--text-tertiary)] opacity-75 hover:opacity-100 hover:bg-[var(--surface-secondary)]/60"
-                  : "text-[var(--text-secondary)] font-medium hover:text-[var(--text-primary)] hover:bg-[var(--surface-secondary)]/70"
-              )}
-              title={
-                isRestricted
-                  ? `${item.name} · Switch staff profile to access`
-                  : isPlanLocked
-                  ? `${item.name} · Upgrade plan to unlock`
-                  : item.name
-              }
-            >
+          const itemClassName = cn(
+            "w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[12px] transition-all duration-150 text-left relative group shrink-0",
+            isCompact && "justify-center px-0",
+            isActive
+              ? "bg-[var(--surface-secondary)] text-[var(--text-primary)] font-semibold"
+              : isRestricted || isPlanLocked
+              ? "text-[var(--text-tertiary)] opacity-75 hover:opacity-100 hover:bg-[var(--surface-secondary)]/60"
+              : "text-[var(--text-secondary)] font-medium hover:text-[var(--text-primary)] hover:bg-[var(--surface-secondary)]/70"
+          );
+          const itemTitle = isRestricted
+            ? `${item.name} · Switch staff profile to access`
+            : isPlanLocked
+            ? `${item.name} · Upgrade plan to unlock`
+            : item.name;
+          const itemContent = (
+            <>
               <Icon
                 size={15}
                 className={cn(
@@ -215,7 +207,39 @@ export const GlassSidebar: React.FC<GlassSidebarProps> = ({
                   Plan
                 </span>
               )}
-            </button>
+            </>
+          );
+
+          if (isRestricted) {
+            return (
+              <button
+                key={item.href}
+                type="button"
+                onClick={() => openLoginModal()}
+                className={itemClassName}
+                title={itemTitle}
+              >
+                {itemContent}
+              </button>
+            );
+          }
+
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              prefetch={true}
+              onClick={() => {
+                onNavigate?.();
+                if (!onNavigate && onSelectTab) {
+                  onSelectTab(item.href);
+                }
+              }}
+              className={itemClassName}
+              title={itemTitle}
+            >
+              {itemContent}
+            </Link>
           );
         })}
       </nav>
@@ -310,4 +334,6 @@ export const GlassSidebar: React.FC<GlassSidebarProps> = ({
       </div>
     </aside>
   );
-};
+});
+
+GlassSidebar.displayName = "GlassSidebar";

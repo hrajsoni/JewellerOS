@@ -1,12 +1,27 @@
 "use client";
 
 import React, { useState, useEffect, Suspense } from "react";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { AppShell } from "../../components/layout/AppShell";
 import { CounterCalculator, PreloadedCalcData } from "../../components/calculator/CounterCalculator";
-import { BillingWorkspace } from "../../components/billing/BillingWorkspace";
-import { TaxInvoiceModal } from "../../components/invoicing/TaxInvoiceModal";
 import { useShowroom } from "../../context/ShowroomContext";
+
+const BillingWorkspace = dynamic(
+  () => import("../../components/billing/BillingWorkspace").then((m) => m.BillingWorkspace),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="p-8 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-primary)] text-xs text-[var(--text-secondary)]">
+        Preparing Tax Invoice Workspace...
+      </div>
+    ),
+  }
+);
+const TaxInvoiceModal = dynamic(
+  () => import("../../components/invoicing/TaxInvoiceModal").then((m) => m.TaxInvoiceModal),
+  { ssr: false }
+);
 import { useAuth } from "../../modules/auth/AuthContext";
 import { InvoiceLineItem, FinalizedInvoice, CustomerProfile, OldGoldExchangeItem } from "../../modules/invoicing/types";
 import { GoldPurityKey, SilverPurityKey } from "../../modules/pricing/types";
@@ -29,9 +44,25 @@ function PosContent() {
     showroomSettings,
     recordNewInvoice,
     refreshData,
+    loadModuleData,
   } = useShowroom();
 
   const [activeView, setActiveView] = useState<"calculator" | "billing">("calculator");
+
+  // Load stock/repairs lazily only when ?stockId= is targeted or user opens Billing Workspace
+  const stockIdParam = searchParams.get("stockId");
+  useEffect(() => {
+    if (stockIdParam && stockItems.length === 0) {
+      void loadModuleData("stock");
+    }
+  }, [stockIdParam, stockItems.length, loadModuleData]);
+
+  useEffect(() => {
+    if (activeView === "billing") {
+      void loadModuleData("stock");
+      void loadModuleData("repairs");
+    }
+  }, [activeView, loadModuleData]);
   const [draftItems, setDraftItems] = useState<InvoiceLineItem[]>([]);
   const draftStorageKey = `jewelbill_pos_draft_${activeTenant.id || "default"}`;
 
@@ -68,7 +99,6 @@ function PosContent() {
   const isQuickSubmittingRef = React.useRef(false);
 
   // Preload ornament from ?stockId=... when arriving from Inventory "Bill" button
-  const stockIdParam = searchParams.get("stockId");
   useEffect(() => {
     if (!stockIdParam || stockItems.length === 0) return;
     const matched = stockItems.find((s) => s.id === stockIdParam || s.barcode === stockIdParam);

@@ -1,5 +1,5 @@
 // JewelleryOS Service Worker (PWA Offline Capability & Shell Caching)
-const CACHE_NAME = "jewellery-os-v2.0.0";
+const CACHE_NAME = "jewellery-os-v2.1.0";
 
 const PRECACHE_ASSETS = [
   "/",
@@ -45,8 +45,13 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
-  // Only handle GET requests from the same origin
-  if (request.method !== "GET" || url.origin !== self.location.origin) {
+  // Only handle GET requests from the same origin, and bypass API / Next.js RSC payloads for zero navigation latency
+  if (
+    request.method !== "GET" ||
+    url.origin !== self.location.origin ||
+    url.pathname.startsWith("/api/") ||
+    url.searchParams.has("_rsc")
+  ) {
     return;
   }
 

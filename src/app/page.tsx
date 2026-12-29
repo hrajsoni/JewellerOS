@@ -1,11 +1,17 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import Link from "next/link";
+import dynamic from "next/dynamic";
 import { AppShell } from "../components/layout/AppShell";
 import { FinancialOverview } from "../components/dashboard/FinancialOverview";
 import { OwnerExceptionsPanel } from "../components/dashboard/OwnerExceptionsPanel";
-import { TaxInvoiceModal } from "../components/invoicing/TaxInvoiceModal";
 import { useShowroom } from "../context/ShowroomContext";
+
+const TaxInvoiceModal = dynamic(
+  () => import("../components/invoicing/TaxInvoiceModal").then((m) => m.TaxInvoiceModal),
+  { ssr: false }
+);
 import { useAuth } from "../modules/auth/AuthContext";
 import { useRouter } from "next/navigation";
 import { FinalizedInvoice } from "../modules/invoicing/types";
@@ -180,14 +186,15 @@ function DashboardContent() {
           >
             Sync Ledger
           </GlassButton>
-          <GlassButton
-            variant="primary"
-            size="sm"
-            icon={<Calculator size={14} />}
-            onClick={() => router.push("/pos")}
-          >
-            Launch POS Counter
-          </GlassButton>
+          <Link href="/calculator" prefetch={true}>
+            <GlassButton
+              variant="primary"
+              size="sm"
+              icon={<Calculator size={14} />}
+            >
+              Launch POS Counter
+            </GlassButton>
+          </Link>
         </div>
       </div>
 
@@ -196,21 +203,21 @@ function DashboardContent() {
         {quickLinks.map((link, idx) => {
           const Icon = link.icon;
           return (
-            <SkymetricsCard
-              key={link.href}
-              index={idx}
-              onClick={() => router.push(link.href)}
-              className="p-3 flex flex-col items-center justify-center gap-2 text-center group"
-            >
-              <div
-                className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-transform group-hover:scale-110 ${link.badgeBg}`}
+            <Link key={link.href} href={link.href} prefetch={true} className="block">
+              <SkymetricsCard
+                index={idx}
+                className="p-3 flex flex-col items-center justify-center gap-2 text-center group cursor-pointer h-full"
               >
-                <Icon size={17} className={link.tint} />
-              </div>
-              <span className="text-[11px] font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent-gold-text)] transition-colors">
-                {link.label}
-              </span>
-            </SkymetricsCard>
+                <div
+                  className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-transform group-hover:scale-110 ${link.badgeBg}`}
+                >
+                  <Icon size={17} className={link.tint} />
+                </div>
+                <span className="text-[11px] font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent-gold-text)] transition-colors">
+                  {link.label}
+                </span>
+              </SkymetricsCard>
+            </Link>
           );
         })}
       </div>

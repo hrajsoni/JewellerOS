@@ -1,11 +1,16 @@
 "use client";
 
 import React, { useState } from "react";
+import dynamic from "next/dynamic";
 import { AppShell } from "../../components/layout/AppShell";
 import { CustomerLedger } from "../../components/customers/CustomerLedger";
 import { CustomerCrmPanel } from "../../components/customers/CustomerCrmPanel";
-import { TaxInvoiceModal } from "../../components/invoicing/TaxInvoiceModal";
 import { useShowroom } from "../../context/ShowroomContext";
+
+const TaxInvoiceModal = dynamic(
+  () => import("../../components/invoicing/TaxInvoiceModal").then((m) => m.TaxInvoiceModal),
+  { ssr: false }
+);
 import { useRouter } from "next/navigation";
 import { Customer, NewCustomerInput } from "../../modules/customers/types";
 import { FinalizedInvoice } from "../../modules/invoicing/types";

@@ -93,7 +93,8 @@ const ROUTE_MODULE_REQUIREMENTS: Array<{ prefix: string; modules: ModuleKey[] }>
   { prefix: "/inventory", modules: ["stock"] },
   { prefix: "/catalogue", modules: ["stock"] },
   { prefix: "/customers", modules: ["customers", "invoices"] },
-  { prefix: "/pos", modules: ["stock", "customers", "repairs"] },
+  { prefix: "/pos", modules: ["stock", "customers"] },
+  { prefix: "/calculator", modules: ["customers"] },
   { prefix: "/billing", modules: ["stock", "customers"] },
   { prefix: "/girvi", modules: ["girvi"] },
   { prefix: "/karigar", modules: ["karigar"] },
@@ -262,6 +263,11 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [stockItems]);
 
   const lastScopeKeyRef = useRef<string>("");
+  const pathnameRef = useRef<string | null>(pathname);
+  useEffect(() => {
+    pathnameRef.current = pathname;
+  }, [pathname]);
+  const lastSubFetchedRef = useRef<{ businessId: string; at: number } | null>(null);
 
   const getModuleCacheKey = useCallback(
     (moduleKey: string) => buildModuleCacheKey(activeTenant.id, activeBranchId, moduleKey),
@@ -550,30 +556,39 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (!isAuthenticated || !user.businessId) return;
     setDbSyncStatus("connecting");
 
-    // Non-blocking entitlement fetch so UI knows plan status & module locks
-    fetch(`/api/billing/subscription?businessId=${encodeURIComponent(user.businessId)}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((subData) => {
-        const summary = subData?.summary;
-        if (!summary) return;
-        if (summary.features && typeof summary.features === "object") {
-          setPlanFeatures(summary.features);
-        }
-        const sub = summary.subscription;
-        if (sub) {
-          setPlanStatus(sub.status ?? null);
-          setPlanName(sub.planName ?? null);
-          if (sub.status === "TRIALING" && sub.trialEndsAt) {
-            const diffMs = new Date(sub.trialEndsAt).getTime() - Date.now();
-            setTrialDaysRemaining(Math.max(0, Math.ceil(diffMs / (1000 * 60 * 60 * 24))));
-          } else {
-            setTrialDaysRemaining(null);
+    const nowMs = Date.now();
+    const shouldFetchSub =
+      !lastSubFetchedRef.current ||
+      lastSubFetchedRef.current.businessId !== user.businessId ||
+      nowMs - lastSubFetchedRef.current.at > 60_000;
+
+    // Non-blocking entitlement fetch (60s TTL per tenant so navigations never re-poll)
+    if (shouldFetchSub) {
+      lastSubFetchedRef.current = { businessId: user.businessId, at: nowMs };
+      fetch(`/api/billing/subscription?businessId=${encodeURIComponent(user.businessId)}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((subData) => {
+          const summary = subData?.summary;
+          if (!summary) return;
+          if (summary.features && typeof summary.features === "object") {
+            setPlanFeatures(summary.features);
           }
-        }
-      })
-      .catch(() => {
-        // Keep safe defaults when offline
-      });
+          const sub = summary.subscription;
+          if (sub) {
+            setPlanStatus(sub.status ?? null);
+            setPlanName(sub.planName ?? null);
+            if (sub.status === "TRIALING" && sub.trialEndsAt) {
+              const diffMs = new Date(sub.trialEndsAt).getTime() - Date.now();
+              setTrialDaysRemaining(Math.max(0, Math.ceil(diffMs / (1000 * 60 * 60 * 24))));
+            } else {
+              setTrialDaysRemaining(null);
+            }
+          }
+        })
+        .catch(() => {
+          // Keep safe defaults when offline
+        });
+    }
 
     try {
       // Phase 4A: Essential lightweight bootstrap at startup (skips 100/500-row module dumps)
@@ -588,11 +603,12 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
         // Targeted refresh: invalidate cached modules and only reload active route's data
         moduleCacheRef.current.clear();
-        if (pathname === "/") {
+        const activePath = pathnameRef.current;
+        if (activePath === "/") {
           void loadDashboardAggregates({ force: true });
         } else {
           const matchedRoute = ROUTE_MODULE_REQUIREMENTS.find((r) =>
-            pathname?.startsWith(r.prefix)
+            activePath?.startsWith(r.prefix)
           );
           if (matchedRoute) {
             matchedRoute.modules.forEach((mod) => {
@@ -610,7 +626,6 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     isAuthenticated,
     user.businessId,
     activeBranchId,
-    pathname,
     applyBootstrapData,
     loadDashboardAggregates,
     loadModuleData,
