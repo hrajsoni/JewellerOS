@@ -24,6 +24,8 @@ import {
 import { escapeCsvCell, serializeSafeCsv } from "../src/lib/security/csvSafe";
 import { validateProductionSecrets } from "../src/lib/envValidation";
 import { GET as getHealth } from "../src/app/api/health/route";
+import { POST as postDemoRequest } from "../src/app/api/demo-request/route";
+import { SHOWROOM_CHAPTERS } from "../src/components/landing/chapters/chapters.config";
 
 function withEnv(vars: Record<string, string | undefined>, fn: () => void | Promise<void>) {
   const previous = new Map<string, string | undefined>();
@@ -320,3 +322,53 @@ test("ENG-07: /api/health hides telemetry and systemMetrics unless inspector tok
     assert.ok(authBody.queues !== undefined);
   });
 });
+
+test("Landing Blueprint: enforces 7 showroom chapters, -Z camera order, claim guardrails, and demo request validation", async () => {
+  assert.equal(SHOWROOM_CHAPTERS.length, 7);
+  let prevZ = Infinity;
+  for (const ch of SHOWROOM_CHAPTERS) {
+    const z = ch.camera.position[2];
+    assert.ok(z < prevZ, `Expected monotonically deeper -Z camera for ${ch.id}, got ${z} >= ${prevZ}`);
+    prevZ = z;
+  }
+
+  const combinedCopy = SHOWROOM_CHAPTERS.map((c) => `${c.title} ${c.subtitle} ${c.chips.map((x) => x.label).join(" ")}`).join(" ");
+  assert.doesNotMatch(combinedCopy, /100% GST compliant/i);
+  assert.doesNotMatch(combinedCopy, /staff cannot see accounts/i);
+  assert.doesNotMatch(combinedCopy, /zero stock loss/i);
+  assert.doesNotMatch(combinedCopy, /complete double-entry ledger/i);
+
+  const badRes = await postDemoRequest(
+    new Request("http://localhost:3000/api/demo-request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "A",
+        shopName: "Test Shop",
+        city: "Jaipur",
+        whatsapp: "12345",
+        shopSize: "single_counter",
+      }),
+    })
+  );
+  assert.equal(badRes.status, 400);
+
+  const botRes = await postDemoRequest(
+    new Request("http://localhost:3000/api/demo-request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Bot",
+        shopName: "Spam",
+        city: "Delhi",
+        whatsapp: "9829000000",
+        shopSize: "single_counter",
+        website: "https://spam.example.com",
+      }),
+    })
+  );
+  assert.equal(botRes.status, 200);
+  const botBody = await botRes.json();
+  assert.equal(botBody.success, true);
+});
+

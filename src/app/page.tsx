@@ -1,8 +1,28 @@
 import React from "react";
+import type { Metadata } from "next";
 import prisma from "../lib/prisma";
 import { JewelBillLanding, PublicPlanSummary } from "../components/marketing/JewelBillLanding";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "JewelBill · Showroom-to-Vault Operating System for Indian Jewellers",
+  description:
+    "JewelBill brings GST-ready jewellery billing, HUID & bulk stock custody, karigar job work, girvi pledges, and accounts into one web and Android showroom platform.",
+  keywords: [
+    "jewellery billing software",
+    "GST billing for jewellers",
+    "karigar management",
+    "girvi software",
+    "Indian jewellery ERP",
+  ],
+  openGraph: {
+    title: "JewelBill · Every gram. Every bill. Every promise.",
+    description:
+      "The showroom-to-vault operating system for Indian jewellers — billing, vault custody, karigar bench, girvi locker, and ledger-first accounting.",
+    type: "website",
+  },
+};
 
 const FALLBACK_PLANS: PublicPlanSummary[] = [
   {
@@ -111,7 +131,31 @@ async function getPublishedPlans(): Promise<PublicPlanSummary[]> {
   }
 }
 
+const SOFTWARE_APP_JSONLD = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  name: "JewelBill",
+  applicationCategory: "BusinessApplication",
+  operatingSystem: "Web, Android",
+  description:
+    "Showroom-to-vault jewellery operating system for Indian jewellers covering GST-ready billing workflows, stock custody, karigar job work, girvi pledges, and ledger-first accounts.",
+  offers: {
+    "@type": "AggregateOffer",
+    priceCurrency: "INR",
+    lowPrice: "0",
+    highPrice: "9999",
+  },
+};
+
 export default async function PublicPlatformPage() {
   const plans = await getPublishedPlans();
-  return <JewelBillLanding plans={plans} />;
+  return (
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(SOFTWARE_APP_JSONLD) }}
+      />
+      <JewelBillLanding plans={plans} />
+    </>
+  );
 }
