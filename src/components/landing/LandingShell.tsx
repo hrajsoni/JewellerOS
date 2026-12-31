@@ -9,9 +9,7 @@ import { ScrollProgressProvider } from "./ScrollProgressProvider";
 import { ShowroomLoader } from "./ShowroomLoader";
 import { ShowroomNav } from "./Nav";
 import { StickyCta } from "./StickyCta";
-import ShowroomCanvas from "./three/ShowroomCanvas";
-import { MobileSequence } from "./fallbacks/MobileSequence";
-import { ReducedGallery } from "./fallbacks/ReducedGallery";
+import { ScrollVideoLayer } from "./video/ScrollVideoLayer";
 import { ProofSection } from "./proof/ProofSection";
 import { FAQ } from "./proof/FAQ";
 import { DemoForm } from "./proof/DemoForm";
@@ -28,18 +26,16 @@ export const LandingShell: React.FC<{ plans: PublicPlanSummary[] }> = ({ plans }
         {/* Skip Navigation Link for Keyboard & Screen Reader Users */}
         <a
           href="#main"
-          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-4 focus:py-2 focus:rounded-lg focus:bg-[#C8A45C] focus:text-[#0B0B0C] focus:font-bold"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-4 focus:py-2 focus:rounded-lg focus:bg-[#C8A45C] focus:text-[#0B0B0C] focus:font-bold focus:outline-none focus:ring-2 focus:ring-[#F4E9D8]"
         >
           Skip to showroom walkthrough
         </a>
 
-        {/* 0. Preloader — "Opening the showroom…" (2.5s hard cap + Skip intro) */}
+        {/* 0. Preloader — "Opening the showroom…" (fast reveal + Skip intro) */}
         <ShowroomLoader />
 
-        {/* Fixed Visual Canvas Tiers */}
-        <ShowroomCanvas />
-        <MobileSequence />
-        <ReducedGallery />
+        {/* Scroll-Synced Full-Bleed Showroom Video + Poster Layer (3D R3F unmounted) */}
+        <ScrollVideoLayer />
 
         {/* Global Persistent Header Navigation */}
         <ShowroomNav />
@@ -171,30 +167,30 @@ export const LandingShell: React.FC<{ plans: PublicPlanSummary[] }> = ({ plans }
               <div className="font-brand-house font-bold text-sm text-[#F4E9D8]">
                 JewelBill · Showroom-to-Vault Operating System
               </div>
-              <div className="text-[11px] text-[#F4E9D8]/50 mt-0.5">
+              <div className="text-[11px] text-[#F4E9D8]/70 mt-0.5">
                 Built for Indian jewellers · Web &amp; Native Android
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-4 text-[11px]">
-              <Link href="/dashboard" className="hover:text-[#C8A45C]">
+              <Link href="/dashboard" className="hover:text-[#C8A45C] rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A45C]">
                 Showroom Dashboard
               </Link>
-              <Link href="/terms" className="hover:text-[#C8A45C]">
+              <Link href="/terms" className="hover:text-[#C8A45C] rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A45C]">
                 Terms
               </Link>
-              <Link href="/privacy" className="hover:text-[#C8A45C]">
+              <Link href="/privacy" className="hover:text-[#C8A45C] rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A45C]">
                 Privacy (DPDP)
               </Link>
-              <Link href="/refund-policy" className="hover:text-[#C8A45C]">
+              <Link href="/refund-policy" className="hover:text-[#C8A45C] rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A45C]">
                 Refund Policy
               </Link>
-              <Link href="/cancellation-policy" className="hover:text-[#C8A45C]">
+              <Link href="/cancellation-policy" className="hover:text-[#C8A45C] rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A45C]">
                 Cancellation
               </Link>
-              <Link href="/contact" className="hover:text-[#C8A45C]">
+              <Link href="/contact" className="hover:text-[#C8A45C] rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A45C]">
                 Contact &amp; Support
               </Link>
-              <Link href="/admin/login" className="text-[#F4E9D8]/45 hover:text-[#C8A45C]">
+              <Link href="/admin/login" className="text-[#F4E9D8]/70 hover:text-[#C8A45C] rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A45C]">
                 Platform Admin
               </Link>
             </div>

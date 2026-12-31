@@ -30,11 +30,11 @@ export const ShowroomLoader: React.FC = () => {
       setProgress((prev) => Math.min(96, prev + 25));
     }, 120);
 
-    // Fast hard ceiling: never block hero readability > 1.2s
+    // Fast hard ceiling: never block hero visibility > 0.7s
     const maxCapTimer = window.setTimeout(() => {
       setProgress(100);
       dismissLoader();
-    }, 1200);
+    }, 700);
 
     return () => {
       window.clearInterval(tickTimer);
@@ -47,7 +47,7 @@ export const ShowroomLoader: React.FC = () => {
       const quickTimer = window.setTimeout(() => {
         setProgress(100);
         dismissLoader();
-      }, 180);
+      }, 120);
       return () => window.clearTimeout(quickTimer);
     }
   }, [canvasReady, tier, loaderDismissed, dismissLoader]);
@@ -83,7 +83,7 @@ export const ShowroomLoader: React.FC = () => {
         <button
           type="button"
           onClick={dismissLoader}
-          className="text-[11px] font-semibold text-[#F4E9D8]/70 hover:text-[#C8A45C] underline underline-offset-4 transition-colors cursor-pointer"
+          className="text-[11px] font-semibold text-[#F4E9D8]/80 hover:text-[#C8A45C] underline underline-offset-4 transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A45C]"
         >
           Skip intro
         </button>

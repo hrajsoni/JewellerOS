@@ -1,5 +1,7 @@
 export type LandingAnalyticsEvent =
   | "hero_3d_ready"
+  | "hero_video_ready"
+  | "chapter_video_play"
   | "chapter_view"
   | "feature_chip_click"
   | "cta_click"

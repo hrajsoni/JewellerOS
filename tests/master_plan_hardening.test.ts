@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import {
   assertLaunchModuleEnabled,
   assertFeatureKeyLaunchFlag,
@@ -26,6 +28,11 @@ import { validateProductionSecrets } from "../src/lib/envValidation";
 import { GET as getHealth } from "../src/app/api/health/route";
 import { POST as postDemoRequest } from "../src/app/api/demo-request/route";
 import { SHOWROOM_CHAPTERS } from "../src/components/landing/chapters/chapters.config";
+import {
+  CHAPTER_MEDIA_MAP,
+  CHAPTER_MEDIA_ORDER,
+  SCRUB_HERO,
+} from "../src/components/landing/video/chapterMedia";
 
 function withEnv(vars: Record<string, string | undefined>, fn: () => void | Promise<void>) {
   const previous = new Map<string, string | undefined>();
@@ -370,5 +377,19 @@ test("Landing Blueprint: enforces 7 showroom chapters, -Z camera order, claim gu
   assert.equal(botRes.status, 200);
   const botBody = await botRes.json();
   assert.equal(botBody.success, true);
+
+  // Scroll-synced landing video & poster media verification
+  assert.equal(SCRUB_HERO, false);
+  assert.equal(CHAPTER_MEDIA_ORDER.length, 7);
+  for (const id of CHAPTER_MEDIA_ORDER) {
+    const media = CHAPTER_MEDIA_MAP[id];
+    assert.ok(media, `Expected media entry for ${id}`);
+    const posterAbs = path.join(process.cwd(), "public", media.posterSrc.replace(/^\//, ""));
+    assert.ok(fs.existsSync(posterAbs), `Expected poster file at ${posterAbs}`);
+    if (media.videoSrc) {
+      const videoAbs = path.join(process.cwd(), "public", media.videoSrc.replace(/^\//, ""));
+      assert.ok(fs.existsSync(videoAbs), `Expected video file at ${videoAbs}`);
+    }
+  }
 });
 

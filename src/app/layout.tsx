@@ -51,7 +51,7 @@ export default function RootLayout({
       <body className="min-h-screen bg-[var(--canvas-bg)] text-[var(--text-primary)] font-sans antialiased">
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=localStorage.getItem("jewelbill_theme_v1");if(t==="light"||t==="dark"||t==="emerald"||t==="sapphire"){var r=document.documentElement;r.setAttribute("data-theme",t);r.classList.remove("light","dark","emerald","sapphire");r.classList.add(t);if(t!=="light")r.classList.add("dark");}}catch(e){}})();`,
+            __html: `(function(){try{var isLanding=window.location.pathname==="/";var t=isLanding?"dark":localStorage.getItem("jewelbill_theme_v1");if(t==="light"||t==="dark"||t==="emerald"||t==="sapphire"){var r=document.documentElement;r.setAttribute("data-theme",t);r.classList.remove("light","dark","emerald","sapphire");r.classList.add(t);if(t!=="light")r.classList.add("dark");}}catch(e){}})();`,
           }}
         />
         <PwaRegister />

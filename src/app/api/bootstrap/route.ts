@@ -127,15 +127,18 @@ export async function GET(request: Request) {
     const mode: BootstrapMode =
       rawMode === "full" ? "full" : rawMode === "module" ? "module" : "essential";
 
-    const canAccounts = Boolean(perms.VIEW_OWNER_REPORTS);
+    const normalizedRole = (session.role || "SALESPERSON").toUpperCase();
+    const isOwnerOrAdmin = normalizedRole === "OWNER" || normalizedRole === "ADMIN";
+
+    const canAccounts = isOwnerOrAdmin && Boolean(perms.VIEW_OWNER_REPORTS);
     const canGirvi = Boolean(perms.MANAGE_GIRVI || perms.VIEW_OWNER_REPORTS);
     const canKarigar = Boolean(perms.MANAGE_KARIGAR);
-    const canPurchases = Boolean(perms.VIEW_PURCHASE_COSTS);
+    const canPurchases = isOwnerOrAdmin && Boolean(perms.VIEW_PURCHASE_COSTS);
     const canWholesale = Boolean(perms.VIEW_PURCHASE_COSTS || perms.MANAGE_INVENTORY);
     const canRepairs = Boolean(
       perms.MANAGE_REPAIRS || perms.FINALIZE_RETAIL_BILL || perms.MANAGE_INVENTORY
     );
-    const canStaff = Boolean(perms.MANAGE_EMPLOYEES);
+    const canStaff = isOwnerOrAdmin && Boolean(perms.MANAGE_EMPLOYEES);
 
     // ------------------------------------------------------------------
     // MODE 1: ESSENTIAL BOOTSTRAP (lightweight startup: session/settings/rates/tenants)
@@ -341,9 +344,6 @@ export async function GET(request: Request) {
               tenantId,
               branchId,
               authorized: false,
-              accounts: [],
-              expenses: [],
-              dailyClosings: [],
             },
             { mode: "module", module: "accounts", queryCount: 0 }
           );
@@ -480,9 +480,6 @@ export async function GET(request: Request) {
               tenantId,
               branchId,
               authorized: false,
-              suppliers: [],
-              purchases: [],
-              supplierPayments: [],
             },
             { mode: "module", module: "purchases", queryCount: 0 }
           );
@@ -612,9 +609,6 @@ export async function GET(request: Request) {
             tenantId,
             branchId,
             authorized: false,
-            staff: [],
-            staffPayments: [],
-            staffSalaryPeriods: [],
           },
           { mode: "module", module: "staff", queryCount: 0 }
         );
@@ -851,23 +845,27 @@ export async function GET(request: Request) {
         stockItems: stockRaw.map((row) => redactStockItemForPermissions(mapDbStockItem(row), perms)),
         invoices: invoicesRaw.map((inv) => mapDbInvoice(inv, business)),
         customers: customersRaw.map(mapDbCustomer),
-        accounts: accountsRaw.map(mapDbAccount),
-        expenses: expensesRaw.map(mapDbExpense),
-        dailyClosings: closingsRaw.map(mapDbClosing),
+        ...(isOwnerOrAdmin
+          ? {
+              accounts: accountsRaw.map(mapDbAccount),
+              expenses: expensesRaw.map(mapDbExpense),
+              dailyClosings: closingsRaw.map(mapDbClosing),
+              suppliers: suppliersRaw.map(mapDbSupplier),
+              purchases: purchasesRaw.map(mapDbPurchase),
+              supplierPayments: supplierPaymentsRaw.map(mapDbSupplierPayment),
+              staff: staffRaw.map(mapDbStaffMember),
+              staffPayments: staffPaymentsRaw.map(mapDbStaffPayment),
+              staffSalaryPeriods: staffSalaryPeriodsRaw.map(mapDbStaffSalaryPeriod),
+            }
+          : {}),
         girviLoans: girviRaw.map(mapDbGirviLoan),
         karigars: karigarsRaw.map(mapDbKarigar),
         karigarTxns: karigarTxnsRaw.map(mapDbKarigarTxn),
         jobCards: jobCardsRaw.map(mapDbJobCard),
-        suppliers: suppliersRaw.map(mapDbSupplier),
-        purchases: purchasesRaw.map(mapDbPurchase),
-        supplierPayments: supplierPaymentsRaw.map(mapDbSupplierPayment),
         memos: memosRaw.map(mapDbMemo),
         b2bPartners: b2bPartnersRaw.map(mapDbB2BPartner),
         repairs: repairsRaw.map(mapDbRepair),
         bookings: bookingsRaw.map(mapDbBooking),
-        staff: staffRaw.map(mapDbStaffMember),
-        staffPayments: staffPaymentsRaw.map(mapDbStaffPayment),
-        staffSalaryPeriods: staffSalaryPeriodsRaw.map(mapDbStaffSalaryPeriod),
         settings: redactSettingsForPermissions(mapDbSettings(settingsRaw, tenantId, business), perms),
       },
       { mode: "full", queryCount }

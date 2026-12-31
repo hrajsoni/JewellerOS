@@ -5,6 +5,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { ArrowDown } from "lucide-react";
 import type { ChapterDef } from "./chapters.config";
 import { useSceneStore } from "../three/useSceneStore";
+import { CHAPTER_MEDIA_MAP, type LandingChapterId } from "../video/chapterMedia";
 import { Chip, CTAButton, Eyebrow, SectionScrim } from "../ui/ShowroomUiPrimitives";
 
 const EASE_LUXURY = [0.22, 1, 0.36, 1] as const;
@@ -12,10 +13,9 @@ const EASE_LUXURY = [0.22, 1, 0.36, 1] as const;
 export const ChapterSection: React.FC<{ chapter: ChapterDef }> = ({ chapter }) => {
   const prefersReduced = useReducedMotion();
   const tier = useSceneStore((s) => s.tier);
-  const canvasReady = useSceneStore((s) => s.canvasReady);
   const isHero = chapter.id === "entrance";
   const isMobileSheet = tier === "mobile";
-  const showFallbackPoster = tier === "reduced" || (tier === "desktop" && !canvasReady);
+  const chapterMedia = CHAPTER_MEDIA_MAP[chapter.id as LandingChapterId];
 
   const alignClass =
     chapter.side === "right"
@@ -34,41 +34,24 @@ export const ChapterSection: React.FC<{ chapter: ChapterDef }> = ({ chapter }) =
       aria-labelledby={`${chapter.id}-title`}
       className={`relative w-full overflow-x-clip ${
         isMobileSheet
-          ? "min-h-[100dvh] flex flex-col justify-end pb-16"
-          : "min-h-[96svh] flex items-center py-20"
+          ? `min-h-[100dvh] flex flex-col justify-end pb-16 ${isHero ? "bg-transparent" : "bg-[#0B0B0C]"}`
+          : "min-h-[96svh] flex items-center py-20 bg-transparent"
       }`}
     >
-      {/* Text Contrast Scrim over transparent 3D backdrop */}
-      {!isMobileSheet && <SectionScrim side={chapter.side} />}
-
-      {/* Static Showroom Diorama Backdrop when Reduced-Motion or before WebGL mounts */}
-      {!isMobileSheet && showFallbackPoster && (
-        <div
-          aria-hidden="true"
-          className={`pointer-events-none hidden lg:flex absolute inset-y-0 ${
-            chapter.side === "right" ? "left-12" : "right-12"
-          } items-center justify-center z-0`}
-        >
-          <div className="w-[420px] h-[320px] rounded-3xl border border-[#C8A45C]/30 bg-gradient-to-br from-[#15171F]/90 via-[#0F3D2E]/30 to-[#0B0B0C]/95 p-6 shadow-2xl flex flex-col justify-between backdrop-blur-md">
-            <div className="flex items-center justify-between text-[11px] font-mono text-[#C8A45C]">
-              <span>SHOWROOM DIORAMA</span>
-              <span>{chapter.eyebrow}</span>
-            </div>
-            <div className="my-auto flex flex-col items-center justify-center gap-3 text-center">
-              <div className="w-24 h-24 rounded-full border-2 border-[#C8A45C]/65 bg-radial from-[#C8A45C]/25 to-transparent flex items-center justify-center shadow-[0_0_40px_rgba(200,164,92,0.28)]">
-                <div className="w-12 h-12 rounded-full border border-[#F4E9D8]/60 bg-[#0F3D2E]/70" />
-              </div>
-              <div className="font-brand-house text-lg text-[#F4E9D8]">
-                {chapter.chips[0]?.label}
-              </div>
-            </div>
-            <div className="flex justify-between text-[10px] font-mono text-[#F4E9D8]/60 border-t border-white/10 pt-2">
-              <span>CAM Z: {chapter.camera.position[2]}m</span>
-              <span>INTERIOR SHOWCASE</span>
-            </div>
-          </div>
-        </div>
+      {/* Mobile Chapter Poster Still Behind Bottom Sheet (Hero continues using single fixed HeroVideo) */}
+      {isMobileSheet && !isHero && chapterMedia?.posterSrc && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={chapterMedia.posterSrc}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          className="md:hidden pointer-events-none select-none absolute inset-0 z-0 h-full w-full object-cover object-center"
+        />
       )}
+
+      {/* Text Contrast Scrim above video/poster background and below chapter text */}
+      <SectionScrim side={chapter.side} isMobile={isMobileSheet} />
 
       <div className="relative z-10 w-full max-w-[1280px] mx-auto px-4 sm:px-8 lg:px-12">
         <div className="grid grid-cols-1 lg:grid-cols-12 items-center">
@@ -104,7 +87,7 @@ export const ChapterSection: React.FC<{ chapter: ChapterDef }> = ({ chapter }) =
             )}
 
             <p
-              className={`text-sm sm:text-base text-[#F4E9D8]/80 leading-relaxed ${
+              className={`text-sm sm:text-base text-[#F4E9D8]/90 leading-relaxed ${
                 chapter.side === "center" && !isMobileSheet ? "mx-auto max-w-2xl" : ""
               }`}
             >
@@ -152,7 +135,7 @@ export const ChapterSection: React.FC<{ chapter: ChapterDef }> = ({ chapter }) =
             {isHero && !isMobileSheet && (
               <a
                 href="#counter"
-                className="inline-flex items-center gap-2 pt-3 text-xs font-semibold text-[#C8A45C]/90 hover:text-[#C8A45C] transition-colors w-fit"
+                className="inline-flex items-center gap-2 pt-3 text-xs font-semibold text-[#C8A45C]/95 hover:text-[#C8A45C] transition-colors w-fit rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A45C] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B0B0C]"
               >
                 <ArrowDown size={14} className="animate-bounce" />
                 <span>Scroll to step inside</span>

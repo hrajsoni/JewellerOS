@@ -253,7 +253,7 @@ export const DemoForm: React.FC = () => {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#C8A45C] text-[#0B0B0C] text-xs sm:text-sm font-bold shadow-lg hover:brightness-110 disabled:opacity-60 transition-all cursor-pointer"
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#C8A45C] text-[#0B0B0C] text-xs sm:text-sm font-bold shadow-lg hover:brightness-110 disabled:opacity-60 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F4E9D8] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0D0E12]"
                 >
                   <span>{submitting ? "Booking your demo..." : "Book demo"}</span>
                   <ArrowRight size={15} />

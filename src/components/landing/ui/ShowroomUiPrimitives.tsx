@@ -6,18 +6,22 @@ import type { ChipDef } from "../chapters/chapters.config";
 import { useSceneStore } from "../three/useSceneStore";
 import { trackLandingEvent } from "../analytics";
 
-export const SectionScrim: React.FC<{ side: "left" | "right" | "center" }> = ({ side }) => {
-  const gradClass =
-    side === "right"
-      ? "bg-gradient-to-l from-[#0B0B0C]/82 via-[#0B0B0C]/38 to-transparent"
-      : side === "center"
-      ? "bg-gradient-to-t from-[#0B0B0C]/82 via-[#0B0B0C]/38 to-[#0B0B0C]/25"
-      : "bg-gradient-to-r from-[#0B0B0C]/82 via-[#0B0B0C]/38 to-transparent";
+export const SectionScrim: React.FC<{
+  side: "left" | "right" | "center";
+  isMobile?: boolean;
+}> = ({ side, isMobile = false }) => {
+  const gradClass = isMobile
+    ? "bg-[linear-gradient(0deg,rgba(11,11,12,0.92)_0%,rgba(11,11,12,0.68)_48%,rgba(11,11,12,0.20)_100%)]"
+    : side === "right"
+    ? "bg-[linear-gradient(270deg,rgba(11,11,12,0.85)_0%,rgba(11,11,12,0.62)_38%,rgba(11,11,12,0.16)_72%,transparent_100%)]"
+    : side === "center"
+    ? "bg-[linear-gradient(0deg,rgba(11,11,12,0.88)_0%,rgba(11,11,12,0.65)_48%,rgba(11,11,12,0.32)_100%)]"
+    : "bg-[linear-gradient(90deg,rgba(11,11,12,0.85)_0%,rgba(11,11,12,0.62)_38%,rgba(11,11,12,0.16)_72%,transparent_100%)]";
 
   return (
     <div
       aria-hidden="true"
-      className={`pointer-events-none absolute inset-0 ${gradClass}`}
+      className={`pointer-events-none absolute inset-0 z-[1] ${gradClass}`}
     />
   );
 };
@@ -78,10 +82,10 @@ export const Chip: React.FC<{ chip: ChipDef; chapterId: string }> = ({ chip, cha
             label: chip.label,
           });
         }}
-        className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all duration-200 border whitespace-nowrap cursor-pointer ${
+        className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all duration-200 border whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A45C] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B0B0C] ${
           isHighlighted
             ? "bg-[#C8A45C] text-[#0B0B0C] border-[#C8A45C] shadow-[0_0_20px_rgba(200,164,92,0.45)]"
-            : "bg-[#0B0B0C]/65 text-[#F4E9D8] border-[#C8A45C]/35 hover:border-[#C8A45C] hover:bg-[#C8A45C]/15"
+            : "bg-[#0B0B0C]/75 text-[#F4E9D8] border-[#C8A45C]/35 hover:border-[#C8A45C] hover:bg-[#C8A45C]/15"
         }`}
       >
         {chip.label}
@@ -122,7 +126,7 @@ export const CTAButton: React.FC<{
             label,
           });
         }}
-        className="inline-flex items-center gap-2 px-4 py-3 rounded-xl border border-[#F4E9D8]/25 bg-[#0B0B0C]/55 text-xs sm:text-sm font-semibold text-[#F4E9D8] hover:border-[#C8A45C] hover:text-[#C8A45C] transition-colors cursor-pointer backdrop-blur-md"
+        className="inline-flex items-center gap-2 px-4 py-3 rounded-xl border border-[#F4E9D8]/25 bg-[#0B0B0C]/65 text-xs sm:text-sm font-semibold text-[#F4E9D8] hover:border-[#C8A45C] hover:text-[#C8A45C] transition-colors cursor-pointer backdrop-blur-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A45C] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B0B0C]"
       >
         {tourActive ? <Pause size={15} /> : <Play size={15} />}
         <span>{tourActive ? "Pause Showroom Tour" : label}</span>
@@ -142,8 +146,8 @@ export const CTAButton: React.FC<{
       }
       className={
         variant === "primary"
-          ? "inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#C8A45C] text-[#0B0B0C] text-xs sm:text-sm font-bold shadow-[0_10px_28px_-6px_rgba(200,164,92,0.5)] hover:brightness-110 transition-all"
-          : "inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[#C8A45C] hover:underline underline-offset-4"
+          ? "inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#C8A45C] text-[#0B0B0C] text-xs sm:text-sm font-bold shadow-[0_10px_28px_-6px_rgba(200,164,92,0.5)] hover:brightness-110 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F4E9D8] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B0B0C]"
+          : "inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[#C8A45C] hover:underline underline-offset-4 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A45C] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B0B0C]"
       }
     >
       <span>{label}</span>

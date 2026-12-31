@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { MetalType, MakingType, Prisma } from "@prisma/client";
-import { resolveRequestBusinessId, requireMerchantBusinessId, authErrorResponse } from "@/lib/authSessionHelper";
+import { requirePermission, authErrorResponse } from "@/lib/authSessionHelper";
 import { checkFeatureAccess } from "@/lib/entitlements/service";
 
 export async function GET(request: Request) {
   try {
-    const businessId = await resolveRequestBusinessId(request);
+    // PermissionKey has MANAGE_INVENTORY (no separate VIEW_INVENTORY permission is defined).
+    const session = await requirePermission(request, "MANAGE_INVENTORY");
+    const businessId = session.businessId;
 
     const products = await prisma.product.findMany({
       where: { businessId },
@@ -75,7 +77,8 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const businessId = await requireMerchantBusinessId(request, body);
+    const session = await requirePermission(request, "MANAGE_INVENTORY", body);
+    const businessId = session.businessId;
 
     const access = await checkFeatureAccess(businessId, "module.inventory");
     if (!access.allowed) {

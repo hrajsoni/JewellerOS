@@ -1,20 +1,40 @@
 import { NextResponse } from "next/server";
 import { validatePromoCode } from "@/lib/promo/service";
-import {
-  checkAuthAttemptRateLimit,
-  extractClientIp,
-  recordAuthAttemptFailure,
-} from "@/lib/security/hardening";
+import { extractClientIp } from "@/lib/security/hardening";
+
+const PROMO_RATE_WINDOW_MS = 60_000;
+const PROMO_RATE_MAX_REQUESTS = 10;
+
+// Best-effort in-memory per-IP sliding-window guard (not a distributed rate limiter across instances).
+const promoIpRequests = new Map<string, number[]>();
+
+function isPromoIpRateLimited(ip: string): boolean {
+  const now = Date.now();
+  const cutoff = now - PROMO_RATE_WINDOW_MS;
+  const timestamps = (promoIpRequests.get(ip) || []).filter((ts) => ts > cutoff);
+  if (timestamps.length >= PROMO_RATE_MAX_REQUESTS) {
+    promoIpRequests.set(ip, timestamps);
+    return true;
+  }
+  timestamps.push(now);
+  promoIpRequests.set(ip, timestamps);
+  if (promoIpRequests.size > 2000) {
+    for (const [key, list] of promoIpRequests.entries()) {
+      const fresh = list.filter((ts) => ts > cutoff);
+      if (fresh.length === 0) promoIpRequests.delete(key);
+      else promoIpRequests.set(key, fresh);
+    }
+  }
+  return false;
+}
 
 export async function POST(request: Request) {
   try {
     const ip = extractClientIp(request);
-    const rateKey = `promo:${ip}`;
-    const rl = checkAuthAttemptRateLimit(rateKey, { maxFailures: 20, windowMs: 5 * 60 * 1000, lockoutMs: 5 * 60 * 1000 });
-    if (!rl.allowed) {
+    if (isPromoIpRateLimited(ip)) {
       return NextResponse.json(
-        { error: `Too many promo attempts. Retry in ${rl.retryAfterSeconds}s.` },
-        { status: 429, headers: { "Retry-After": String(rl.retryAfterSeconds) } }
+        { error: "Too many attempts" },
+        { status: 429, headers: { "Retry-After": "60" } }
       );
     }
 
@@ -29,9 +49,6 @@ export async function POST(request: Request) {
     }
 
     const result = await validatePromoCode(promoCode, planSlug, Number(basePrice));
-    if (!result.valid) {
-      recordAuthAttemptFailure(rateKey, { maxFailures: 20, windowMs: 5 * 60 * 1000, lockoutMs: 5 * 60 * 1000 });
-    }
     return NextResponse.json(result);
   } catch (error) {
     return NextResponse.json(

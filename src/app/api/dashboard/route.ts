@@ -27,7 +27,11 @@ export async function GET(request: Request) {
     const perms = getSessionPermissions(session);
     const branchId = await requireBranchScope(request, session);
 
+    const normalizedRole = (session.role || "SALESPERSON").toUpperCase();
     const canOwnerReports = Boolean(perms.VIEW_OWNER_REPORTS);
+    const hideOwnerFinancials =
+      normalizedRole === "SALESPERSON" || normalizedRole === "CASHIER" || !canOwnerReports;
+    const includeOwnerFinancials = !hideOwnerFinancials;
     const canPurchases = Boolean(perms.VIEW_PURCHASE_COSTS);
     const canKarigar = Boolean(perms.MANAGE_KARIGAR);
     const canGirvi = Boolean(perms.MANAGE_GIRVI || perms.VIEW_OWNER_REPORTS);
@@ -307,9 +311,13 @@ export async function GET(request: Request) {
       aggregates: {
         sales: {
           invoiceCount,
-          totalSalesVolume: canOwnerReports ? totalSalesVolume : null,
-          totalPaid: canOwnerReports ? totalPaid : null,
-          totalBalanceDue: canOwnerReports ? totalBalanceDue : null,
+          ...(includeOwnerFinancials
+            ? {
+                totalSalesVolume,
+                totalPaid,
+                totalBalanceDue,
+              }
+            : {}),
           goldDispatchedGrams,
         },
         inventory: {
@@ -319,31 +327,43 @@ export async function GET(request: Request) {
           totalGoldGrossGrams: Number(totalGoldGrossGrams.toFixed(3)),
           totalGoldFineGrams: Number(totalGoldFineGrams.toFixed(3)),
           totalSilverGrossGrams: Number(totalSilverGrossGrams.toFixed(3)),
-          totalAcquisitionCost: canOwnerReports ? totalAcquisitionCost : null,
-          silverRetailValuation: canOwnerReports ? Math.round(silverRetailVal) : null,
-          totalEstimatedStockValuation: canOwnerReports ? totalEstimatedStockValuation : null,
-          unrealizedGrossMargin: canOwnerReports ? unrealizedGrossMargin : null,
-          lowStockCategories,
+          ...(includeOwnerFinancials
+            ? {
+                totalAcquisitionCost,
+                silverRetailValuation: Math.round(silverRetailVal),
+                totalEstimatedStockValuation,
+                unrealizedGrossMargin,
+                lowStockCategories,
+              }
+            : {}),
         },
         workingCapital: {
-          drawerCash: canOwnerReports ? drawerCash : null,
-          bankCurrent: canOwnerReports ? bankCurrent : null,
-          upiSettled: canOwnerReports ? upiSettled : null,
-          liquidCashBank: canOwnerReports ? liquidCashBank : null,
+          ...(includeOwnerFinancials
+            ? {
+                drawerCash,
+                bankCurrent,
+                upiSettled,
+                liquidCashBank,
+              }
+            : {}),
           customerCount,
-          customerReceivables: canOwnerReports ? num(customerReceivableAgg?._sum?.outstandingDue) : null,
-          supplierCount: canOwnerReports && canPurchases ? (supplierAgg?._count?._all ?? 0) : null,
-          supplierPayables: canOwnerReports && canPurchases ? num(supplierAgg?._sum?.outstandingDue) : null,
-          karigarPureGoldGrams: canOwnerReports && canKarigar
-            ? Number(num(karigarGoldAgg?._sum?.pureGoldBalanceGrams).toFixed(3))
-            : null,
-          karigarLabourDue: canOwnerReports && canKarigar
-            ? num(karigarLabourAgg?._sum?.labourBalanceDue)
-            : null,
-          activeGirviCount: canOwnerReports && canGirvi ? (girviAgg?._count?._all ?? 0) : null,
-          girviCapitalDeployed: canOwnerReports && canGirvi ? girviCapitalDeployed : null,
-          activeMemoCount: canOwnerReports && canWholesale ? activeMemoCount : null,
-          memoGoodsValuation: canOwnerReports && canWholesale ? num(memoItemAgg?._sum?.totalValue) : null,
+          ...(includeOwnerFinancials
+            ? {
+                customerReceivables: num(customerReceivableAgg?._sum?.outstandingDue),
+                supplierCount: canPurchases ? (supplierAgg?._count?._all ?? 0) : null,
+                supplierPayables: canPurchases ? num(supplierAgg?._sum?.outstandingDue) : null,
+                karigarPureGoldGrams: canKarigar
+                  ? Number(num(karigarGoldAgg?._sum?.pureGoldBalanceGrams).toFixed(3))
+                  : null,
+                karigarLabourDue: canKarigar
+                  ? num(karigarLabourAgg?._sum?.labourBalanceDue)
+                  : null,
+                activeGirviCount: canGirvi ? (girviAgg?._count?._all ?? 0) : null,
+                girviCapitalDeployed: canGirvi ? girviCapitalDeployed : null,
+                activeMemoCount: canWholesale ? activeMemoCount : null,
+                memoGoodsValuation: canWholesale ? num(memoItemAgg?._sum?.totalValue) : null,
+              }
+            : {}),
         },
         operations: {
           readyBookingsCount,
@@ -353,7 +373,7 @@ export async function GET(request: Request) {
         },
       },
       recentInvoices: recentInvoicesRaw.map((inv) => mapDbInvoice(inv, business)),
-      accounts: mappedAccounts,
+      ...(includeOwnerFinancials ? { accounts: mappedAccounts } : {}),
       bookings: bookingsPreviewRaw.map(mapDbBooking),
       repairs: repairsPreviewRaw.map(mapDbRepair),
       meta: {

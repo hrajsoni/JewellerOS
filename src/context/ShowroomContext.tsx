@@ -185,15 +185,19 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   useEffect(() => {
     if (typeof document !== "undefined") {
       const root = document.documentElement;
-      root.setAttribute("data-theme", theme);
+      const isLanding = pathname === "/";
+      const effectiveTheme: AppThemeId = isLanding ? "dark" : theme;
+      root.setAttribute("data-theme", effectiveTheme);
       root.classList.remove("light", "dark", "emerald", "sapphire");
-      root.classList.add(theme);
-      if (theme !== "light") {
+      root.classList.add(effectiveTheme);
+      if (effectiveTheme !== "light") {
         root.classList.add("dark");
       }
-      window.localStorage.setItem("jewelbill_theme_v1", theme);
+      if (!isLanding) {
+        window.localStorage.setItem("jewelbill_theme_v1", theme);
+      }
     }
-  }, [theme]);
+  }, [theme, pathname]);
 
   const [dbSyncStatus, setDbSyncStatus] = useState<"connecting" | "connected" | "syncing" | "offline">("connecting");
   const [outboxSummary, setOutboxSummary] = useState<OutboxSummaryState>({

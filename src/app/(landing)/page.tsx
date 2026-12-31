@@ -1,9 +1,9 @@
 import React from "react";
 import type { Metadata } from "next";
-import prisma from "../lib/prisma";
-import { JewelBillLanding, PublicPlanSummary } from "../components/marketing/JewelBillLanding";
+import prisma from "../../lib/prisma";
+import { JewelBillLanding, PublicPlanSummary } from "../../components/marketing/JewelBillLanding";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 3600;
 
 export const metadata: Metadata = {
   title: "JewelBill · Showroom-to-Vault Operating System for Indian Jewellers",

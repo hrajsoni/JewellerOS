@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { ArrowRight, Layers, MessageCircle, Pause, Play, Volume2, VolumeX } from "lucide-react";
+import { ArrowRight, MessageCircle, Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { SHOWROOM_CHAPTERS } from "./chapters/chapters.config";
 import { useSceneStore } from "./three/useSceneStore";
 import { trackLandingEvent } from "./analytics";
@@ -11,13 +11,10 @@ const WHATSAPP_URL =
 
 export const StickyCta: React.FC = () => {
   const activeChapter = useSceneStore((s) => s.activeChapter);
-  const exploded = useSceneStore((s) => s.exploded);
-  const setExploded = useSceneStore((s) => s.setExploded);
   const tourActive = useSceneStore((s) => s.tourActive);
   const setTourActive = useSceneStore((s) => s.setTourActive);
   const audioEnabled = useSceneStore((s) => s.audioEnabled);
   const toggleAudio = useSceneStore((s) => s.toggleAudio);
-  const tier = useSceneStore((s) => s.tier);
 
   const visible = activeChapter !== "entrance";
   const currentDef = SHOWROOM_CHAPTERS.find((c) => c.id === activeChapter);
@@ -76,26 +73,10 @@ export const StickyCta: React.FC = () => {
       {/* Desktop Bottom-Right Showroom Controls + Book Demo Pill */}
       {visible && (
         <div className="hidden md:flex fixed bottom-6 right-6 z-40 items-center gap-2 p-1.5 rounded-2xl bg-[#0B0B0C]/88 border border-[#C8A45C]/30 shadow-2xl backdrop-blur-xl">
-          {tier === "desktop" && (
-            <button
-              type="button"
-              onClick={() => setExploded(!exploded)}
-              title="Toggle 3D exploded object inspection"
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                exploded
-                  ? "bg-[#C8A45C]/20 text-[#C8A45C] border border-[#C8A45C]/40"
-                  : "text-[#F4E9D8]/80 hover:text-[#F4E9D8]"
-              }`}
-            >
-              <Layers size={14} />
-              <span>{exploded ? "Assemble" : "Explode"}</span>
-            </button>
-          )}
-
           <button
             type="button"
             onClick={() => setTourActive(!tourActive)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-[#F4E9D8]/80 hover:text-[#C8A45C] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-[#F4E9D8]/85 hover:text-[#C8A45C] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A45C]"
           >
             {tourActive ? <Pause size={14} /> : <Play size={14} />}
             <span>{tourActive ? "Pause" : "Tour"}</span>
@@ -105,7 +86,7 @@ export const StickyCta: React.FC = () => {
             type="button"
             onClick={toggleAudio}
             aria-label={audioEnabled ? "Mute showroom chime" : "Enable gentle showroom chime"}
-            className="p-2 rounded-xl text-[#F4E9D8]/70 hover:text-[#C8A45C] transition-colors cursor-pointer"
+            className="p-2 rounded-xl text-[#F4E9D8]/75 hover:text-[#C8A45C] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A45C]"
           >
             {audioEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
           </button>
@@ -119,7 +100,7 @@ export const StickyCta: React.FC = () => {
                 label: "Book demo",
               })
             }
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#C8A45C] text-[#0B0B0C] text-xs font-bold hover:brightness-110 transition-all"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#C8A45C] text-[#0B0B0C] text-xs font-bold hover:brightness-110 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F4E9D8]"
           >
             <span>Book demo</span>
             <ArrowRight size={13} />
@@ -134,7 +115,7 @@ export const StickyCta: React.FC = () => {
           target="_blank"
           rel="noopener noreferrer"
           onClick={() => trackLandingEvent("whatsapp_click", { source: "mobile_sticky_bar" })}
-          className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-[#197A56] bg-[#0F3D2E]/80 text-[#F4E9D8] text-xs font-semibold"
+          className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border border-[#197A56] bg-[#0F3D2E]/80 text-[#F4E9D8] text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8A45C]"
         >
           <MessageCircle size={15} className="text-[#4ADE80]" />
           <span>WhatsApp</span>
@@ -148,7 +129,7 @@ export const StickyCta: React.FC = () => {
               label: "Book demo",
             })
           }
-          className="flex-[1.3] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#C8A45C] text-[#0B0B0C] text-xs font-bold shadow-sm"
+          className="flex-[1.3] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#C8A45C] text-[#0B0B0C] text-xs font-bold shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F4E9D8]"
         >
           <span>Book demo</span>
           <ArrowRight size={14} />
