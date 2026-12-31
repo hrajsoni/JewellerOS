@@ -56,7 +56,7 @@ export const LandingThemeAndAuthNav: React.FC = () => {
           <Link
             href="/dashboard"
             prefetch={true}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--accent-cta)] text-[var(--accent-cta-text)] text-xs font-semibold shadow-sm hover:opacity-90 transition-opacity"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#e9c46a] text-[#111216] text-xs font-bold shadow-sm hover:brightness-105 transition-all"
           >
             <span>Open Showroom</span>
             <ArrowRight size={14} />
@@ -69,7 +69,7 @@ export const LandingThemeAndAuthNav: React.FC = () => {
                 setOpenedHere(true);
                 openLoginModal();
               }}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-primary)] text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--border-strong)] transition-colors"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/20 bg-white/[0.08] text-xs font-semibold text-[#f5f2ea] hover:bg-white/[0.15] transition-colors cursor-pointer"
             >
               <LogIn size={13} />
               <span>Showroom Sign In</span>
@@ -80,7 +80,7 @@ export const LandingThemeAndAuthNav: React.FC = () => {
                 setOpenedHere(true);
                 openLoginModal();
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--accent-cta)] text-[var(--accent-cta-text)] text-xs font-semibold shadow-sm hover:opacity-90 transition-opacity"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#e9c46a] text-[#111216] text-xs font-bold shadow-sm hover:brightness-105 transition-all cursor-pointer"
             >
               <Sparkles size={13} />
               <span>Start Free Trial</span>

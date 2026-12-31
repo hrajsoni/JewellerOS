@@ -17,18 +17,19 @@ import {
   Wrench,
   Users,
   Search,
-  Sparkles,
   Check,
-  QrCode,
-  Layers,
   Zap,
 } from "lucide-react";
 import {
   LandingDirectLoginSection,
-  LandingHeroActions,
   LandingPlanSelectButton,
   LandingThemeAndAuthNav,
 } from "./LandingNavAuthCta";
+import {
+  CinemaReveal,
+  ExplodedArchitectureStage,
+  HeroCinemaStage,
+} from "./LandingSceneShowcase";
 
 export interface PublicPlanSummary {
   id: string;
@@ -136,181 +137,94 @@ const EASE_OF_USE_PILLARS = [
 export const JewelBillLanding: React.FC<{ plans: PublicPlanSummary[] }> = ({ plans }) => {
   return (
     <div className="min-h-screen bg-[var(--canvas-bg)] text-[var(--text-primary)] flex flex-col">
-      {/* Top Public Header */}
-      <header className="sticky top-0 z-40 border-b border-[var(--border-subtle)] bg-[var(--surface-primary)]/85 backdrop-blur-md">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      {/* Top Public Header (Low-Key Obsidian Glass for full-bleed seam) */}
+      <header className="sticky top-0 z-40 jb-landing-header">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
           <Link href="/" className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-[var(--accent-cta)] text-[var(--accent-cta-text)] flex items-center justify-center shadow-sm shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-[#e9c46a] text-[#111216] flex items-center justify-center shadow-sm shrink-0">
               <Crown size={18} />
             </div>
             <div className="leading-tight min-w-0">
-              <div className="font-brand-house font-bold text-base sm:text-lg tracking-tight text-[var(--text-primary)]">
+              <div className="font-brand-house font-bold text-base sm:text-lg tracking-tight text-[#f7f4ec]">
                 JewelBill
               </div>
-              <div className="text-[10px] font-medium uppercase tracking-widest text-[var(--accent-gold-text)] hidden sm:block">
+              <div className="text-[10px] font-medium uppercase tracking-widest text-[#e9c46a] hidden sm:block">
                 Web + Android Showroom ERP
               </div>
             </div>
           </Link>
 
-          <nav className="hidden md:flex items-center gap-6 text-xs font-semibold text-[var(--text-secondary)]">
-            <a href="#features" className="hover:text-[var(--text-primary)] transition-colors">
-              Features
+          <nav className="hidden md:flex items-center gap-5 text-xs font-semibold text-[#c4c8d3]">
+            <a href="#architecture" className="hover:!text-white transition-colors">
+              Architecture
             </a>
-            <a href="#platforms" className="hover:text-[var(--text-primary)] transition-colors">
+            <a href="#platforms" className="hover:!text-white transition-colors">
               Web &amp; Android
             </a>
-            <a href="#ease" className="hover:text-[var(--text-primary)] transition-colors">
+            <a href="#features" className="hover:!text-white transition-colors">
+              Features
+            </a>
+            <a href="#ease" className="hover:!text-white transition-colors">
               Ease of Use
             </a>
-            <a href="#pricing" className="hover:text-[var(--text-primary)] transition-colors">
+            <a href="#pricing" className="hover:!text-white transition-colors">
               Pricing
             </a>
-            <a href="#login" className="hover:text-[var(--text-primary)] transition-colors">
+            <a href="#login" className="text-[#e9c46a] hover:!text-white transition-colors">
               Sign In
             </a>
-            <Link href="/contact" className="hover:text-[var(--text-primary)] transition-colors">
+            <Link href="/contact" className="hover:!text-white transition-colors">
               Support
             </Link>
           </nav>
 
           <LandingThemeAndAuthNav />
         </div>
+
+        {/* Mobile / Tablet Quick-Jump Rail (< md) */}
+        <div className="md:hidden border-t border-white/10 px-4 py-2 flex items-center gap-2 overflow-x-auto text-[11px] font-semibold text-[#c4c8d3]">
+          <a href="#architecture" className="px-2.5 py-1 rounded-full bg-white/[0.06] whitespace-nowrap">
+            Exploded View
+          </a>
+          <a href="#platforms" className="px-2.5 py-1 rounded-full bg-white/[0.06] whitespace-nowrap">
+            Web &amp; Android
+          </a>
+          <a href="#features" className="px-2.5 py-1 rounded-full bg-white/[0.06] whitespace-nowrap">
+            Modules
+          </a>
+          <a href="#pricing" className="px-2.5 py-1 rounded-full bg-white/[0.06] whitespace-nowrap">
+            Pricing
+          </a>
+          <a href="#login" className="px-2.5 py-1 rounded-full bg-[#e9c46a]/15 text-[#e9c46a] border border-[#e9c46a]/30 whitespace-nowrap">
+            Sign In
+          </a>
+        </div>
       </header>
 
       <main className="flex-1">
-        {/* HERO SECTION */}
-        <section className="relative overflow-hidden border-b border-[var(--border-subtle)]">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20 lg:py-24 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-            <div className="lg:col-span-7 space-y-6 jb-page-enter">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--accent-gold-soft)] border border-[var(--accent-gold-border)] text-[var(--accent-gold-text)] text-xs font-semibold">
-                <Sparkles size={13} />
-                <span>Indian Jewellery Billing · Web Cloud + Native Android App</span>
-              </div>
+        {/* FULL-BLEED LOW-KEY CINEMA HERO + DEPTH OF FIELD */}
+        <HeroCinemaStage />
 
-              <h1 className="text-3xl sm:text-5xl font-bold tracking-tight text-[var(--text-primary)] leading-[1.12]">
-                Every gram, rupee, bill &amp; showcase tray{" "}
-                <span className="text-[var(--accent-gold-text)]">always in sync.</span>
-              </h1>
-
-              <p className="text-sm sm:text-base text-[var(--text-secondary)] max-w-2xl leading-relaxed">
-                JewelBill combines ultra-fast GST &amp; Cash-Memo counter billing, serialized HUID
-                + bulk-weight inventory, Customer Khata, Karigar fine-gold custody, Girvi loans,
-                and automated double-entry accounting across desktop browsers and an offline-capable
-                Android app.
-              </p>
-
-              <LandingHeroActions />
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 text-xs">
-                {[
-                  { label: "Counter Speed", val: "< 20s Billing" },
-                  { label: "Tax Ready", val: "GST 3.0.4 + Rule 159" },
-                  { label: "Hardware", val: "Thermal & Barcode" },
-                  { label: "Offline Mode", val: "Room + IndexedDB" },
-                ].map((stat) => (
-                  <div
-                    key={stat.label}
-                    className="p-3 rounded-xl bg-[var(--surface-primary)] border border-[var(--border-subtle)]"
-                  >
-                    <div className="text-[10px] uppercase tracking-wider text-[var(--text-tertiary)] font-semibold">
-                      {stat.label}
-                    </div>
-                    <div className="font-bold text-[var(--text-primary)] mt-0.5 num-tabular">
-                      {stat.val}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Live Showroom Preview Card */}
-            <div className="lg:col-span-5">
-              <div className="rounded-2xl p-5 sm:p-6 bg-[var(--surface-primary)] border border-[var(--border-strong)] shadow-[var(--glass-panel-shadow)] space-y-4">
-                <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
-                  <div>
-                    <div className="text-[10px] uppercase tracking-widest font-bold text-[var(--accent-gold-text)]">
-                      Live Counter Preview
-                    </div>
-                    <div className="text-sm font-bold text-[var(--text-primary)]">
-                      Bullion Board &amp; Unified Sync
-                    </div>
-                  </div>
-                  <span className="px-2.5 py-0.5 rounded-full bg-[var(--accent-emerald-soft)] text-[var(--accent-emerald)] text-[10px] font-bold">
-                    WEB + ANDROID
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2.5 text-center">
-                  <div className="p-2.5 rounded-xl bg-[var(--surface-secondary)] border border-[var(--border-subtle)]">
-                    <div className="text-[10px] text-[var(--text-tertiary)]">Gold 24K /10g</div>
-                    <div className="text-sm font-bold text-[var(--text-primary)] num-tabular mt-0.5">
-                      ₹1,50,000
-                    </div>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-[var(--surface-secondary)] border border-[var(--border-subtle)]">
-                    <div className="text-[10px] text-[var(--text-tertiary)]">Gold 22K /10g</div>
-                    <div className="text-sm font-bold text-[var(--accent-gold-text)] num-tabular mt-0.5">
-                      ₹1,37,500
-                    </div>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-[var(--surface-secondary)] border border-[var(--border-subtle)]">
-                    <div className="text-[10px] text-[var(--text-tertiary)]">Silver 999 /kg</div>
-                    <div className="text-sm font-bold text-[var(--text-primary)] num-tabular mt-0.5">
-                      ₹95,000
-                    </div>
-                  </div>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-[var(--surface-secondary)] border border-[var(--border-subtle)] space-y-2 text-xs">
-                  <div className="flex justify-between font-semibold">
-                    <span>22K Temple Bridal Necklace · HUID A92F1C</span>
-                    <span className="num-tabular">24.850 g</span>
-                  </div>
-                  <div className="flex justify-between text-[var(--text-secondary)]">
-                    <span>Metal + Making (12%) − Old Gold Exchange</span>
-                    <span className="num-tabular">₹2,84,200</span>
-                  </div>
-                  <div className="flex justify-between text-[var(--text-secondary)]">
-                    <span>CGST 1.5% + SGST 1.5% (HSN 711319)</span>
-                    <span className="num-tabular">₹8,526</span>
-                  </div>
-                  <div className="pt-2 border-t border-[var(--border-subtle)] flex justify-between font-bold text-[var(--accent-emerald)]">
-                    <span>Server-Verified Total + Auto GL Journal</span>
-                    <span className="num-tabular">₹2,92,726</span>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-tertiary)]">
-                  <span className="inline-flex items-center gap-1">
-                    <QrCode size={13} className="text-[var(--accent-gold-text)]" /> Code-128 Barcode + TSPL Tag
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <Layers size={13} className="text-[var(--accent-emerald)]" /> 4 Liquid Glass Themes
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
+        {/* INTERACTIVE SCROLL CAMERA + 5-LAYER EXPLODED VIEW */}
+        <ExplodedArchitectureStage />
 
         {/* DUAL PLATFORM (WEB + ANDROID) */}
-        <section id="platforms" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-18 space-y-8">
-          <div className="max-w-2xl space-y-2">
+        <section id="platforms" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20 space-y-8">
+          <CinemaReveal className="max-w-2xl space-y-2">
             <div className="text-xs font-bold uppercase tracking-widest text-[var(--accent-gold-text)]">
               One Showroom Vault · Two Native Experiences
             </div>
-            <h2 className="text-2xl sm:text-3xl font-bold text-[var(--text-primary)]">
+            <h2 className="font-brand-house text-2xl sm:text-3xl font-bold text-[var(--text-primary)]">
               Run your desktop counter on Web and mobile counters on Android.
             </h2>
             <p className="text-sm text-[var(--text-secondary)]">
               Both platforms share the exact same multi-tenant ledger, permissions, invoice rounding,
               and subscription rules — synced seamlessly in real time.
             </p>
-          </div>
+          </CinemaReveal>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="p-6 rounded-2xl bg-[var(--surface-primary)] border border-[var(--border-subtle)] space-y-4">
+            <CinemaReveal delayMs={40} className="p-6 rounded-2xl bg-[var(--surface-primary)] border border-[var(--border-subtle)] space-y-4 hover:-translate-y-0.5 hover:border-[var(--border-strong)] transition-all duration-300">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-[var(--accent-gold-soft)] border border-[var(--accent-gold-border)] text-[var(--accent-gold-text)] flex items-center justify-center">
                   <MonitorSmartphone size={20} />
@@ -335,9 +249,9 @@ export const JewelBillLanding: React.FC<{ plans: PublicPlanSummary[] }> = ({ pla
                   </li>
                 ))}
               </ul>
-            </div>
+            </CinemaReveal>
 
-            <div className="p-6 rounded-2xl bg-[var(--surface-primary)] border border-[var(--border-subtle)] space-y-4">
+            <CinemaReveal delayMs={100} className="p-6 rounded-2xl bg-[var(--surface-primary)] border border-[var(--border-subtle)] space-y-4 hover:-translate-y-0.5 hover:border-[var(--border-strong)] transition-all duration-300">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-[var(--accent-emerald-soft)] border border-[var(--accent-emerald-border)] text-[var(--accent-emerald)] flex items-center justify-center">
                   <Smartphone size={20} />
@@ -345,7 +259,7 @@ export const JewelBillLanding: React.FC<{ plans: PublicPlanSummary[] }> = ({ pla
                 <div>
                   <h3 className="text-base font-bold">JewelBill Native Android App</h3>
                   <p className="text-xs text-[var(--text-secondary)]">
-                    Kotlin Compose app for counter staff &amp; roaming exhibitions
+                    Kotlin Compose app (API 36 ready) for counter staff &amp; exhibitions
                   </p>
                 </div>
               </div>
@@ -353,7 +267,7 @@ export const JewelBillLanding: React.FC<{ plans: PublicPlanSummary[] }> = ({ pla
                 {[
                   "Camera & USB scanner gun barcode lookup + Code-128 tag generation",
                   "Direct Bluetooth, USB Host & Network TCP ESC/POS + TSPL printer support",
-                  "Durable Room offline queue with UUID idempotency & Ed25519 license lease",
+                  "Durable Room offline queue with UUID idempotency & Rule 159 PAN/Form 97",
                   "Fast 1-tap staff PIN switch & responsive tablet split-pane layouts",
                 ].map((pt) => (
                   <li key={pt} className="flex items-start gap-2">
@@ -362,29 +276,30 @@ export const JewelBillLanding: React.FC<{ plans: PublicPlanSummary[] }> = ({ pla
                   </li>
                 ))}
               </ul>
-            </div>
+            </CinemaReveal>
           </div>
         </section>
 
         {/* CORE ERP & EXCLUSIVE FEATURES */}
         <section id="features" className="border-y border-[var(--border-subtle)] bg-[var(--surface-secondary)]/45">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-18 space-y-10">
-            <div className="max-w-2xl space-y-2">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20 space-y-10">
+            <CinemaReveal className="max-w-2xl space-y-2">
               <div className="text-xs font-bold uppercase tracking-widest text-[var(--accent-gold-text)]">
                 Complete Jewellery ERP Architecture
               </div>
-              <h2 className="text-2xl sm:text-3xl font-bold text-[var(--text-primary)]">
+              <h2 className="font-brand-house text-2xl sm:text-3xl font-bold text-[var(--text-primary)]">
                 Built specifically for Indian jewellery operations — nothing generic.
               </h2>
-            </div>
+            </CinemaReveal>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {CORE_MODULES.map((mod) => {
+              {CORE_MODULES.map((mod, idx) => {
                 const Icon = mod.icon;
                 return (
-                  <div
+                  <CinemaReveal
                     key={mod.title}
-                    className="p-5 rounded-2xl bg-[var(--surface-primary)] border border-[var(--border-subtle)] space-y-3 hover:border-[var(--border-strong)] transition-colors"
+                    delayMs={(idx % 3) * 60}
+                    className="p-5 rounded-2xl bg-[var(--surface-primary)] border border-[var(--border-subtle)] space-y-3 hover:-translate-y-0.5 hover:border-[var(--border-strong)] transition-all duration-300"
                   >
                     <div className="flex items-center justify-between">
                       <div className="w-9 h-9 rounded-xl bg-[var(--accent-gold-soft)] border border-[var(--accent-gold-border)] text-[var(--accent-gold-text)] flex items-center justify-center">
@@ -396,7 +311,7 @@ export const JewelBillLanding: React.FC<{ plans: PublicPlanSummary[] }> = ({ pla
                     </div>
                     <h3 className="text-sm font-bold text-[var(--text-primary)]">{mod.title}</h3>
                     <p className="text-xs text-[var(--text-secondary)] leading-relaxed">{mod.summary}</p>
-                  </div>
+                  </CinemaReveal>
                 );
               })}
             </div>
@@ -407,17 +322,18 @@ export const JewelBillLanding: React.FC<{ plans: PublicPlanSummary[] }> = ({ pla
                 Specialised Sarafa Extensions (Controlled by Plan &amp; Feature Gates)
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                {SPECIALISED_MODULES.map((sp) => {
+                {SPECIALISED_MODULES.map((sp, idx) => {
                   const Icon = sp.icon;
                   return (
-                    <div
+                    <CinemaReveal
                       key={sp.title}
-                      className="p-4 rounded-xl bg-[var(--surface-primary)] border border-[var(--border-subtle)] space-y-2"
+                      delayMs={idx * 45}
+                      className="p-4 rounded-xl bg-[var(--surface-primary)] border border-[var(--border-subtle)] space-y-2 hover:-translate-y-0.5 hover:border-[var(--border-strong)] transition-all duration-300"
                     >
                       <Icon size={17} className="text-[var(--accent-gold-text)]" />
                       <div className="text-xs font-bold text-[var(--text-primary)]">{sp.title}</div>
                       <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">{sp.desc}</p>
-                    </div>
+                    </CinemaReveal>
                   );
                 })}
               </div>
@@ -426,23 +342,24 @@ export const JewelBillLanding: React.FC<{ plans: PublicPlanSummary[] }> = ({ pla
         </section>
 
         {/* EASE OF USE SECTION */}
-        <section id="ease" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-18 space-y-8">
-          <div className="max-w-2xl space-y-2">
+        <section id="ease" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20 space-y-8">
+          <CinemaReveal className="max-w-2xl space-y-2">
             <div className="text-xs font-bold uppercase tracking-widest text-[var(--accent-emerald)]">
               Exclusive Simplicity &amp; Speed
             </div>
-            <h2 className="text-2xl sm:text-3xl font-bold text-[var(--text-primary)]">
+            <h2 className="font-brand-house text-2xl sm:text-3xl font-bold text-[var(--text-primary)]">
               Designed so any shop owner can run it without hiring a dedicated operator.
             </h2>
-          </div>
+          </CinemaReveal>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {EASE_OF_USE_PILLARS.map((item) => {
+            {EASE_OF_USE_PILLARS.map((item, idx) => {
               const Icon = item.icon;
               return (
-                <div
+                <CinemaReveal
                   key={item.title}
-                  className="p-5 rounded-2xl bg-[var(--surface-primary)] border border-[var(--border-subtle)] flex items-start gap-4"
+                  delayMs={idx * 55}
+                  className="p-5 rounded-2xl bg-[var(--surface-primary)] border border-[var(--border-subtle)] flex items-start gap-4 hover:-translate-y-0.5 hover:border-[var(--border-strong)] transition-all duration-300"
                 >
                   <div className="w-10 h-10 rounded-xl bg-[var(--surface-secondary)] border border-[var(--border-subtle)] text-[var(--accent-gold-text)] flex items-center justify-center shrink-0">
                     <Icon size={18} />
@@ -451,7 +368,7 @@ export const JewelBillLanding: React.FC<{ plans: PublicPlanSummary[] }> = ({ pla
                     <h3 className="text-sm font-bold text-[var(--text-primary)]">{item.title}</h3>
                     <p className="text-xs text-[var(--text-secondary)] leading-relaxed">{item.desc}</p>
                   </div>
-                </div>
+                </CinemaReveal>
               );
             })}
           </div>
