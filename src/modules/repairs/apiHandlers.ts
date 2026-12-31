@@ -7,6 +7,7 @@ import {
   requirePermission,
 } from "@/lib/authSessionHelper";
 import { checkFeatureAccess } from "@/lib/entitlements/service";
+import { assertLaunchModuleEnabled } from "@/lib/featureFlags";
 import {
   createBookingInTransaction,
   createRepairInTransaction,
@@ -74,6 +75,13 @@ export function createRepairsRouteHandlers(deps: RepairsRouteDeps = {}) {
         "FINALIZE_RETAIL_BILL",
         "MANAGE_INVENTORY",
       ]);
+      const flagGate = assertLaunchModuleEnabled("repairs");
+      if (!flagGate.allowed) {
+        return NextResponse.json(
+          { error: flagGate.reason, code: "MODULE_DISABLED_BY_LAUNCH_FLAG" },
+          { status: 403 }
+        );
+      }
       const tenantId = session.businessId;
 
       const [repairs, bookings] = await Promise.all([

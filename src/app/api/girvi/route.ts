@@ -7,6 +7,7 @@ import {
   authErrorResponse,
 } from "@/lib/authSessionHelper";
 import { checkFeatureAccess } from "@/lib/entitlements/service";
+import { assertLaunchModuleEnabled } from "@/lib/featureFlags";
 import { GirviPolicyError } from "@/modules/girvi/interestPolicy";
 import {
   createGirviLoanInTx,
@@ -60,6 +61,13 @@ function handleGirviError(error: unknown, fallbackMessage: string) {
 export async function GET(request: Request) {
   try {
     const session = await requireAnyPermission(request, ["MANAGE_GIRVI", "VIEW_OWNER_REPORTS"]);
+    const flagGate = assertLaunchModuleEnabled("girvi");
+    if (!flagGate.allowed) {
+      return NextResponse.json(
+        { error: flagGate.reason, code: "MODULE_DISABLED_BY_LAUNCH_FLAG" },
+        { status: 403 }
+      );
+    }
     const tenantId = session.businessId;
     const url = new URL(request.url);
     const loanId = url.searchParams.get("loanId")?.trim();

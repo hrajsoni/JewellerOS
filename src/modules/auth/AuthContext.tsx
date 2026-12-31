@@ -38,6 +38,12 @@ export interface RegisterWithOtpInput {
   role?: RoleType;
   businessId?: string;
   businessName?: string;
+  businessType?: string;
+  gstRegistered?: boolean;
+  gstin?: string;
+  state?: string;
+  city?: string;
+  businessCategory?: string;
   challengeId: string;
   otp: string;
 }
@@ -51,8 +57,12 @@ export interface AuthContextType {
   switchUser: (userId: string) => void;
   login: (credentials: LoginCredentials) => { success: boolean; error?: string };
   authenticateWithPin: (emailOrPhone: string, pin: string) => Promise<{ success: boolean; error?: string }>;
-  sendOtp: (payload: { email?: string; phone?: string; purpose: "SIGNUP" | "LOGIN" }) => Promise<SendOtpResponse>;
-  verifyOtp: (challengeId: string, otp: string) => Promise<{ success: boolean; error?: string }>;
+  sendOtp: (payload: { email?: string; phone?: string; purpose: "SIGNUP" | "LOGIN" | "RESET_PIN" }) => Promise<SendOtpResponse>;
+  verifyOtp: (
+    challengeId: string,
+    otp: string,
+    purpose?: "SIGNUP" | "LOGIN" | "RESET_PIN"
+  ) => Promise<{ success: boolean; error?: string }>;
   loginWithOtp: (payload: {
     email?: string;
     phone?: string;
@@ -64,6 +74,13 @@ export interface AuthContextType {
   registerAccount: (
     input: RegisterWithOtpInput & { deferSessionApply?: boolean }
   ) => Promise<{ success: boolean; error?: string; session?: UserSession }>;
+  resetPinWithOtp: (payload: {
+    email?: string;
+    phone?: string;
+    challengeId: string;
+    otp: string;
+    newPin: string;
+  }) => Promise<{ success: boolean; error?: string; message?: string }>;
   commitPendingSession: (session: UserSession, pinForLocalCache?: string) => void;
   logout: () => void;
   updatePin: (currentPin: string, newPin: string) => { success: boolean; error?: string };
@@ -233,7 +250,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const sendOtp = async (payload: {
     email?: string;
     phone?: string;
-    purpose: "SIGNUP" | "LOGIN";
+    purpose: "SIGNUP" | "LOGIN" | "RESET_PIN";
   }): Promise<SendOtpResponse> => {
     const res = await neonApi.sendOtp(payload);
     if (!res.ok) {
@@ -252,9 +269,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   const verifyOtp = async (
     challengeId: string,
-    otp: string
+    otp: string,
+    purpose: "SIGNUP" | "LOGIN" | "RESET_PIN" = "LOGIN"
   ): Promise<{ success: boolean; error?: string }> => {
-    const res = await neonApi.verifyOtp(challengeId, otp);
+    const res = await neonApi.verifyOtp(challengeId, otp, purpose);
     if (!res.ok) {
       return { success: false, error: res.error };
     }
@@ -290,6 +308,20 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       applyAuthenticatedSession(res.data.session, input.pin);
     }
     return { success: true, session: res.data.session };
+  };
+
+  const resetPinWithOtp = async (payload: {
+    email?: string;
+    phone?: string;
+    challengeId: string;
+    otp: string;
+    newPin: string;
+  }): Promise<{ success: boolean; error?: string; message?: string }> => {
+    const res = await neonApi.resetPinWithOtp(payload);
+    if (!res.ok) {
+      return { success: false, error: res.error };
+    }
+    return { success: true, message: res.data?.message || "Security PIN updated." };
   };
 
   const commitPendingSession = useCallback(
@@ -341,6 +373,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         verifyOtp,
         loginWithOtp,
         registerAccount,
+        resetPinWithOtp,
         commitPendingSession,
         logout,
         updatePin,

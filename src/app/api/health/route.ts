@@ -1,9 +1,26 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getTelemetrySummary } from "@/lib/observability/logger";
+import { verifyAdminToken } from "@/lib/adminAuth";
 
-export async function GET() {
+function isAuthorizedHealthInspector(request?: Request): boolean {
+  if (!request) return false;
+  const expectedToken = (process.env.HEALTH_METRICS_TOKEN || "").trim();
+  const providedToken = (request.headers.get("x-health-token") || "").trim();
+  if (expectedToken && providedToken && providedToken === expectedToken) {
+    return true;
+  }
+  const cookieHeader = request.headers.get("cookie") || "";
+  const match = cookieHeader.match(/jewellery_os_admin_session=([^;]+)/);
+  if (match) {
+    return Boolean(verifyAdminToken(decodeURIComponent(match[1])));
+  }
+  return false;
+}
+
+export async function GET(request: Request) {
   const startTime = Date.now();
+  const includePrivilegedMetrics = isAuthorizedHealthInspector(request);
   const checks: Record<string, { status: "UP" | "DOWN"; latencyMs?: number; message?: string }> = {};
 
   // 1. Database Health Check
@@ -12,12 +29,12 @@ export async function GET() {
     await prisma.$queryRaw`SELECT 1`;
     checks.database = {
       status: "UP",
-      latencyMs: Date.now() - dbStart,
+      ...(includePrivilegedMetrics ? { latencyMs: Date.now() - dbStart } : {}),
     };
   } catch (err: any) {
     checks.database = {
       status: "DOWN",
-      message: err.message || "Database connection error",
+      message: includePrivilegedMetrics ? err.message || "Database connection error" : "Database unreachable",
     };
   }
 
@@ -38,16 +55,36 @@ export async function GET() {
 
     checks.outboxQueue = {
       status: pendingCount > 50 ? "DOWN" : "UP",
-      message:
-        pendingCount > 50
-          ? `High backlog: ${pendingCount} stale pending events`
-          : `Healthy (${pendingCount} stale, ${failedOutbox} failed, ${syncConflicts} sync conflicts)`,
+      ...(includePrivilegedMetrics
+        ? {
+            message:
+              pendingCount > 50
+                ? `High backlog: ${pendingCount} stale pending events`
+                : `Healthy (${pendingCount} stale, ${failedOutbox} failed, ${syncConflicts} sync conflicts)`,
+          }
+        : {}),
     };
   } catch (err: any) {
     checks.outboxQueue = {
       status: "DOWN",
-      message: err.message || "Failed to inspect outbox",
+      ...(includePrivilegedMetrics ? { message: err.message || "Failed to inspect outbox" } : {}),
     };
+  }
+
+  const isHealthy = Object.values(checks).every((c) => c.status === "UP");
+  const totalDurationMs = Date.now() - startTime;
+
+  if (!includePrivilegedMetrics) {
+    return NextResponse.json(
+      {
+        status: isHealthy ? "HEALTHY" : "DEGRADED",
+        release: "2.0.0-upgrade-complete",
+        timestamp: new Date().toISOString(),
+        durationMs: totalDurationMs,
+        checks,
+      },
+      { status: isHealthy ? 200 : 503 }
+    );
   }
 
   const memory = process.memoryUsage();
@@ -57,9 +94,6 @@ export async function GET() {
     heapTotalMb: Math.round(memory.heapTotal / 1024 / 1024),
     rssMb: Math.round(memory.rss / 1024 / 1024),
   };
-
-  const isHealthy = Object.values(checks).every((c) => c.status === "UP");
-  const totalDurationMs = Date.now() - startTime;
 
   return NextResponse.json(
     {

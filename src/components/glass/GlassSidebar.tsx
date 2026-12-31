@@ -47,7 +47,7 @@ export interface NavItem {
 }
 
 export const NAV_ITEMS: NavItem[] = [
-  { name: "Overview", href: "/", icon: LayoutDashboard },
+  { name: "Overview", href: "/dashboard", icon: LayoutDashboard },
   { name: "Counter POS", href: "/calculator", icon: Calculator },
   { name: "Invoices", href: "/invoices", icon: Receipt },
   { name: "Inventory", href: "/inventory", icon: Package },
@@ -93,7 +93,7 @@ export const GlassSidebar: React.FC<GlassSidebarProps> = React.memo(({
   isDrawer = false,
 }) => {
   const { user, role, hasPermission, openLoginModal, logout } = useAuth();
-  const { planFeatures, planStatus } = useShowroom();
+  const { planFeatures, planStatus, prefetchModuleForRoute } = useShowroom();
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     if (typeof window !== "undefined") {
       return window.localStorage.getItem("jewelbill_sidebar_collapsed") === "true";
@@ -229,6 +229,8 @@ export const GlassSidebar: React.FC<GlassSidebarProps> = React.memo(({
               key={item.href}
               href={item.href}
               prefetch={true}
+              onMouseEnter={() => prefetchModuleForRoute(item.href)}
+              onFocus={() => prefetchModuleForRoute(item.href)}
               onClick={() => {
                 onNavigate?.();
                 if (!onNavigate && onSelectTab) {

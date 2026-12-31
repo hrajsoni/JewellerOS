@@ -4,11 +4,13 @@ import {
   requirePermission,
   requireBranchScope,
 } from '@/lib/authSessionHelper';
+import { assertLaunchModuleEnabled } from '@/lib/featureFlags';
 import {
   processServerOutboxBatch,
   type ServerSyncMutationInput,
 } from '@/lib/offline/serverSync';
 import {
+  ApiContractError,
   OutboxRequestSchema,
   apiErrorResponse,
   apiSuccessResponse,
@@ -27,6 +29,10 @@ export async function POST(request: Request) {
     const body = rawBody as any;
 
     const session = await requirePermission(request, 'FINALIZE_RETAIL_BILL', body);
+    const syncGate = assertLaunchModuleEnabled('offline_sync');
+    if (!syncGate.allowed) {
+      throw new ApiContractError('FORBIDDEN', syncGate.reason || 'Offline sync disabled.');
+    }
     const targetBusinessId = session.businessId;
     const scopedBranchId = await requireBranchScope(request, session, body);
 

@@ -20,7 +20,12 @@ export async function deliverOtp(params: {
   deliveryError?: string;
 }> {
   const { channel, target, code, purpose } = params;
-  const purposeLabel = purpose === "SIGNUP" ? "Account Registration" : "Showroom Sign-In";
+  const purposeLabel =
+    purpose === "SIGNUP"
+      ? "Account Registration"
+      : purpose === "RESET_PIN"
+      ? "Security PIN Reset"
+      : "Showroom Sign-In";
   let deliveryError: string | undefined;
 
   const brevoKey = process.env.BREVO_API_KEY?.trim();
@@ -136,7 +141,7 @@ export async function verifyAndValidateChallenge(params: {
   challengeId: string;
   otp?: string;
   expectedTarget?: string;
-  expectedPurpose?: OtpPurposeType;
+  expectedPurpose: OtpPurposeType;
   consume?: boolean;
 }): Promise<{ ok: true; challengeId: string; channel: OtpChannelType; target: string } | { ok: false; error: string; status: number }> {
   const challenge = await prisma.otpChallenge.findUnique({
@@ -147,7 +152,7 @@ export async function verifyAndValidateChallenge(params: {
     return { ok: false, error: "OTP session not found. Request a new OTP.", status: 404 };
   }
 
-  if (params.expectedPurpose && challenge.purpose !== params.expectedPurpose) {
+  if (!params.expectedPurpose || challenge.purpose !== params.expectedPurpose) {
     return { ok: false, error: "OTP purpose mismatch. Request a fresh OTP.", status: 400 };
   }
 
@@ -163,8 +168,9 @@ export async function verifyAndValidateChallenge(params: {
     return { ok: false, error: "Too many failed attempts. Request a new OTP.", status: 429 };
   }
 
-  // If already verified in a prior step and still fresh, allow consumption without re-checking hash if otp matches or was already verified
-  if (!challenge.verifiedAt) {
+  // Always verify OTP when provided (even if pre-verified via /api/auth/otp/verify);
+  // only allow pre-verified reuse when otp is omitted and challenge.verifiedAt is already set.
+  if (!challenge.verifiedAt || params.otp !== undefined) {
     const cleanOtp = String(params.otp || "").trim();
     if (!cleanOtp || cleanOtp.length !== 6) {
       return { ok: false, error: "Enter the 6-digit OTP code.", status: 400 };
@@ -178,10 +184,12 @@ export async function verifyAndValidateChallenge(params: {
       return { ok: false, error: "Invalid OTP code. Please check and try again.", status: 401 };
     }
 
-    await prisma.otpChallenge.update({
-      where: { id: challenge.id },
-      data: { verifiedAt: new Date() },
-    });
+    if (!challenge.verifiedAt) {
+      await prisma.otpChallenge.update({
+        where: { id: challenge.id },
+        data: { verifiedAt: new Date() },
+      });
+    }
   }
 
   if (params.consume) {

@@ -15,6 +15,7 @@ import {
 } from "@/lib/otpService";
 import { executeAndPropagateEvent } from "@/lib/events/propagationEngine";
 import { signUserSession } from "@/lib/authSessionHelper";
+import { snapshotPlanVersionForTx } from "@/lib/entitlements/service";
 
 export async function POST(request: Request) {
   try {
@@ -25,6 +26,16 @@ export async function POST(request: Request) {
       phone,
       pin,
       businessName,
+      legalEntityName,
+      businessType,
+      gstRegistered = false,
+      gstin,
+      city,
+      state,
+      address,
+      pincode,
+      businessCategory = "RETAIL",
+      financialYearStart = 4,
       challengeId,
       otp,
       planSlug = "trial",
@@ -47,17 +58,18 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: resolved.error }, { status: 400 });
     }
 
-    if (!challengeId) {
+    if (!challengeId || !otp) {
       return NextResponse.json(
-        { error: "OTP verification is required before creating an account." },
+        { error: "OTP verification (challengeId and 6-digit otp) is required before creating an account." },
         { status: 400 }
       );
     }
 
     const verified = await verifyAndValidateChallenge({
       challengeId: String(challengeId),
-      otp: otp ? String(otp) : undefined,
+      otp: String(otp),
       expectedTarget: resolved.target,
+      expectedPurpose: "SIGNUP",
       consume: true,
     });
 
@@ -101,14 +113,20 @@ export async function POST(request: Request) {
         data: {
           id: generatedId,
           name: finalName,
-          legalEntityName: finalName,
+          legalEntityName: legalEntityName ? String(legalEntityName).trim() : finalName,
+          businessType: businessType ? String(businessType).trim() : "PROPRIETORSHIP",
+          gstRegistered: Boolean(gstRegistered || (gstin && String(gstin).trim().length >= 15)),
+          gstin: gstin ? String(gstin).trim().toUpperCase() : null,
+          businessCategory: businessCategory ? String(businessCategory).trim() : "RETAIL",
+          financialYearStart: Number(financialYearStart) || 4,
           phone: resolved.cleanPhone || "+91 94140 12345",
           email: resolved.cleanEmail || null,
-          address: "Showroom Vault",
-          city: "Jaipur",
-          state: "Rajasthan",
-          pincode: "302001",
+          address: address ? String(address).trim() : "",
+          city: city ? String(city).trim() : "",
+          state: state ? String(state).trim() : "",
+          pincode: pincode ? String(pincode).trim() : "",
           currency: "INR",
+          onboardingChecklistJson: { skippedSteps: [], completedManual: [] },
         },
       });
 
@@ -135,8 +153,12 @@ export async function POST(request: Request) {
           bizRecord.email || undefined
         );
 
-        // Force all new self-serve registrations to trial tier with status TRIALING
+        // Respect Super Admin configured Plan.trialDays (fallback to 14 days per SaaS standard)
+        const requestedSlug = String(planSlug || "trial").trim().toLowerCase();
         const trialPlan =
+          (await tx.plan.findFirst({
+            where: { slug: requestedSlug, isArchived: false },
+          })) ||
           (await tx.plan.findFirst({
             where: { slug: "trial" },
           })) ||
@@ -147,13 +169,16 @@ export async function POST(request: Request) {
 
         if (trialPlan) {
           const now = new Date();
-          const trialDays = Math.max(30, trialPlan.trialDays || 30);
+          const trialDays = Math.max(1, trialPlan.trialDays || 14);
           const trialEnds = new Date(now.getTime() + trialDays * 24 * 60 * 60 * 1000);
 
+          const snap = await snapshotPlanVersionForTx(tx, trialPlan.id);
           const subscription = await tx.businessSubscription.create({
             data: {
               businessId: bizRecord.id,
               planId: trialPlan.id,
+              planVersionId: snap.planVersionId,
+              entitlementsSnapshot: snap.entitlementsSnapshot as any,
               status: "TRIALING",
               billingInterval: "MONTHLY",
               agreedPrice: trialPlan.monthlyPrice,
@@ -162,7 +187,7 @@ export async function POST(request: Request) {
               currentPeriodEnd: trialEnds,
               trialEndsAt: trialEnds,
               notes: `Initial self-serve registration trial: ${trialPlan.name}`,
-            },
+            } as any,
           });
 
           await executeAndPropagateEvent(
@@ -199,6 +224,18 @@ export async function POST(request: Request) {
           lastLoginAt: new Date(),
         },
       });
+
+      try {
+        await (tx as any).businessMembership.create({
+          data: {
+            userId: createdUser.id,
+            businessId: bizRecord.id,
+            role: safeRole as any,
+            isDefault: true,
+            isActive: true,
+          },
+        });
+      } catch {}
 
       return { user: createdUser, business: bizRecord };
     }, { maxWait: 10000, timeout: 20000 });

@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
-import { requirePermission, authErrorResponse } from "@/lib/authSessionHelper";
+import { requireBillingAuthority, authErrorResponse } from "@/lib/authSessionHelper";
 import { createPaymentOrder } from "@/lib/payments/gatewayService";
 import { BillingInterval } from "@prisma/client";
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const session = await requirePermission(request, "MANAGE_EMPLOYEES", body);
+    const session = await requireBillingAuthority(request, body);
 
     const {
       planSlug,

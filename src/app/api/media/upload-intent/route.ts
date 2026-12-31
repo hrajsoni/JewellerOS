@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { buildMediaStorageKey, getPresignedUploadUrl } from "@/lib/media/s3Client";
 import { ALLOWED_MIME_TYPES, MAX_FILE_SIZE_BYTES } from "@/lib/media/imageProcessor";
-import { extractSessionFromRequest } from "@/lib/authSessionHelper";
-import { checkUsageLimit } from "@/lib/entitlements/service";
+import { authErrorResponse, requireAnyPermission } from "@/lib/authSessionHelper";
+import { checkFeatureAccess, checkUsageLimit } from "@/lib/entitlements/service";
 import crypto from "crypto";
 
 export async function POST(request: Request) {
@@ -17,12 +17,18 @@ export async function POST(request: Request) {
       );
     }
 
-    // 1. Validate authenticated session
-    const session = extractSessionFromRequest(request, body);
-    if (!session || !session.businessId) {
+    // 1. Validate authenticated merchant session against DB, origin, and RBAC
+    const session = await requireAnyPermission(
+      request,
+      ["MANAGE_INVENTORY", "MANAGE_KARIGAR", "MANAGE_REPAIRS", "MANAGE_GIRVI"],
+      body
+    );
+
+    const access = await checkFeatureAccess(session.businessId, "module.inventory");
+    if (!access.allowed) {
       return NextResponse.json(
-        { error: "Unauthorized: Active authenticated session is required." },
-        { status: 401 }
+        { error: access.reason || "Media upload restricted by subscription status." },
+        { status: 403 }
       );
     }
 
@@ -38,18 +44,8 @@ export async function POST(request: Request) {
       variant = "original",
     } = body;
 
-    // 2. Enforce Storage Quota and Account Suspension
-    const deltaMb = Math.max(1, Math.ceil(Number(fileSize || 0) / (1024 * 1024)));
-    const storageQuota = await checkUsageLimit(session.businessId, "limit.storage_mb", deltaMb);
-    if (!storageQuota.allowed) {
-      return NextResponse.json(
-        { error: storageQuota.reason || "Media cloud storage quota exceeded for your plan." },
-        { status: 403 }
-      );
-    }
-
-    // 2. Validate file size
-    if (fileSize === undefined || fileSize === null || typeof fileSize !== "number") {
+    // 2. Validate file size before computing storage quota delta
+    if (fileSize === undefined || fileSize === null || typeof fileSize !== "number" || !Number.isFinite(fileSize)) {
       return NextResponse.json(
         { error: "File size (in bytes) is required." },
         { status: 400 }
@@ -90,6 +86,16 @@ export async function POST(request: Request) {
       );
     }
 
+    // 4. Enforce Storage Quota and Account Suspension
+    const deltaMb = Math.max(1, Math.ceil(Number(fileSize) / (1024 * 1024)));
+    const storageQuota = await checkUsageLimit(session.businessId, "limit.storage_mb", deltaMb);
+    if (!storageQuota.allowed) {
+      return NextResponse.json(
+        { error: storageQuota.reason || "Media cloud storage quota exceeded for your plan." },
+        { status: 403 }
+      );
+    }
+
     // 4. Generate assetId and storageKey
     const assetId = body.assetId || `asset_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`;
     const resolvedEntityId = entityId || productId || stockItemId || assetId;
@@ -125,6 +131,8 @@ export async function POST(request: Request) {
       expiresIn: 900,
     });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     return NextResponse.json(
       { error: "Failed to generate media upload intent.", details: String(error) },
       { status: 500 }

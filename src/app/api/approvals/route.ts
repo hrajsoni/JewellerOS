@@ -6,7 +6,9 @@ import {
   requireBranchScope,
   getSessionPermissions,
 } from "@/lib/authSessionHelper";
+import { checkFeatureAccess } from "@/lib/entitlements/service";
 import {
+  ApiContractError,
   apiErrorResponse,
   apiSuccessResponse,
   getOrCreateRequestId,
@@ -116,6 +118,10 @@ export async function POST(request: Request) {
     const rawBody = await parseJsonBody(request);
     const session = await requireMerchantSession(request, rawBody);
     const businessId = session.businessId;
+    const access = await checkFeatureAccess(businessId, "module.pos");
+    if (!access.allowed) {
+      throw new ApiContractError("ENTITLEMENT_RESTRICTED", access.reason || "Approval workflow restricted by subscription.");
+    }
     const scopedBranchId = await requireBranchScope(request, session, rawBody);
 
     const parsed = validateWithSchema(ApprovalsPostSchema, rawBody);

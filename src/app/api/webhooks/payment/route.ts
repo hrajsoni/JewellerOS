@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import prisma from "@/lib/prisma";
 import {
   verifyGatewayWebhookSignature,
   completePaymentAndActivateSubscription,
@@ -30,6 +31,30 @@ export async function POST(request: Request) {
 
     const event = JSON.parse(rawBody);
     const eventType = event.event || event.type || "payment.captured";
+    const externalEventId =
+      request.headers.get("x-razorpay-event-id") ||
+      event.event_id ||
+      event.id ||
+      `${eventType}:${event.payload?.payment?.entity?.id || event.payload?.refund?.entity?.id || signature.slice(0, 24)}`;
+
+    if (externalEventId && typeof (prisma as any).paymentWebhookEvent?.findUnique === "function") {
+      try {
+        const dup = await (prisma as any).paymentWebhookEvent.findUnique({
+          where: { externalEventId: String(externalEventId) },
+        });
+        if (dup) {
+          return NextResponse.json({ success: true, processed: false, idempotent: true });
+        }
+        await (prisma as any).paymentWebhookEvent.create({
+          data: {
+            provider: "RAZORPAY",
+            externalEventId: String(externalEventId),
+            eventType: String(eventType),
+            payload: event,
+          },
+        });
+      } catch {}
+    }
 
     // 1. Payment Captured / Succeeded
     if (eventType === "payment.captured" || eventType === "order.paid" || eventType === "payment_intent.succeeded") {

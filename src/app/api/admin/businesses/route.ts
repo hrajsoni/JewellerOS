@@ -30,6 +30,13 @@ export async function GET(request: Request) {
           orderBy: { createdAt: "desc" },
           take: 1,
         },
+        entitlementOverrides: {
+          where: {
+            OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+          },
+          orderBy: { createdAt: "desc" },
+          take: 5,
+        },
         _count: {
           select: { users: true, branches: true, stockItems: true, invoices: true },
         },

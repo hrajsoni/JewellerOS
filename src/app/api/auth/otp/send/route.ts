@@ -48,6 +48,13 @@ export async function POST(request: Request) {
       tenantId?: string;
     } = body;
 
+    if (!["SIGNUP", "LOGIN", "RESET_PIN"].includes(purpose)) {
+      return NextResponse.json(
+        { error: "Invalid OTP purpose. Must be SIGNUP, LOGIN, or RESET_PIN." },
+        { status: 400 }
+      );
+    }
+
     const resolved = resolveOtpDestination({ email, phone });
     if (!resolved.ok) {
       return NextResponse.json({ error: resolved.error }, { status: 400 });
@@ -81,7 +88,7 @@ export async function POST(request: Request) {
       );
     }
 
-    if (purpose === "LOGIN" && !existingUser) {
+    if ((purpose === "LOGIN" || purpose === "RESET_PIN") && !existingUser) {
       return NextResponse.json(
         { error: "No account found matching these details. Create a new account first." },
         { status: 404 }

@@ -14,6 +14,7 @@ import {
   LogOut,
   ChevronRight,
   Sparkles,
+  LifeBuoy,
 } from "lucide-react";
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
@@ -74,6 +75,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     { label: "Plans & Pricing Studio", href: "/admin/plans", icon: CreditCard },
     { label: "Promo Codes & Discounts", href: "/admin/promos", icon: TicketPercent },
     { label: "Subscriptions & Ledger", href: "/admin/subscriptions", icon: Receipt },
+    { label: "Support & Broadcasts", href: "/admin/support", icon: LifeBuoy },
     { label: "Platform Audit Log", href: "/admin/audit-logs", icon: History },
   ];
 
@@ -165,7 +167,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               Event Engine Live
             </span>
             <Link
-              href="/"
+              href="/dashboard"
               className="text-xs text-slate-400 hover:text-amber-400 transition-colors flex items-center gap-1"
             >
               Return to Merchant App &rarr;

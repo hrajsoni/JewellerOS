@@ -9,6 +9,7 @@ import {
   requireAnyPermission,
 } from "@/lib/authSessionHelper";
 import { checkFeatureAccess, checkUsageLimit } from "@/lib/entitlements/service";
+import { assertLaunchModuleEnabled } from "@/lib/featureFlags";
 import {
   ApiContractError,
   PaginationQuerySchema,
@@ -32,6 +33,10 @@ export async function GET(request: Request) {
   try {
     const query = parseQueryParams(request, PaginationQuerySchema);
     const session = await requireAnyPermission(request, ["VIEW_PURCHASE_COSTS", "MANAGE_INVENTORY"]);
+    const flagGate = assertLaunchModuleEnabled("wholesale");
+    if (!flagGate.allowed) {
+      throw new ApiContractError("FORBIDDEN", flagGate.reason || "Wholesale disabled by launch gate.");
+    }
     const tenantId = session.businessId;
 
     const [memos, partners] = await Promise.all([

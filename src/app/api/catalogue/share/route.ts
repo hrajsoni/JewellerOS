@@ -1,7 +1,9 @@
 import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requirePermission } from "@/lib/authSessionHelper";
+import { checkFeatureAccess } from "@/lib/entitlements/service";
 import {
+  ApiContractError,
   apiErrorResponse,
   apiSuccessResponse,
   getOrCreateRequestId,
@@ -64,6 +66,10 @@ export async function POST(request: Request) {
     const rawBody = await parseJsonBody(request);
     const session = await requirePermission(request, "MANAGE_INVENTORY", rawBody);
     const businessId = session.businessId;
+    const access = await checkFeatureAccess(businessId, "module.inventory");
+    if (!access.allowed) {
+      throw new ApiContractError("ENTITLEMENT_RESTRICTED", access.reason || "Digital catalogue share restricted by subscription.");
+    }
     const parsed = validateWithSchema(SharePostSchema, rawBody);
 
     const result = await prisma.$transaction(async (tx) => {

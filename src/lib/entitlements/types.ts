@@ -29,8 +29,42 @@ export interface BusinessEntitlementSummary {
     planSlug: string;
     trialEndsAt: string | null;
     currentPeriodEnd: string | null;
+    graceEndsAt?: string | null;
+    cancelAtPeriodEnd?: boolean;
     isTrial: boolean;
     daysRemaining: number;
+    scheduledPlan?: {
+      id: string;
+      slug: string;
+      name: string;
+      billingInterval: string;
+      effectiveAt: string | null;
+    } | null;
+    addons?: Array<{
+      id: string;
+      addonType: string;
+      quantity: number;
+      totalPrice: number;
+    }>;
+  } | null;
+  scheduledPlan?: {
+    planId: string;
+    planSlug: string;
+    planName: string;
+    billingInterval: string;
+    effectiveAt: string | null;
+  } | null;
+  addons?: Array<{
+    id: string;
+    addonType: string;
+    quantity: number;
+    totalPrice: number;
+  }>;
+  offlineLease?: {
+    issuedAt: string;
+    offlineGraceUntil: string;
+    entitlementVersion: number;
+    signature: string;
   } | null;
   features: Record<string, boolean>;
   limits: Record<

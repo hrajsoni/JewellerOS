@@ -4,6 +4,7 @@ import { mapDbKarigar, mapDbKarigarTxn, mapDbJobCard } from "@/lib/prismaMappers
 import { ensureBusinessRecord } from "@/lib/prismaBusinessHelper";
 import { requirePermission, authErrorResponse } from "@/lib/authSessionHelper";
 import { checkFeatureAccess, checkUsageLimit } from "@/lib/entitlements/service";
+import { assertLaunchModuleEnabled } from "@/lib/featureFlags";
 import { buildAllKarigarReconciliations } from "@/modules/karigar/reconciliation";
 import {
   BulkLotConflictError,
@@ -51,6 +52,13 @@ function serializeJobCard(j: any): JobCard {
 export async function GET(request: Request) {
   try {
     const session = await requirePermission(request, "MANAGE_KARIGAR");
+    const flagGate = assertLaunchModuleEnabled("karigar");
+    if (!flagGate.allowed) {
+      return NextResponse.json(
+        { error: flagGate.reason, code: "MODULE_DISABLED_BY_LAUNCH_FLAG" },
+        { status: 403 }
+      );
+    }
     const tenantId = session.businessId;
 
     const [karigarsRaw, transactionsRaw, jobCardsRaw] = await Promise.all([
@@ -187,19 +195,15 @@ export async function POST(request: Request) {
     }
 
     if (action === "receive_ornament") {
-      if (payload.inwardToStock !== false && (payload.inwardToStock || payload.ornamentName)) {
-        const stockQuota = await checkUsageLimit(businessId, "limit.stock_items", 1);
-        if (!stockQuota.allowed) {
-          return NextResponse.json(
-            { error: stockQuota.reason || "Stock inventory allowance reached for your plan tier." },
-            { status: 403 }
-          );
+      const res = await prisma.$transaction(async (tx) => {
+        if (payload.inwardToStock !== false && (payload.inwardToStock || payload.ornamentName)) {
+          const stockQuota = await checkUsageLimit(businessId, "limit.stock_items", 1, tx);
+          if (!stockQuota.allowed) {
+            throw new Error(`QUOTA_BLOCKED:${stockQuota.reason || "Stock inventory allowance reached for your plan tier."}`);
+          }
         }
-      }
-
-      const res = await prisma.$transaction((tx) =>
-        receiveOrnamentInTransaction(tx, ctx, payload)
-      );
+        return receiveOrnamentInTransaction(tx, ctx, payload);
+      });
       return NextResponse.json({
         success: true,
         karigar: mapDbKarigar(res.karigar),
@@ -261,6 +265,9 @@ export async function POST(request: Request) {
     const authErr = authErrorResponse(error);
     if (authErr) return authErr;
     const msg = String(error?.message || error);
+    if (msg.includes("QUOTA_BLOCKED:")) {
+      return NextResponse.json({ error: msg.replace("QUOTA_BLOCKED:", "").trim() }, { status: 403 });
+    }
     if (msg.includes("VALIDATION_ERROR:")) {
       return NextResponse.json({ error: msg }, { status: 400 });
     }

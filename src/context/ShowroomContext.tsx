@@ -138,6 +138,7 @@ export interface ShowroomContextType {
   dashboardState: AsyncRequestState<DashboardAggregatesPayload>;
   loadDashboardAggregates: (options?: { force?: boolean; isRetry?: boolean }) => Promise<DashboardAggregatesPayload | null>;
   loadModuleData: (moduleKey: ModuleKey, options?: LoadModuleOptions) => Promise<ModuleLoadResult>;
+  prefetchModuleForRoute: (href: string) => void;
   invalidateModuleCache: (moduleKeys: ModuleKey | ModuleKey[] | "dashboard" | Array<ModuleKey | "dashboard">) => void;
   getModuleCacheKey: (moduleKey: string) => string;
   modulePagination: Partial<Record<ModuleKey, PageInfo>>;
@@ -604,7 +605,7 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         // Targeted refresh: invalidate cached modules and only reload active route's data
         moduleCacheRef.current.clear();
         const activePath = pathnameRef.current;
-        if (activePath === "/") {
+        if (activePath === "/dashboard") {
           void loadDashboardAggregates({ force: true });
         } else {
           const matchedRoute = ROUTE_MODULE_REQUIREMENTS.find((r) =>
@@ -749,7 +750,7 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       await refreshOutboxSummary();
       if (res.syncedCount > 0) {
         invalidateModuleCache(["invoices", "stock", "customers", "accounts", "dashboard"]);
-        if (pathname === "/") {
+        if (pathname === "/dashboard") {
           void loadDashboardAggregates({ force: true });
         }
       }
@@ -806,7 +807,7 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setInvoices((prev) => mergeCursorPageItems([outcome.invoice!], prev, false));
         setDbSyncStatus("connected");
         invalidateModuleCache(["invoices", "stock", "customers", "accounts", "dashboard"]);
-        if (pathname === "/") {
+        if (pathname === "/dashboard") {
           void loadDashboardAggregates({ force: true });
         }
         void refreshOutboxSummary();
@@ -829,12 +830,27 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     ]
   );
 
+  const prefetchModuleForRoute = useCallback(
+    (href: string) => {
+      if (!isAuthenticated || !user.businessId || !essentialReady) return;
+      if (href === "/dashboard") {
+        void loadDashboardAggregates();
+        return;
+      }
+      const matched = ROUTE_MODULE_REQUIREMENTS.find((r) => href.startsWith(r.prefix));
+      if (!matched) return;
+      matched.modules.forEach((mod) => {
+        void loadModuleData(mod);
+      });
+    },
+    [isAuthenticated, user.businessId, essentialReady, loadDashboardAggregates, loadModuleData]
+  );
+
   useEffect(() => {
     if (typeof window === "undefined") return;
+    if (!isAuthenticated || !activeTenant.id) return;
     void refreshOutboxSummary();
-    if (isAuthenticated && activeTenant.id) {
-      void syncOutboxNow(false);
-    }
+    void syncOutboxNow(false);
     const handleOnline = () => {
       void syncOutboxNow(false);
     };
@@ -875,6 +891,7 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       dashboardState,
       loadDashboardAggregates,
       loadModuleData,
+      prefetchModuleForRoute,
       invalidateModuleCache,
       getModuleCacheKey,
       modulePagination,
@@ -932,6 +949,7 @@ export const ShowroomProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       dashboardState,
       loadDashboardAggregates,
       loadModuleData,
+      prefetchModuleForRoute,
       invalidateModuleCache,
       getModuleCacheKey,
       modulePagination,

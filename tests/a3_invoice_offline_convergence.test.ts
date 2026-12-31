@@ -502,6 +502,7 @@ describe("Gate A3: Online/Offline Invoice Convergence, Bulk Weight Invariants & 
     const sale2Payload = {
       customerName: "Late Counter Customer",
       customerPhone: "9899988877",
+      customerPan: "ABCDE1234F",
       subtotal: 252000,
       makingTotal: 0,
       cgstAmount: 3780,
@@ -519,7 +520,7 @@ describe("Gate A3: Online/Offline Invoice Convergence, Bulk Weight Invariants & 
           itemSubtotal: 252000,
         },
       ],
-      payments: [{ method: "CASH", amount: 259560 }],
+      payments: [{ method: "RTGS", amount: 259560 }],
     };
 
     const res2 = await processServerOutboxBatch(

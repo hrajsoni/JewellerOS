@@ -15,12 +15,28 @@ export async function GET(request: Request) {
     const trialingSubscriptions = await prisma.businessSubscription.count({
       where: { status: SubscriptionStatus.TRIALING },
     });
+    const pastDueGraceCount = await prisma.businessSubscription.count({
+      where: { status: { in: [SubscriptionStatus.PAST_DUE, SubscriptionStatus.GRACE_PERIOD] } },
+    });
     const suspendedSubscriptions = await prisma.businessSubscription.count({
       where: { status: SubscriptionStatus.SUSPENDED },
     });
     const expiredSubscriptions = await prisma.businessSubscription.count({
       where: { status: { in: [SubscriptionStatus.EXPIRED, SubscriptionStatus.CANCELLED] } },
     });
+
+    const sevenDaysLater = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const renewalsDueSoonCount = await prisma.businessSubscription.count({
+      where: {
+        status: SubscriptionStatus.ACTIVE,
+        currentPeriodEnd: { lte: sevenDaysLater, gte: new Date() },
+      },
+    });
+
+    const [failedOutboxJobsCount, deadLetterJobsCount] = await Promise.all([
+      prisma.platformOutboxEvent.count({ where: { status: "FAILED" } }),
+      prisma.platformOutboxEvent.count({ where: { status: "DEAD_LETTER" } }),
+    ]);
 
     // Calculate MRR from active subscriptions
     const activeSubs = await prisma.businessSubscription.findMany({
@@ -40,6 +56,10 @@ export async function GET(request: Request) {
       }
     }
     mrr = Math.round(mrr);
+    const arr = Math.round(mrr * 12);
+    const totalConsidered = activeSubscriptions + trialingSubscriptions + expiredSubscriptions;
+    const trialConversionRatePct =
+      totalConsidered > 0 ? Math.round((activeSubscriptions / totalConsidered) * 100) : 0;
 
     // Platform aggregate counts
     const totalStockItems = await prisma.stockItem.count();
@@ -91,9 +111,15 @@ export async function GET(request: Request) {
         totalBusinesses,
         activeSubscriptions,
         trialingSubscriptions,
+        pastDueGraceCount,
         suspendedSubscriptions,
         expiredSubscriptions,
         mrr,
+        arr,
+        trialConversionRatePct,
+        renewalsDueSoonCount,
+        failedOutboxJobsCount,
+        deadLetterJobsCount,
         totalStockItems,
         totalInvoices,
         totalUsers,

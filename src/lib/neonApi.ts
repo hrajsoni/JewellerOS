@@ -573,8 +573,8 @@ export const neonApi = {
     return apiAuthRequest("/api/auth/otp/send", payload);
   },
 
-  verifyOtp(challengeId: string, otp: string) {
-    return apiAuthRequest("/api/auth/otp/verify", { challengeId, otp });
+  verifyOtp(challengeId: string, otp: string, purpose: "SIGNUP" | "LOGIN" | "RESET_PIN") {
+    return apiAuthRequest("/api/auth/otp/verify", { challengeId, otp, purpose });
   },
 
   registerAccount(payload: {
@@ -585,10 +585,26 @@ export const neonApi = {
     role?: string;
     businessId?: string;
     businessName?: string;
+    businessType?: string;
+    gstRegistered?: boolean;
+    gstin?: string;
+    state?: string;
+    city?: string;
+    businessCategory?: string;
     challengeId: string;
     otp: string;
   }) {
     return apiAuthRequest("/api/auth/register", payload);
+  },
+
+  resetPinWithOtp(payload: {
+    email?: string;
+    phone?: string;
+    challengeId: string;
+    otp: string;
+    newPin: string;
+  }) {
+    return apiAuthRequest("/api/auth/reset-pin", payload);
   },
 
   logoutApi() {

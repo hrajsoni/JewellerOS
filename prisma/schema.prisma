@@ -26,6 +26,11 @@ model Business {
   pincode         String         @db.VarChar(10)
   currency        String         @default("INR") @db.VarChar(5)
   logoUrl         String?        @db.Text
+  businessType    String?        @db.VarChar(40)
+  gstRegistered   Boolean        @default(false)
+  businessCategory String?       @db.VarChar(40)
+  financialYearStart Int         @default(4)
+  onboardingChecklistJson Json?
   createdAt       DateTime       @default(now()) @db.Timestamptz
   updatedAt       DateTime       @updatedAt @db.Timestamptz
 
@@ -72,6 +77,8 @@ model Business {
   shareableCatalogues    ShareableCatalogue[]
   catalogueEnquiries     CatalogueEnquiry[]
   karigarPortalTokens    KarigarPortalToken[]
+  memberships            BusinessMembership[]
+  supportTickets         SupportTicket[]
 
   @@map("businesses")
 }
@@ -126,6 +133,7 @@ model User {
   business       Business    @relation(fields: [businessId], references: [id], onDelete: Restrict)
   branch         Branch?     @relation(fields: [branchId], references: [id], onDelete: SetNull)
   auditLogs      AuditLog[]
+  memberships    BusinessMembership[]
 
   @@index([businessId, phone])
   @@map("users")
@@ -1366,6 +1374,7 @@ model Plan {
   entitlements   PlanEntitlement[]
   subscriptions  BusinessSubscription[]
   promoCodes     PromoCodePlan[]
+  versions       PlanVersion[]
 
   @@map("plans")
 }
@@ -1399,6 +1408,11 @@ model BusinessSubscription {
   graceEndsAt        DateTime?             @db.Timestamptz
   cancelAtPeriodEnd  Boolean               @default(false)
   cancelledAt        DateTime?             @db.Timestamptz
+  scheduledPlanId    String?               @db.VarChar(100)
+  scheduledInterval  BillingInterval?
+  scheduledEffectiveAt DateTime?           @db.Timestamptz
+  planVersionId      String?               @db.VarChar(100)
+  entitlementsSnapshot Json?
   notes              String?               @db.Text
   createdAt          DateTime              @default(now()) @db.Timestamptz
   updatedAt          DateTime              @updatedAt @db.Timestamptz
@@ -1408,6 +1422,7 @@ model BusinessSubscription {
   payments           SubscriptionPayment[]
   addons             SubscriptionAddon[]
   events             SubscriptionEvent[]
+  refunds            SubscriptionRefund[]
 
   @@index([businessId, status])
   @@index([status, currentPeriodEnd])
@@ -1439,6 +1454,7 @@ model SubscriptionPayment {
 
   subscription      BusinessSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
   promoCode         PromoCode?           @relation(fields: [promoCodeId], references: [id], onDelete: SetNull)
+  refunds           SubscriptionRefund[]
 
   @@index([subscriptionId])
   @@map("subscription_payments")
@@ -1982,4 +1998,112 @@ model KarigarJobProgressUpdate {
 
   @@index([businessId, jobCardId, createdAt])
   @@map("karigar_job_progress_updates")
+}
+
+// ==========================================
+// 11. SAAS MULTI-BUSINESS, VERSIONING, SUPPORT & REFUNDS
+// ==========================================
+
+model BusinessMembership {
+  id         String   @id @default(cuid())
+  userId     String
+  businessId String
+  branchId   String?
+  role       RoleType @default(OWNER)
+  isDefault  Boolean  @default(false)
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now()) @db.Timestamptz
+
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, businessId])
+  @@index([businessId, isActive])
+  @@map("business_memberships")
+}
+
+model PlanVersion {
+  id               String   @id @default(cuid())
+  planId           String
+  version          Int
+  name             String   @db.VarChar(100)
+  monthlyPrice     Decimal  @db.Decimal(12, 2)
+  quarterlyPrice   Decimal? @db.Decimal(12, 2)
+  yearlyPrice      Decimal? @db.Decimal(12, 2)
+  entitlementsJson Json
+  effectiveFrom    DateTime @default(now()) @db.Timestamptz
+  createdById      String?
+  createdAt        DateTime @default(now()) @db.Timestamptz
+
+  plan             Plan     @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, version])
+  @@map("plan_versions")
+}
+
+model PaymentWebhookEvent {
+  id              String   @id @default(cuid())
+  provider        String   @db.VarChar(40)
+  externalEventId String   @unique @db.VarChar(150)
+  eventType       String   @db.VarChar(80)
+  payload         Json
+  processedAt     DateTime @default(now()) @db.Timestamptz
+
+  @@index([provider, processedAt])
+  @@map("payment_webhook_events")
+}
+
+model SubscriptionRefund {
+  id              String               @id @default(cuid())
+  paymentId       String
+  subscriptionId  String
+  amount          Decimal              @db.Decimal(12, 2)
+  reason          String               @db.Text
+  gatewayRefundId String?              @db.VarChar(100)
+  status          String               @default("PROCESSED") @db.VarChar(30)
+  issuedByAdminId String?              @db.VarChar(100)
+  createdAt       DateTime             @default(now()) @db.Timestamptz
+
+  payment         SubscriptionPayment  @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  subscription    BusinessSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([paymentId])
+  @@map("subscription_refunds")
+}
+
+model SupportTicket {
+  id              String    @id @default(cuid())
+  businessId      String
+  createdByUserId String?
+  subject         String    @db.VarChar(200)
+  category        String    @default("GENERAL") @db.VarChar(40)
+  priority        String    @default("NORMAL") @db.VarChar(20)
+  status          String    @default("OPEN") @db.VarChar(30)
+  assignedAdminId String?   @db.VarChar(100)
+  messagesJson    Json
+  internalNotes   String?   @db.Text
+  resolvedAt      DateTime? @db.Timestamptz
+  createdAt       DateTime  @default(now()) @db.Timestamptz
+  updatedAt       DateTime  @updatedAt @db.Timestamptz
+
+  business        Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, status, createdAt])
+  @@map("support_tickets")
+}
+
+model PlatformAnnouncement {
+  id             String    @id @default(cuid())
+  title          String    @db.VarChar(160)
+  message        String    @db.Text
+  severity       String    @default("INFO") @db.VarChar(20)
+  targetPlanSlug String?   @db.VarChar(50)
+  isActive       Boolean   @default(true)
+  startsAt       DateTime  @default(now()) @db.Timestamptz
+  endsAt         DateTime? @db.Timestamptz
+  createdById    String?   @db.VarChar(100)
+  createdAt      DateTime  @default(now()) @db.Timestamptz
+
+  @@index([isActive, startsAt])
+  @@map("platform_announcements")
 }

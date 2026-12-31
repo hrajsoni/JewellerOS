@@ -1,7 +1,9 @@
 import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requirePermission, requireBranchScope } from "@/lib/authSessionHelper";
+import { checkFeatureAccess } from "@/lib/entitlements/service";
 import {
+  ApiContractError,
   apiErrorResponse,
   apiSuccessResponse,
   getOrCreateRequestId,
@@ -101,6 +103,10 @@ export async function POST(request: Request) {
     const rawBody = await parseJsonBody(request);
     const session = await requirePermission(request, "VIEW_OWNER_REPORTS", rawBody);
     const businessId = session.businessId;
+    const access = await checkFeatureAccess(businessId, "module.accounts");
+    if (!access.allowed) {
+      throw new ApiContractError("ENTITLEMENT_RESTRICTED", access.reason || "Accounts subscription restricted.");
+    }
     const scopedBranchId = await requireBranchScope(request, session, rawBody);
 
     const parsed = validateWithSchema(BankReconPostSchema, rawBody);

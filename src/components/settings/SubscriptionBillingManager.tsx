@@ -44,6 +44,10 @@ export const SubscriptionBillingManager: React.FC<SubscriptionBillingManagerProp
   const [upgrading, setUpgrading] = useState(false);
   const [upgradeSuccess, setUpgradeSuccess] = useState<any>(null);
   const [manualPending, setManualPending] = useState<any>(null);
+  const [manageBusy, setManageBusy] = useState(false);
+  const [manageNotice, setManageNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [downgradePlanSlug, setDowngradePlanSlug] = useState("");
+  const [invoiceReceipt, setInvoiceReceipt] = useState<any>(null);
 
   const fetchSubscription = async () => {
     setLoading(true);
@@ -67,6 +71,31 @@ export const SubscriptionBillingManager: React.FC<SubscriptionBillingManagerProp
   const limits = summary?.limits || {};
   const features = summary?.features || {};
   const availablePlans = data?.availablePlans || [];
+  const addonCatalog = data?.addonCatalog || [];
+  const recentPayments = data?.recentPayments || [];
+
+  const handleManageSubscription = async (payload: Record<string, any>) => {
+    setManageBusy(true);
+    setManageNotice(null);
+    try {
+      const res = await fetch("/api/billing/manage", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ businessId: tenantId, ...payload }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setManageNotice({ ok: false, text: json.error || "Unable to update subscription." });
+      } else {
+        setManageNotice({ ok: true, text: json.message || "Subscription updated." });
+        fetchSubscription();
+      }
+    } catch {
+      setManageNotice({ ok: false, text: "Network error while updating subscription." });
+    } finally {
+      setManageBusy(false);
+    }
+  };
 
   // Selected plan calculation
   const targetPlan = availablePlans.find((p: any) => p.slug === selectedPlanSlug) || availablePlans[1];
@@ -267,7 +296,7 @@ export const SubscriptionBillingManager: React.FC<SubscriptionBillingManagerProp
                 className={`text-[10px] px-2 py-0.5 rounded-full font-semibold uppercase tracking-wider border ${
                   sub?.status === "ACTIVE"
                     ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
-                    : sub?.isTrial
+                    : sub?.isTrial || sub?.status === "GRACE_PERIOD" || sub?.status === "PAST_DUE"
                     ? "bg-amber-500/10 text-amber-400 border-amber-500/20"
                     : "bg-red-500/10 text-red-400 border-red-500/20"
                 }`}
@@ -291,9 +320,37 @@ export const SubscriptionBillingManager: React.FC<SubscriptionBillingManagerProp
                 </span>
               )}
             </p>
+            {(sub?.status === "GRACE_PERIOD" || sub?.status === "PAST_DUE") && (
+              <p className="text-xs text-amber-400 font-medium mt-1.5">
+                Renewal grace window active until{" "}
+                {sub?.graceEndsAt ? new Date(sub.graceEndsAt).toLocaleDateString("en-IN") : "7 days"}. Please renew to avoid read-only lock.
+              </p>
+            )}
+            {sub?.cancelAtPeriodEnd && (
+              <p className="text-xs text-amber-300 mt-1.5">
+                Scheduled to cancel at period end. Paid modules remain active until{" "}
+                {sub?.currentPeriodEnd ? new Date(sub.currentPeriodEnd).toLocaleDateString("en-IN") : "expiry"}.
+              </p>
+            )}
+            {sub?.scheduledPlan && (
+              <p className="text-xs text-sky-300 mt-1">
+                Scheduled transition to <strong>{sub.scheduledPlan.name}</strong> ({sub.scheduledPlan.billingInterval}) on{" "}
+                {new Date(sub.scheduledPlan.effectiveAt).toLocaleDateString("en-IN")}.
+              </p>
+            )}
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {!sub?.isTrial && sub?.status === "ACTIVE" && (
+              <GlassButton
+                variant="secondary"
+                size="sm"
+                disabled={manageBusy}
+                onClick={() => handleManageSubscription({ action: "cancel_at_period_end", cancelAtPeriodEnd: !sub?.cancelAtPeriodEnd })}
+              >
+                {sub?.cancelAtPeriodEnd ? "Resume Auto-Renewal" : "Cancel at Period End"}
+              </GlassButton>
+            )}
             <GlassButton
               variant="primary"
               size="md"
@@ -308,6 +365,18 @@ export const SubscriptionBillingManager: React.FC<SubscriptionBillingManagerProp
             </GlassButton>
           </div>
         </div>
+
+        {manageNotice && (
+          <div
+            className={`mt-4 p-3 rounded-xl border text-xs relative z-10 ${
+              manageNotice.ok
+                ? "bg-emerald-500/10 border-emerald-500/25 text-emerald-400"
+                : "bg-red-500/10 border-red-500/25 text-red-400"
+            }`}
+          >
+            {manageNotice.text}
+          </div>
+        )}
       </GlassPanel>
 
       {/* Real-time Usage & Allowance Quotas */}
@@ -414,6 +483,208 @@ export const SubscriptionBillingManager: React.FC<SubscriptionBillingManagerProp
           })}
         </div>
       </GlassPanel>
+
+      {/* Add-on Capacity Packs & Scheduled Downgrade */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <GlassPanel className="p-5 lg:col-span-2 space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs uppercase tracking-wider font-bold text-[#DFC488] flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-[#DFC488]" />
+              Add-on Capacity Packs (Instant Unlock)
+            </h3>
+            {(sub?.addons || []).length > 0 && (
+              <span className="text-[11px] text-emerald-400 font-mono">
+                {sub.addons.length} active override pack(s)
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {addonCatalog.map((addon: any) => (
+              <div
+                key={addon.addonType}
+                className="p-3.5 rounded-xl bg-white/[0.02] border border-white/[0.08] flex flex-col justify-between gap-3"
+              >
+                <div>
+                  <div className="text-xs font-semibold text-[var(--text-primary)]">{addon.label}</div>
+                  <div className="text-[11px] text-[var(--text-tertiary)] mt-0.5">{addon.unitLabel}</div>
+                  <div className="text-base font-bold font-mono text-[#DFC488] mt-2">
+                    ₹{Number(addon.unitPriceInr).toLocaleString("en-IN")}
+                    <span className="text-[10px] font-normal text-[var(--text-tertiary)]"> +18% GST</span>
+                  </div>
+                </div>
+                <GlassButton
+                  variant="secondary"
+                  size="sm"
+                  disabled={manageBusy}
+                  onClick={() => handleManageSubscription({ action: "purchase_addon", addonType: addon.addonType, quantity: 1 })}
+                >
+                  Add Pack
+                </GlassButton>
+              </div>
+            ))}
+          </div>
+        </GlassPanel>
+
+        <GlassPanel className="p-5 space-y-3 flex flex-col justify-between">
+          <div className="space-y-2">
+            <h3 className="text-xs uppercase tracking-wider font-bold text-[var(--text-secondary)]">
+              Schedule Next-Cycle Tier Change
+            </h3>
+            <p className="text-[11px] text-[var(--text-tertiary)]">
+              Move to a smaller plan on your next renewal without losing existing branches, invoices, or inventory.
+            </p>
+            <GlassSelect
+              size="sm"
+              value={downgradePlanSlug}
+              onChange={(val) => setDowngradePlanSlug(val)}
+              options={[
+                { value: "", label: "Select target tier..." },
+                ...availablePlans
+                  .filter((p: any) => p.slug !== "trial" && p.slug !== sub?.planSlug)
+                  .map((p: any) => ({
+                    value: p.slug,
+                    label: `${p.name} (₹${Number(p.monthlyPrice).toLocaleString("en-IN")}/mo)`,
+                  })),
+              ]}
+            />
+          </div>
+          <GlassButton
+            variant="secondary"
+            size="sm"
+            disabled={manageBusy || !downgradePlanSlug}
+            onClick={() => handleManageSubscription({ action: "schedule_downgrade", targetPlanSlug: downgradePlanSlug })}
+          >
+            Schedule for Renewal Date
+          </GlassButton>
+        </GlassPanel>
+      </div>
+
+      {/* Subscription Payment & GST Invoice History */}
+      <GlassPanel className="p-5 space-y-3">
+        <h3 className="text-xs uppercase tracking-wider font-bold text-[#DFC488] flex items-center gap-2">
+          <Receipt className="w-4 h-4 text-[#DFC488]" />
+          Subscription Payments &amp; GST Tax Invoices (SAC 998314)
+        </h3>
+        {recentPayments.length === 0 ? (
+          <p className="text-xs text-[var(--text-tertiary)] py-3">
+            No subscription invoices recorded yet. Upgrades and add-ons automatically generate GST tax invoices here.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="text-[11px] uppercase text-[var(--text-tertiary)] border-b border-[var(--border-subtle)]">
+                <tr>
+                  <th className="py-2 pr-3">Invoice #</th>
+                  <th className="py-2 pr-3">Plan / Method</th>
+                  <th className="py-2 pr-3">GST (18%)</th>
+                  <th className="py-2 pr-3">Net Paid</th>
+                  <th className="py-2 pr-3">Status</th>
+                  <th className="py-2 text-right">Receipt</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-subtle)]">
+                {recentPayments.map((pay: any) => (
+                  <tr key={pay.id}>
+                    <td className="py-2.5 pr-3 font-mono font-semibold text-[var(--text-primary)]">{pay.invoiceNumber}</td>
+                    <td className="py-2.5 pr-3">
+                      <div className="text-[var(--text-primary)]">{pay.planName}</div>
+                      <div className="text-[10px] text-[var(--text-tertiary)]">
+                        {pay.paymentMethod} {pay.referenceNumber ? `· ${pay.referenceNumber}` : ""}
+                      </div>
+                    </td>
+                    <td className="py-2.5 pr-3 font-mono text-[var(--text-secondary)]">
+                      ₹{Number(pay.taxAmount || 0).toLocaleString("en-IN")}
+                    </td>
+                    <td className="py-2.5 pr-3 font-mono font-bold text-[#DFC488]">
+                      ₹{Number(pay.netPaid || 0).toLocaleString("en-IN")}
+                    </td>
+                    <td className="py-2.5 pr-3">
+                      <GlassBadge variant={pay.status === "COMPLETED" ? "emerald" : pay.status === "REFUNDED" ? "coral" : "gold"} size="sm">
+                        {pay.status}
+                      </GlassBadge>
+                    </td>
+                    <td className="py-2.5 text-right space-x-2">
+                      {pay.status === "PENDING" && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setManageBusy(true);
+                            try {
+                              const r = await fetch("/api/billing/reconcile", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ paymentId: pay.id }),
+                              });
+                              const j = await r.json();
+                              setManageNotice({
+                                ok: r.ok,
+                                text: r.ok
+                                  ? j.message || `Gateway sync complete (${j.status})`
+                                  : j.error || "Unable to reconcile payment.",
+                              });
+                              fetchSubscription();
+                            } finally {
+                              setManageBusy(false);
+                            }
+                          }}
+                          className="text-[11px] font-medium text-sky-400 hover:underline"
+                        >
+                          Sync Status
+                        </button>
+                      )}
+                      {pay.invoiceNumber && (
+                        <button
+                          type="button"
+                          onClick={() => setInvoiceReceipt(pay)}
+                          className="text-[11px] font-medium text-[#DFC488] hover:underline"
+                        >
+                          Tax Invoice
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </GlassPanel>
+
+      {/* SaaS Tax Invoice Printable Slip Modal */}
+      {invoiceReceipt && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-[var(--surface-primary)] border border-[var(--border-strong)] rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl relative">
+            <button
+              onClick={() => setInvoiceReceipt(null)}
+              className="absolute top-3.5 right-3.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <div>
+              <div className="text-[11px] uppercase tracking-wider text-[#DFC488] font-bold">JewelBill SaaS Tax Invoice</div>
+              <h4 className="text-lg font-bold font-mono text-[var(--text-primary)]">{invoiceReceipt.invoiceNumber}</h4>
+              <p className="text-xs text-[var(--text-tertiary)]">SAC Code: 998314 · Cloud ERP Subscription</p>
+            </div>
+            <div className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.08] space-y-1.5 text-xs font-mono">
+              <div className="flex justify-between"><span>Plan:</span><span>{invoiceReceipt.planName} ({invoiceReceipt.billingInterval})</span></div>
+              <div className="flex justify-between"><span>Base Taxable:</span><span>₹{Number(invoiceReceipt.amount - (invoiceReceipt.discountAmount || 0)).toLocaleString("en-IN")}</span></div>
+              <div className="flex justify-between"><span>GST @ 18%:</span><span>₹{Number(invoiceReceipt.taxAmount || 0).toLocaleString("en-IN")}</span></div>
+              <div className="flex justify-between pt-1.5 border-t border-white/[0.08] font-bold text-[#DFC488]">
+                <span>Net Total:</span><span>₹{Number(invoiceReceipt.netPaid || 0).toLocaleString("en-IN")}</span>
+              </div>
+              <div className="flex justify-between text-[11px] text-[var(--text-tertiary)] pt-1">
+                <span>Date:</span>
+                <span>{new Date(invoiceReceipt.paidAt || invoiceReceipt.createdAt).toLocaleDateString("en-IN")}</span>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <GlassButton variant="ghost" size="sm" onClick={() => setInvoiceReceipt(null)}>Close</GlassButton>
+              <GlassButton variant="primary" size="sm" onClick={() => window.print()}>Print Invoice</GlassButton>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Plan Upgrade & Promo Code Modal */}
       {showUpgradeModal && (

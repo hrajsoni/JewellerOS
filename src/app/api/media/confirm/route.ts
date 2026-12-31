@@ -2,7 +2,12 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { MediaType } from "@prisma/client";
 import { ensureBusinessRecord } from "@/lib/prismaBusinessHelper";
-import { extractSessionFromRequest } from "@/lib/authSessionHelper";
+import {
+  authErrorResponse,
+  requireAnyPermission,
+  requireMerchantSession,
+} from "@/lib/authSessionHelper";
+import { checkFeatureAccess } from "@/lib/entitlements/service";
 import { getPresignedDownloadUrl } from "@/lib/media/s3Client";
 
 export async function POST(request: Request) {
@@ -17,12 +22,18 @@ export async function POST(request: Request) {
       );
     }
 
-    // 1. Authenticate session
-    const session = extractSessionFromRequest(request, body);
-    if (!session || !session.businessId) {
+    // 1. Authenticate session against DB, enforce permissions & origin, and check entitlement
+    const session = await requireAnyPermission(
+      request,
+      ["MANAGE_INVENTORY", "MANAGE_KARIGAR", "MANAGE_REPAIRS", "MANAGE_GIRVI"],
+      body
+    );
+
+    const access = await checkFeatureAccess(session.businessId, "module.inventory");
+    if (!access.allowed) {
       return NextResponse.json(
-        { error: "Unauthorized: Active authenticated session is required." },
-        { status: 401 }
+        { error: access.reason || "Media upload confirmation restricted by subscription status." },
+        { status: 403 }
       );
     }
 
@@ -139,6 +150,8 @@ export async function POST(request: Request) {
       mediaAsset,
     });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     return NextResponse.json(
       { error: "Failed to confirm media asset upload.", details: String(error) },
       { status: 500 }
@@ -149,13 +162,7 @@ export async function POST(request: Request) {
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
-    const session = extractSessionFromRequest(request);
-    if (!session?.businessId) {
-      return NextResponse.json(
-        { error: "Authentication Required: Valid merchant session required to list media." },
-        { status: 401 }
-      );
-    }
+    const session = await requireMerchantSession(request);
 
     const qBusinessId = searchParams.get("businessId") || searchParams.get("tenantId");
     if (qBusinessId && qBusinessId.trim() !== session.businessId) {
@@ -197,6 +204,8 @@ export async function GET(request: Request) {
       assets: assetsWithUrls,
     });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     return NextResponse.json(
       { error: "Failed to fetch media assets.", details: String(error) },
       { status: 500 }

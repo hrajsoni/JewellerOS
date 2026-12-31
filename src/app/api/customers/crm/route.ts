@@ -1,7 +1,9 @@
 import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireMerchantSession, requirePermission } from "@/lib/authSessionHelper";
+import { checkFeatureAccess } from "@/lib/entitlements/service";
 import {
+  ApiContractError,
   apiErrorResponse,
   apiSuccessResponse,
   getOrCreateRequestId,
@@ -100,6 +102,10 @@ export async function POST(request: Request) {
     const rawBody = await parseJsonBody(request);
     const session = await requireMerchantSession(request, rawBody);
     const businessId = session.businessId;
+    const access = await checkFeatureAccess(businessId, "module.customers");
+    if (!access.allowed) {
+      throw new ApiContractError("ENTITLEMENT_RESTRICTED", access.reason || "CRM workflow restricted by subscription.");
+    }
     const parsed = validateWithSchema(CrmPostSchema, rawBody);
 
     if (parsed.action === "merge_customers") {

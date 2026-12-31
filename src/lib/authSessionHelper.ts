@@ -278,6 +278,24 @@ export async function requirePermission(
 }
 
 /**
+ * Strictly restricts SaaS commercial contract & billing mutations to the business OWNER.
+ * Prevents non-owner managers or admins from altering plans, cancelling, or buying add-ons.
+ */
+export async function requireBillingAuthority(
+  request: Request,
+  body?: any
+): Promise<ResolvedUserSession> {
+  const session = await requireMerchantSession(request, body);
+  const role = (session.role || "SALESPERSON").toUpperCase();
+  if (role !== "OWNER") {
+    throw new Error(
+      `Security Exception: Only the business OWNER can manage subscription billing (${role} denied).`
+    );
+  }
+  return session;
+}
+
+/**
  * Enforces that the caller holds at least one of the listed permissions.
  */
 export async function requireAnyPermission(

@@ -592,6 +592,7 @@ describe("Phase 1A: Server-Authoritative Invoice Engine & Atomicity", () => {
             businessId: "biz-p1",
             payload: {
               ...base,
+              customerPan: "ABCDE1234F",
               items: [itemA, { ...itemA }],
               subtotal: base.subtotal * 2,
               taxableAmount: base.subtotal * 2,
@@ -600,7 +601,7 @@ describe("Phase 1A: Server-Authoritative Invoice Engine & Atomicity", () => {
               grandTotal: base.grandTotal * 2,
               netPayable: base.grandTotal * 2,
               totalPaid: base.grandTotal * 2,
-              payments: [{ method: "Cash", amount: base.grandTotal * 2 }],
+              payments: [{ method: "RTGS", amount: base.grandTotal * 2 }],
             },
           })
         ),
@@ -616,6 +617,7 @@ describe("Phase 1A: Server-Authoritative Invoice Engine & Atomicity", () => {
             businessId: "biz-p1",
             payload: {
               ...base,
+              customerPan: "ABCDE1234F",
               items: [itemBulk, { ...itemBulk }],
               subtotal: base.subtotal * 2,
               taxableAmount: base.subtotal * 2,
@@ -624,7 +626,7 @@ describe("Phase 1A: Server-Authoritative Invoice Engine & Atomicity", () => {
               grandTotal: base.grandTotal * 2,
               netPayable: base.grandTotal * 2,
               totalPaid: base.grandTotal * 2,
-              payments: [{ method: "Cash", amount: base.grandTotal * 2 }],
+              payments: [{ method: "RTGS", amount: base.grandTotal * 2 }],
             },
           })
         ),

@@ -71,17 +71,10 @@ export const PageTransition: React.FC<{
   routeKey?: string;
   className?: string;
 }> = ({ children, routeKey, className }) => {
-  const prefersReduced = useReducedMotion();
   return (
-    <motion.div
-      key={routeKey}
-      initial={prefersReduced ? false : { opacity: 0.92, y: 3 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={prefersReduced ? { duration: 0.01 } : { duration: 0.14, ease: ZAJNO_EASE }}
-      className={className}
-    >
+    <div key={routeKey} className={cn("jb-page-enter", className)}>
       {children}
-    </motion.div>
+    </div>
   );
 };
 

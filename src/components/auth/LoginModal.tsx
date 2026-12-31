@@ -33,7 +33,7 @@ import {
   Moon,
 } from "lucide-react";
 
-type AuthTab = "quick_switch" | "pin_login" | "otp_login" | "signup";
+type AuthTab = "quick_switch" | "pin_login" | "otp_login" | "signup" | "reset_pin";
 type OtpMethod = "EMAIL" | "PHONE";
 
 const PERMISSION_CHECKLIST: { key: PermissionKey; label: string }[] = [
@@ -106,7 +106,7 @@ const OtpDeliveryBanner: React.FC<{
   );
 };
 
-const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) => {
+export const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) => {
   const {
     user,
     allUsers,
@@ -117,6 +117,7 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
     sendOtp,
     loginWithOtp,
     registerAccount,
+    resetPinWithOtp,
     commitPendingSession,
   } = useAuth();
   const { theme } = useShowroom();
@@ -151,12 +152,24 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
   // Signup State
   const [signupName, setSignupName] = useState("");
   const [signupBusinessName, setSignupBusinessName] = useState("");
+  const [signupBusinessType, setSignupBusinessType] = useState("PROPRIETORSHIP");
+  const [signupState, setSignupState] = useState("Rajasthan");
+  const [signupGstRegistered, setSignupGstRegistered] = useState(false);
+  const [signupGstin, setSignupGstin] = useState("");
   const [signupMethod, setSignupMethod] = useState<OtpMethod>("EMAIL");
   const [signupEmail, setSignupEmail] = useState("");
   const [signupPhone, setSignupPhone] = useState("");
   const [signupPin, setSignupPin] = useState("");
   const [showSignupPin, setShowSignupPin] = useState(false);
   const [signupChallenge, setSignupChallenge] = useState<SendOtpResponse | null>(null);
+
+  // Reset PIN State
+  const [resetMethod, setResetMethod] = useState<OtpMethod>("EMAIL");
+  const [resetEmail, setResetEmail] = useState("");
+  const [resetPhone, setResetPhone] = useState("");
+  const [resetNewPin, setResetNewPin] = useState("");
+  const [resetOtpInput, setResetOtpInput] = useState("");
+  const [resetChallenge, setResetChallenge] = useState<SendOtpResponse | null>(null);
 
   const resetMessages = () => {
     setErrorMsg(null);
@@ -287,6 +300,10 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
       pin: signupPin.trim(),
       role: "OWNER",
       businessName: signupBusinessName.trim(),
+      businessType: signupBusinessType,
+      gstRegistered: signupGstRegistered,
+      gstin: signupGstRegistered && signupGstin.trim() ? signupGstin.trim().toUpperCase() : undefined,
+      state: signupState.trim() || undefined,
       challengeId: signupChallenge.challengeId,
       otp: code,
       deferSessionApply: true,
@@ -578,6 +595,21 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
             </button>
           </div>
 
+          <div className="flex justify-end -mt-2">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("reset_pin");
+                setResetChallenge(null);
+                setResetOtpInput("");
+                resetMessages();
+              }}
+              className="text-[11px] font-medium text-[var(--accent-gold-text)] hover:underline"
+            >
+              Forgot / Reset Security PIN?
+            </button>
+          </div>
+
           <div className="p-3 rounded-xl bg-white/[0.02] border border-white/[0.05] text-[11px] text-[var(--text-tertiary)] flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Sparkles size={14} className="text-[#DFC488] shrink-0" />
@@ -844,6 +876,51 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-medium text-[var(--text-secondary)]">
+                    Business Constitution
+                  </label>
+                  <select
+                    value={signupBusinessType}
+                    onChange={(e) => setSignupBusinessType(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-[var(--surface-secondary)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[#C5A059]"
+                  >
+                    <option value="PROPRIETORSHIP">Sole Proprietorship</option>
+                    <option value="PARTNERSHIP">Partnership Firm</option>
+                    <option value="LLP">LLP / Pvt Ltd</option>
+                  </select>
+                </div>
+                <GlassInput
+                  label="Showroom State (for GST Place of Supply)"
+                  placeholder="e.g. Rajasthan, Maharashtra"
+                  value={signupState}
+                  onChange={(e) => setSignupState(e.target.value)}
+                />
+              </div>
+
+              <div className="p-3 rounded-xl bg-[var(--surface-secondary)] border border-[var(--border-subtle)] space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-medium text-[var(--text-secondary)] flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={signupGstRegistered}
+                      onChange={(e) => setSignupGstRegistered(e.target.checked)}
+                    />
+                    GST Registered Showroom? (Optional — unregistered can start immediately)
+                  </label>
+                </div>
+                {signupGstRegistered && (
+                  <GlassInput
+                    label="GSTIN (15-Character)"
+                    placeholder="e.g. 08AABCU9603R1ZM"
+                    value={signupGstin}
+                    onChange={(e) => setSignupGstin(e.target.value.toUpperCase())}
+                    maxLength={15}
+                  />
+                )}
+              </div>
+
               <div className="flex justify-end gap-3 pt-1">
                 {!isGateMode && (
                   <GlassButton variant="ghost" size="md" type="button" onClick={closeLoginModal}>
@@ -912,6 +989,153 @@ const AuthPanels: React.FC<{ isGateMode?: boolean }> = ({ isGateMode = false }) 
           )}
         </div>
       )}
+
+      {/* TAB 5: Forgot / Reset Security PIN */}
+      {activeTab === "reset_pin" && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-[var(--text-primary)]">
+              Reset Security PIN via OTP
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("pin_login");
+                resetMessages();
+              }}
+              className="text-xs text-[var(--accent-gold-text)] hover:underline"
+            >
+              Back to PIN Sign In
+            </button>
+          </div>
+
+          {!resetChallenge ? (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                resetMessages();
+                setBusy(true);
+                const res = await sendOtp({
+                  email: resetMethod === "EMAIL" ? resetEmail.trim() : undefined,
+                  phone: resetMethod === "PHONE" ? resetPhone.trim() : undefined,
+                  purpose: "RESET_PIN",
+                });
+                setBusy(false);
+                if (!res.success) {
+                  setErrorMsg(res.error || "Unable to dispatch reset OTP.");
+                } else {
+                  setResetChallenge(res);
+                }
+              }}
+              className="space-y-3"
+            >
+              <div className="flex items-center gap-2 p-1 rounded-lg bg-black/40 border border-white/[0.06]">
+                <button
+                  type="button"
+                  onClick={() => setResetMethod("EMAIL")}
+                  className={`flex-1 py-1.5 rounded-md text-xs font-medium ${
+                    resetMethod === "EMAIL"
+                      ? "bg-white/10 text-[#DFC488] border border-[#C5A059]/40"
+                      : "text-[var(--text-tertiary)]"
+                  }`}
+                >
+                  Email OTP
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setResetMethod("PHONE")}
+                  className={`flex-1 py-1.5 rounded-md text-xs font-medium ${
+                    resetMethod === "PHONE"
+                      ? "bg-white/10 text-[#DFC488] border border-[#C5A059]/40"
+                      : "text-[var(--text-tertiary)]"
+                  }`}
+                >
+                  SMS OTP
+                </button>
+              </div>
+
+              {resetMethod === "EMAIL" ? (
+                <GlassInput
+                  label="Registered Email Address"
+                  type="email"
+                  value={resetEmail}
+                  onChange={(e) => setResetEmail(e.target.value)}
+                  placeholder="owner@yourshowroom.com"
+                  required
+                />
+              ) : (
+                <GlassInput
+                  label="Registered Mobile Number"
+                  type="tel"
+                  value={resetPhone}
+                  onChange={(e) => setResetPhone(e.target.value)}
+                  placeholder="9829012345"
+                  required
+                />
+              )}
+
+              <GlassButton variant="primary" size="md" type="submit" disabled={busy} className="w-full">
+                {busy ? "Sending Reset OTP..." : "Send Reset Verification OTP"}
+              </GlassButton>
+            </form>
+          ) : (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                resetMessages();
+                if (resetNewPin.trim().length < 4) {
+                  setErrorMsg("New PIN must be 4 to 12 characters.");
+                  return;
+                }
+                setBusy(true);
+                const res = await resetPinWithOtp({
+                  email: resetMethod === "EMAIL" ? resetEmail.trim() : undefined,
+                  phone: resetMethod === "PHONE" ? resetPhone.trim() : undefined,
+                  challengeId: resetChallenge.challengeId || "",
+                  otp: resetOtpInput.trim(),
+                  newPin: resetNewPin.trim(),
+                });
+                setBusy(false);
+                if (!res.success) {
+                  setErrorMsg(res.error || "Failed to reset Security PIN.");
+                } else {
+                  setSuccessToast(res.message || "PIN updated! Sign in with your new PIN.");
+                  setResetChallenge(null);
+                  setResetNewPin("");
+                  setResetOtpInput("");
+                  setActiveTab("pin_login");
+                }
+              }}
+              className="space-y-3"
+            >
+              <OtpDeliveryBanner
+                challenge={resetChallenge}
+                onAutofill={(code) => setResetOtpInput(code)}
+              />
+              <GlassInput
+                label="6-Digit OTP"
+                value={resetOtpInput}
+                onChange={(e) => setResetOtpInput(e.target.value)}
+                placeholder="123456"
+                maxLength={6}
+                required
+              />
+              <GlassInput
+                label="New Security PIN (4–6 Digits)"
+                type="password"
+                value={resetNewPin}
+                onChange={(e) => setResetNewPin(e.target.value)}
+                placeholder="••••••"
+                maxLength={12}
+                required
+              />
+              <GlassButton variant="primary" size="md" type="submit" disabled={busy} className="w-full">
+                {busy ? "Updating PIN..." : "Verify OTP & Save New PIN"}
+              </GlassButton>
+            </form>
+          )}
+        </div>
+      )}
     </div>
   );
 };
@@ -950,7 +1174,9 @@ export const AuthGateScreen: React.FC = () => {
         <AuthPanels isGateMode />
 
         <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-tertiary)]">
-          <span>30-Day Free Trial · GST &amp; BIS HUID Compliant</span>
+          <Link href="/" className="font-semibold text-[var(--accent-gold-text)] hover:underline">
+            &larr; JewelBill Website
+          </Link>
           <div className="flex items-center gap-3">
             <Link href="/terms" className="hover:text-[var(--accent-gold-text)] transition-colors">
               Terms

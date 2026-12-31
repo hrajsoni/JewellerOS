@@ -10,6 +10,12 @@ export type OutboxEventType =
   | "SUBSCRIPTION_EXPIRED"
   | "SUBSCRIPTION_SUSPENDED"
   | "SUBSCRIPTION_REACTIVATED"
+  | "SUBSCRIPTION_CANCELLED"
+  | "SUBSCRIPTION_GRACE_ENTERED"
+  | "DOWNGRADE_SCHEDULED"
+  | "PLAN_UPDATED"
+  | "PROMO_MODIFIED"
+  | "SUPPORT_SESSION_STARTED"
   | "REFUND_PROCESSED";
 
 export type OutboxStatus = "PENDING" | "PROCESSING" | "COMPLETED" | "FAILED" | "DEAD_LETTER";
@@ -17,7 +23,7 @@ export type OutboxStatus = "PENDING" | "PROCESSING" | "COMPLETED" | "FAILED" | "
 export interface CreateOutboxEventParams {
   eventType: OutboxEventType;
   businessId?: string | null;
-  aggregateType: "Business" | "Subscription" | "Payment" | "Entitlement" | "Plan";
+  aggregateType: "Business" | "Subscription" | "Payment" | "Entitlement" | "Plan" | "PromoCode" | "Support";
   aggregateId: string;
   idempotencyKey: string;
   payload: Record<string, any>;

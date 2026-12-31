@@ -2,7 +2,7 @@ import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { mapDbCustomer } from "@/lib/prismaMappers";
 import { ensureBusinessRecord, normalizeGstin, postBalancedJournalEntry } from "@/lib/prismaBusinessHelper";
-import { resolveRequestBusinessId, requirePermission } from "@/lib/authSessionHelper";
+import { requireAnyPermission, requirePermission } from "@/lib/authSessionHelper";
 import { checkFeatureAccess } from "@/lib/entitlements/service";
 import {
   ApiContractError,
@@ -21,7 +21,14 @@ export async function GET(request: Request) {
   const requestId = getOrCreateRequestId(request);
   try {
     const query = parseQueryParams(request, PaginationQuerySchema);
-    const tenantId = await resolveRequestBusinessId(request);
+    const session = await requireAnyPermission(request, [
+      "MANAGE_CUSTOMERS",
+      "FINALIZE_RETAIL_BILL",
+      "MANAGE_GIRVI",
+      "MANAGE_REPAIRS",
+      "VIEW_OWNER_REPORTS",
+    ]);
+    const tenantId = session.businessId;
 
     const customers = await prisma.customer.findMany({
       where: { businessId: tenantId },
@@ -51,11 +58,12 @@ export async function POST(request: Request) {
   const requestId = getOrCreateRequestId(request);
   try {
     const rawBody = await parseJsonBody(request);
-    const resolvedBusinessId = await resolveRequestBusinessId(request, rawBody);
-    const businessId =
-      typeof rawBody.businessId === "string" && rawBody.businessId.trim()
-        ? rawBody.businessId.trim()
-        : resolvedBusinessId;
+    const session = await requireAnyPermission(
+      request,
+      ["MANAGE_CUSTOMERS", "FINALIZE_RETAIL_BILL", "MANAGE_GIRVI", "MANAGE_REPAIRS"],
+      rawBody
+    );
+    const businessId = session.businessId;
 
     const access = await checkFeatureAccess(businessId, "module.customers");
     if (!access.allowed) {

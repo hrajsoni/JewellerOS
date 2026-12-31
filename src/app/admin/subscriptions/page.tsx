@@ -7,8 +7,10 @@ export default function AdminSubscriptionsPage() {
   const [subscriptions, setSubscriptions] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Manual payment modal
+  // Manual payment & refund modals
   const [selectedSub, setSelectedSub] = useState<any>(null);
+  const [refundTarget, setRefundTarget] = useState<any>(null);
+  const [refundInput, setRefundInput] = useState({ amountInr: 0, reason: "" });
   const [payInput, setPayInput] = useState({
     amount: 4999,
     paymentMethod: "UPI",
@@ -49,6 +51,7 @@ export default function AdminSubscriptionsPage() {
         body: JSON.stringify({
           subscriptionId: selectedSub.id,
           ...payInput,
+          taxMode: "INCLUSIVE",
         }),
       });
 
@@ -227,6 +230,36 @@ export default function AdminSubscriptionsPage() {
                           Record Payment
                         </button>
                       )}
+                      {lastPayment?.status === "COMPLETED" && (
+                        <button
+                          onClick={() => {
+                            setRefundTarget(lastPayment);
+                            setRefundInput({
+                              amountInr: Number(lastPayment.netPaid || 0),
+                              reason: "Merchant refund approved by billing ops",
+                            });
+                            setMsg("");
+                          }}
+                          className="px-2 py-1 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/30 rounded text-[11px]"
+                        >
+                          Issue Refund
+                        </button>
+                      )}
+                      {lastPayment?.status === "PENDING" && (
+                        <button
+                          onClick={async () => {
+                            await fetch("/api/admin/subscriptions", {
+                              method: "PATCH",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ action: "RECONCILE_PAYMENT", paymentId: lastPayment.id }),
+                            });
+                            fetchSubscriptions();
+                          }}
+                          className="px-2 py-1 bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/30 rounded text-[11px]"
+                        >
+                          Sync Gateway
+                        </button>
+                      )}
                     </td>
                   </tr>
                 );
@@ -269,7 +302,7 @@ export default function AdminSubscriptionsPage() {
 
             <form onSubmit={handleManualPayment} className="space-y-3.5 text-xs">
               <div>
-                <label className="block text-slate-300 font-medium mb-1">Amount Paid (₹)</label>
+                <label className="block text-slate-300 font-medium mb-1">Total Amount Paid (₹, Incl. 18% GST)</label>
                 <input
                   type="number"
                   required
@@ -343,6 +376,74 @@ export default function AdminSubscriptionsPage() {
                   className="px-4 py-2 bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-slate-950 font-semibold rounded-lg disabled:opacity-50"
                 >
                   {submitting ? "Processing..." : "Confirm & Propagate"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {refundTarget && (
+        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl relative space-y-4 text-xs">
+            <button onClick={() => setRefundTarget(null)} className="absolute top-4 right-4 text-slate-500 hover:text-slate-300">
+              <X className="w-5 h-5" />
+            </button>
+            <h3 className="text-base font-bold text-slate-100">Issue Subscription Refund · {refundTarget.invoiceNumber}</h3>
+            {msg && <div className="p-2.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-300">{msg}</div>}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setSubmitting(true);
+                setMsg("");
+                try {
+                  const res = await fetch("/api/admin/subscriptions", {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      action: "ISSUE_REFUND",
+                      paymentId: refundTarget.id,
+                      refundAmountInr: Number(refundInput.amountInr),
+                      reason: refundInput.reason,
+                    }),
+                  });
+                  const json = await res.json();
+                  if (!res.ok) throw new Error(json.error || "Refund failed");
+                  setRefundTarget(null);
+                  fetchSubscriptions();
+                } catch (err: any) {
+                  setMsg(`Error: ${err.message}`);
+                } finally {
+                  setSubmitting(false);
+                }
+              }}
+              className="space-y-3"
+            >
+              <div>
+                <label className="block text-slate-300 mb-1">Refund Amount (₹) — Full or Partial</label>
+                <input
+                  type="number"
+                  required
+                  step="0.01"
+                  max={Number(refundTarget.netPaid || 0)}
+                  value={refundInput.amountInr}
+                  onChange={(e) => setRefundInput({ ...refundInput, amountInr: Number(e.target.value) })}
+                  className="w-full p-2 bg-slate-950 border border-slate-800 rounded-lg text-slate-100 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-300 mb-1">Audit Reason</label>
+                <input
+                  type="text"
+                  required
+                  value={refundInput.reason}
+                  onChange={(e) => setRefundInput({ ...refundInput, reason: e.target.value })}
+                  className="w-full p-2 bg-slate-950 border border-slate-800 rounded-lg text-slate-100"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setRefundTarget(null)} className="px-4 py-2 bg-slate-800 rounded-lg text-slate-300">Cancel</button>
+                <button type="submit" disabled={submitting} className="px-4 py-2 bg-red-500 text-white font-bold rounded-lg">
+                  {submitting ? "Processing..." : "Confirm Refund"}
                 </button>
               </div>
             </form>

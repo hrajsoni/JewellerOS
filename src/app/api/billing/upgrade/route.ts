@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requirePermission, authErrorResponse } from "@/lib/authSessionHelper";
+import { requireBillingAuthority, authErrorResponse } from "@/lib/authSessionHelper";
 import {
   createPaymentOrder,
   submitManualPaymentForReview,
@@ -9,7 +9,7 @@ import {
 import { BillingInterval } from "@prisma/client";
 
 /**
- * Consolidated Merchant Upgrade Route:
+ * Consolidated Merchant Upgrade Route (Strictly OWNER authorized):
  * - Online verified payment: cryptographically verifies razorpaySignature before activation.
  * - Offline wire/UPI payments: creates a payment with status PENDING_VERIFICATION for admin audit.
  * - Online order intent: generates a pending order with gatewayOrderId for Razorpay checkout.
@@ -18,7 +18,7 @@ import { BillingInterval } from "@prisma/client";
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const session = await requirePermission(request, "MANAGE_EMPLOYEES", body);
+    const session = await requireBillingAuthority(request, body);
     const businessId = session.businessId;
 
     const {

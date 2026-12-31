@@ -79,6 +79,16 @@ export async function POST(request: Request) {
       include: { applicablePlans: { include: { plan: true } } },
     });
 
+    await prisma.platformAuditLog.create({
+      data: {
+        adminId: auth.session.id,
+        action: "PROMO_CREATED",
+        targetType: "PromoCode",
+        targetId: promo.id,
+        details: { code: promo.code, discountType: promo.discountType, discountValue: Number(promo.discountValue) },
+      },
+    });
+
     return NextResponse.json({ success: true, promoCode: promo });
   } catch (error) {
     return NextResponse.json(
@@ -103,6 +113,16 @@ export async function PATCH(request: Request) {
     const updated = await prisma.promoCode.update({
       where: { id },
       data: { isActive },
+    });
+
+    await prisma.platformAuditLog.create({
+      data: {
+        adminId: auth.session.id,
+        action: isActive ? "PROMO_ACTIVATED" : "PROMO_PAUSED",
+        targetType: "PromoCode",
+        targetId: updated.id,
+        details: { code: updated.code, isActive },
+      },
     });
 
     return NextResponse.json({ success: true, promoCode: updated });

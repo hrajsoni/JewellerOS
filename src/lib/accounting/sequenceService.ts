@@ -50,7 +50,13 @@ export async function allocateNextSequence(
 }
 
 export function formatFySequenceNumber(prefix: string, fyCode: string, seq: number): string {
-  return `${prefix}-${fyCode}-${String(seq).padStart(4, "0")}`;
+  const formatted = `${prefix}-${fyCode}-${String(seq).padStart(4, "0")}`;
+  if (formatted.length > 16) {
+    throw new Error(
+      `GST Rule 46(b) sequence length violation: '${formatted}' exceeds 16 characters.`
+    );
+  }
+  return formatted;
 }
 
 export async function allocateFySequenceNumber(

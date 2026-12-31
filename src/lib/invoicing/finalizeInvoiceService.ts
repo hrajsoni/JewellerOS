@@ -29,6 +29,12 @@ import {
   recordMetalMovementInTx,
   recordMetalTransferPairInTx,
 } from "@/lib/metal/custodyService";
+import {
+  evaluateCashReceiptLimit,
+  evaluatePanOrForm97Requirement,
+  extractCashPaymentTotal,
+  sumCustomerSameDayCashInTx,
+} from "@/lib/compliance/indianTaxRules";
 
 export class InvoiceValidationError extends Error {
   constructor(message: string) {
@@ -168,7 +174,7 @@ export function validateAndNormalizeInvoicePayload(
         "Validation Error: Negative weight, rate, making, or discount is prohibited."
       );
     }
-    if (netW > 0 && mRate > 0 && Math.abs(mVal - r2(netW * mRate)) > 2) {
+    if (netW > 0 && mRate > 0 && Math.abs(mVal - r2(netW * mRate)) > 0.02) {
       throw new InvoiceValidationError(
         `Validation Error: Line item metalValue (${mVal}) does not match netWeight * metalRate (${r2(netW * mRate)}).`
       );
@@ -183,7 +189,7 @@ export function validateAndNormalizeInvoicePayload(
         "Validation Error: Negative line item subtotal is prohibited."
       );
     }
-    if ((mVal > 0 || mkChg > 0 || stVal > 0) && Math.abs(clientLine - derivedLine) > 2) {
+    if ((mVal > 0 || mkChg > 0 || stVal > 0) && Math.abs(clientLine - derivedLine) > 0.02) {
       throw new InvoiceValidationError(
         `Validation Error: Line item subtotal mismatch. Derived ${derivedLine.toFixed(2)}, received ${clientLine.toFixed(2)}.`
       );
@@ -199,7 +205,7 @@ export function validateAndNormalizeInvoicePayload(
       ? new Decimal(Number(taxableAmount)).toDecimalPlaces(2)
       : derivedTaxable;
 
-  if (numTaxable.minus(derivedTaxable).abs().gt(2)) {
+  if (numTaxable.minus(derivedTaxable).abs().gt("0.02")) {
     throw new InvoiceValidationError(
       `Validation Error: Taxable amount mismatch. Expected ${derivedTaxable.toFixed(2)}, received ${numTaxable.toFixed(2)}.`
     );
@@ -231,9 +237,12 @@ export function validateAndNormalizeInvoicePayload(
         : 0;
     if (effectiveGstPct > 0) {
       const expectedGst = numTaxable.times(effectiveGstPct).dividedBy(100).toDecimalPlaces(2);
-      if (numGst.minus(expectedGst).abs().gt(2)) {
+      const roundedWholeGst = new Decimal(Math.round(expectedGst.toNumber()));
+      const matchesExact = numGst.minus(expectedGst).abs().lte("0.02");
+      const matchesWholeRupeeRound = numGst.minus(roundedWholeGst).abs().lte("0.01");
+      if (!matchesExact && !matchesWholeRupeeRound) {
         throw new InvoiceValidationError(
-          `Validation Error: GST amount mismatch for ${effectiveGstPct}% rate. Expected ≈ ₹${expectedGst.toFixed(2)}, received ₹${numGst.toFixed(2)}.`
+          `Validation Error: GST amount mismatch for ${effectiveGstPct}% rate. Expected ₹${expectedGst.toFixed(2)}, received ₹${numGst.toFixed(2)}.`
         );
       }
     }
@@ -250,6 +259,11 @@ export function validateAndNormalizeInvoicePayload(
   }
 
   const numRoundOff = new Decimal(Number(roundOff || 0)).toDecimalPlaces(2);
+  if (numRoundOff.abs().gt("1.00")) {
+    throw new InvoiceValidationError(
+      `Validation Error: Invoice roundOff (₹${numRoundOff.toFixed(2)}) exceeds statutory ±₹1.00 rounding bound.`
+    );
+  }
 
   const expectedGrandTotal = Decimal.max(
     0,
@@ -263,11 +277,11 @@ export function validateAndNormalizeInvoicePayload(
 
   if (
     clientGrandTotal.isNegative() ||
-    clientGrandTotal.minus(expectedGrandTotal).abs().gt(2) ||
-    (numSubtotal.gt(0) && clientGrandTotal.plus(numDiscount).lt(numSubtotal.minus(2)))
+    clientGrandTotal.minus(expectedGrandTotal).abs().gt("0.02") ||
+    (numSubtotal.gt(0) && clientGrandTotal.plus(numDiscount).lt(numSubtotal.minus("0.02")))
   ) {
     throw new InvoiceValidationError(
-      `Validation Error: Invoice total mismatch. Expected ≈ ${expectedGrandTotal.toFixed(2)}, received ${clientGrandTotal.toFixed(2)}.`
+      `Validation Error: Invoice total mismatch. Expected ${expectedGrandTotal.toFixed(2)}, received ${clientGrandTotal.toFixed(2)}.`
     );
   }
 
@@ -313,7 +327,7 @@ export function validateAndNormalizeInvoicePayload(
 
   if (
     totalPaid !== undefined &&
-    new Decimal(Number(totalPaid)).toDecimalPlaces(2).minus(derivedTotalPaid).abs().gt(1)
+    new Decimal(Number(totalPaid)).toDecimalPlaces(2).minus(derivedTotalPaid).abs().gt("0.01")
   ) {
     throw new InvoiceValidationError(
       `Validation Error: totalPaid mismatch. Sum of payments is ${derivedTotalPaid.toFixed(2)}, received ${Number(totalPaid).toFixed(2)}.`
@@ -322,7 +336,7 @@ export function validateAndNormalizeInvoicePayload(
 
   if (
     balanceDue !== undefined &&
-    new Decimal(Number(balanceDue)).toDecimalPlaces(2).minus(derivedBalanceDue).abs().gt(1)
+    new Decimal(Number(balanceDue)).toDecimalPlaces(2).minus(derivedBalanceDue).abs().gt("0.01")
   ) {
     throw new InvoiceValidationError(
       `Validation Error: balanceDue mismatch. Expected ${derivedBalanceDue.toFixed(2)}, received ${Number(balanceDue).toFixed(2)}.`
@@ -331,7 +345,7 @@ export function validateAndNormalizeInvoicePayload(
 
   if (
     netPayable !== undefined &&
-    new Decimal(Number(netPayable)).toDecimalPlaces(2).minus(derivedNetPayable).abs().gt(2)
+    new Decimal(Number(netPayable)).toDecimalPlaces(2).minus(derivedNetPayable).abs().gt("0.02")
   ) {
     throw new InvoiceValidationError(
       `Validation Error: netPayable mismatch. Expected ${derivedNetPayable.toFixed(2)}, received ${Number(netPayable).toFixed(2)}.`
@@ -451,7 +465,7 @@ export async function finalizeInvoiceInTransaction(
       }
       ogSum = ogSum.plus(ogCredit);
     }
-    if (ogSum.minus(new Decimal(Number(amounts.oldGoldDeduction))).abs().gt(2)) {
+    if (ogSum.minus(new Decimal(Number(amounts.oldGoldDeduction))).abs().gt("0.02")) {
       throw new InvoiceValidationError(
         `Validation Error: oldGoldDeduction (${Number(amounts.oldGoldDeduction).toFixed(2)}) does not match sum of oldGoldExchange items (${ogSum.toFixed(2)}).`
       );
@@ -535,6 +549,7 @@ export async function finalizeInvoiceInTransaction(
 
   // 2. Resolve customer (strictly scoped to businessId)
   let resolvedCustomerId: string | undefined = undefined;
+  let existingCustomerPan: string | null = null;
   if (payload.customerId) {
     const byId = await tx.customer.findFirst({
       where: { id: payload.customerId, businessId },
@@ -545,9 +560,40 @@ export async function finalizeInvoiceInTransaction(
       );
     }
     resolvedCustomerId = byId.id;
+    existingCustomerPan = byId.panNumber || null;
   }
 
   const cleanPhone = String(payload.customerPhone || "").trim();
+  const invoiceDateForCompliance = payload.invoiceDate ? new Date(payload.invoiceDate) : new Date();
+
+  // LAW-01 (Sec 186 / Sec 451, Income-tax Act 2025) & LAW-02 (Rule 159 / Form 97, Income-tax Rules 2026)
+  const cashOnThisInvoice = extractCashPaymentTotal(payments);
+  if (cashOnThisInvoice > 0) {
+    const priorSameDayCash = await sumCustomerSameDayCashInTx(tx, {
+      businessId,
+      customerId: resolvedCustomerId,
+      customerPhone: cleanPhone,
+      invoiceDate: invoiceDateForCompliance,
+    });
+    const cashCompliance = evaluateCashReceiptLimit({
+      cashOnThisInvoice,
+      priorSameDayCashForCustomer: priorSameDayCash,
+    });
+    if (!cashCompliance.allowed) {
+      throw new InvoiceValidationError(cashCompliance.reason!);
+    }
+  }
+
+  const panCompliance = evaluatePanOrForm97Requirement({
+    grandTotal: amounts.grandTotal,
+    customerPan: payload.customerPan || existingCustomerPan,
+    form97Submitted: Boolean(payload.form97Submitted),
+    form97Reference: payload.form97Reference,
+  });
+  if (!panCompliance.satisfied) {
+    throw new InvoiceValidationError(panCompliance.reason!);
+  }
+
   if (!resolvedCustomerId && cleanPhone.length >= 5) {
     const upsertedCustomer = await tx.customer.upsert({
       where: { businessId_phone: { businessId, phone: cleanPhone } },
@@ -581,11 +627,21 @@ export async function finalizeInvoiceInTransaction(
     });
   }
 
-  // 3. Allocate gapless Financial-Year invoice number via BusinessSequence (or legacy mock fallback)
+  // 3. Allocate gapless Financial-Year invoice number via BusinessSequence (CGST Rule 46(b): <= 16 chars)
   let finalInvoiceNumber =
     payload.invoiceNumber && payload.invoiceNumber !== "auto"
       ? String(payload.invoiceNumber).trim().slice(0, 50)
       : "";
+
+  if (
+    finalInvoiceNumber &&
+    (payload.type === "RETAIL_GST" || payload.type === "WHOLESALE_GST" || !payload.type) &&
+    finalInvoiceNumber.length > 16
+  ) {
+    throw new InvoiceValidationError(
+      `Validation Error (CGST Rule 46(b)): Tax invoice number '${finalInvoiceNumber}' exceeds 16 characters.`
+    );
+  }
 
   if (!finalInvoiceNumber) {
     if (

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { processPendingOutboxEvents } from "@/lib/events/durableWorker";
+import { runSubscriptionLifecycleSweep } from "@/lib/entitlements/service";
 
 /**
  * Serverless Cron Endpoint for Durable Outbox Event Processing:
@@ -28,11 +29,15 @@ export async function POST(request: Request) {
     const { searchParams } = new URL(request.url);
     const batchSize = Math.min(100, Math.max(1, parseInt(searchParams.get("batch") || "25", 10)));
 
-    const results = await processPendingOutboxEvents(batchSize);
+    const [results, lifecycleSweep] = await Promise.all([
+      processPendingOutboxEvents(batchSize),
+      runSubscriptionLifecycleSweep(),
+    ]);
 
     return NextResponse.json({
       success: true,
       processedCount: results.length,
+      lifecycleSweep,
       timestamp: new Date().toISOString(),
       results,
     });

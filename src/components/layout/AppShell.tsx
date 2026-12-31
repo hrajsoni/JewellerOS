@@ -95,7 +95,7 @@ const CommandPaletteHost: React.FC<{
   );
 };
 
-const PREFETCH_ROUTES = ["/calculator", "/pos", "/inventory", "/customers", "/invoices", "/accounts", "/rates"];
+const PREFETCH_ROUTES = ["/dashboard", "/calculator", "/pos", "/inventory", "/customers", "/invoices", "/accounts", "/rates"];
 
 const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
   const router = useRouter();
@@ -192,7 +192,7 @@ const AppShellContent: React.FC<AppShellContentProps> = ({ children }) => {
   }
 
   const mobileQuickNav = [
-    { label: "Home", href: "/", icon: LayoutDashboard },
+    { label: "Home", href: "/dashboard", icon: LayoutDashboard },
     { label: "POS Bill", href: "/pos", icon: Calculator },
     { label: "Inventory", href: "/inventory", icon: Package },
     { label: "Customers", href: "/customers", icon: Users },

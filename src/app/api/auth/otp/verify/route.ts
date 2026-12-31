@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
-import { verifyAndValidateChallenge } from "@/lib/otpService";
+import {
+  resolveOtpDestination,
+  verifyAndValidateChallenge,
+  type OtpPurposeType,
+} from "@/lib/otpService";
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { challengeId, otp } = body;
+    const { challengeId, otp, purpose, email, phone } = body;
 
     if (!challengeId || !otp) {
       return NextResponse.json(
@@ -13,9 +17,28 @@ export async function POST(request: Request) {
       );
     }
 
+    const normalizedPurpose = String(purpose || "").trim().toUpperCase() as OtpPurposeType;
+    if (!["SIGNUP", "LOGIN", "RESET_PIN"].includes(normalizedPurpose)) {
+      return NextResponse.json(
+        { error: "Valid OTP purpose (SIGNUP, LOGIN, or RESET_PIN) is required." },
+        { status: 400 }
+      );
+    }
+
+    let expectedTarget: string | undefined;
+    if (email || phone) {
+      const resolved = resolveOtpDestination({ email, phone });
+      if (!resolved.ok) {
+        return NextResponse.json({ error: resolved.error }, { status: 400 });
+      }
+      expectedTarget = resolved.target;
+    }
+
     const res = await verifyAndValidateChallenge({
       challengeId: String(challengeId),
       otp: String(otp),
+      expectedPurpose: normalizedPurpose,
+      expectedTarget,
       consume: false,
     });
 

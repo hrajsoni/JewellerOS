@@ -60,29 +60,35 @@ export async function GET(request: Request) {
     }
 
     const effectiveRole = (currentUser?.role || auth.session.role || "SALESPERSON") as RoleType;
+    const effectivePermissions = getPermissionsListForRole(effectiveRole);
+    const canViewTeamRoster =
+      effectivePermissions.includes("MANAGE_EMPLOYEES") ||
+      effectivePermissions.includes("VIEW_OWNER_REPORTS");
 
     return NextResponse.json({
       authenticated: true,
       session: {
         ...auth.session,
         role: effectiveRole,
-        permissions: getPermissionsListForRole(effectiveRole),
+        permissions: effectivePermissions,
         branchId: currentUser?.branchId ?? auth.session.branchId ?? null,
         branchName: currentUser?.branch?.name || auth.session.branchName || "Main Showroom",
         businessName: business.name,
       },
-      teamUsers: teamUsers.map((u) => ({
-        ...u,
-        email: u.email || "",
-        phone: u.phone || "",
-        advanceBalance: 0,
-        createdAt: u.createdAt.toISOString(),
-      })),
+      teamUsers: canViewTeamRoster
+        ? teamUsers.map((u) => ({
+            ...u,
+            email: u.email || "",
+            phone: u.phone || "",
+            advanceBalance: 0,
+            createdAt: u.createdAt.toISOString(),
+          }))
+        : [],
     });
   } catch {
-    return NextResponse.json({
-      authenticated: true,
-      session: auth.session,
-    });
+    return NextResponse.json(
+      { error: "Unable to verify active session against database." },
+      { status: 503 }
+    );
   }
 }

@@ -15,7 +15,7 @@ function BillingContent() {
           Subscription &amp; Plan Billing
         </h1>
         <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-          Manage your JewelBill showroom plan, 30-day evaluation status, promo codes, and GST billing.
+          Manage your JewelBill showroom plan, trial status, promo codes, and GST billing.
         </p>
       </div>
       <SubscriptionBillingManager tenantId={activeTenant.id} />

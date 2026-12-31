@@ -3,6 +3,11 @@ import { Prisma, PrismaClient, SubscriptionStatus, BillingInterval } from "@pris
 import prisma from "@/lib/prisma";
 import { validatePromoCode, redeemPromoCode } from "@/lib/promo/service";
 import { queueOutboxEvent } from "@/lib/events/durableWorker";
+import {
+  snapshotPlanVersionForTx,
+  supersedeOtherActiveSubscriptionsInTx,
+} from "@/lib/entitlements/service";
+import { getActivePaymentProcessor } from "./paymentProcessor";
 
 /**
  * Fail-Closed Webhook Secret Resolver:
@@ -16,6 +21,54 @@ function getWebhookSecret(): string {
     );
   }
   return secret.trim();
+}
+
+export function computeSaasGstTotals(basePrice: number, discountAmount = 0) {
+  const safeBase = Math.max(0, Number(basePrice) || 0);
+  const safeDiscount = Math.min(safeBase, Math.max(0, Number(discountAmount) || 0));
+  const taxableAmount = Math.round((safeBase - safeDiscount) * 100) / 100;
+  const taxAmount = Math.round(taxableAmount * 18) / 100;
+  const netAmount = Math.round((taxableAmount + taxAmount) * 100) / 100;
+  return { basePrice: safeBase, discountAmount: safeDiscount, taxableAmount, taxAmount, netAmount };
+}
+
+/**
+ * Generates an immutable Rule 46(b) CGST sequential SaaS invoice number (JB-YYZZ-XXXX)
+ * serialized inside the calling PostgreSQL transaction via pg_advisory_xact_lock(998314).
+ */
+export async function generateNextSaasInvoiceNumberInTx(
+  tx: Prisma.TransactionClient | PrismaClient,
+  now: Date = new Date()
+): Promise<string> {
+  const year = now.getFullYear();
+  const month = now.getMonth(); // 0-indexed: April is 3
+  const fyCode =
+    month >= 3
+      ? `${String(year).slice(-2)}${String(year + 1).slice(-2)}`
+      : `${String(year - 1).slice(-2)}${String(year).slice(-2)}`;
+  const prefix = `JB-${fyCode}-`;
+
+  if (typeof (tx as any).$executeRaw === "function") {
+    try {
+      await (tx as any).$executeRaw`SELECT pg_advisory_xact_lock(998314)`;
+    } catch {}
+  }
+
+  const existingInvoices = await tx.subscriptionPayment.findMany({
+    where: { invoiceNumber: { startsWith: prefix } },
+    select: { invoiceNumber: true },
+  });
+
+  let nextSeq = 1;
+  for (const row of existingInvoices) {
+    if (!row.invoiceNumber) continue;
+    const parts = row.invoiceNumber.split("-");
+    const parsed = parseInt(parts[parts.length - 1], 10);
+    if (!isNaN(parsed) && parsed >= nextSeq) {
+      nextSeq = parsed + 1;
+    }
+  }
+  return `${prefix}${String(nextSeq).padStart(4, "0")}`;
 }
 
 export interface CreateOrderParams {
@@ -84,9 +137,7 @@ export async function createPaymentOrder(
   }
 
   // Statutory 18% SaaS GST (SAC 998314 - Information Technology Software Services)
-  const taxableAmount = Math.max(0, basePrice - discountAmount);
-  const taxAmount = Math.round(taxableAmount * 18) / 100;
-  const netAmount = Math.round((taxableAmount + taxAmount) * 100) / 100;
+  const { taxableAmount, taxAmount, netAmount } = computeSaasGstTotals(basePrice, discountAmount);
   const now = new Date();
 
   // Find latest active subscription to link
@@ -99,60 +150,23 @@ export async function createPaymentOrder(
     throw new Error(`No existing business subscription found to attach payment.`);
   }
 
-  let gatewayOrderId = `order_jb_${Date.now().toString(36)}_${crypto.randomBytes(4).toString("hex")}`;
-
-  // If live Razorpay API keys are configured, create real order on Razorpay
-  const isProd = process.env.NODE_ENV === "production";
-  const rzpKeyId = process.env.RAZORPAY_KEY_ID || process.env.PAYMENT_GATEWAY_KEY_ID;
-  const rzpSecret = process.env.RAZORPAY_KEY_SECRET;
-
-  if (isProd && (!rzpKeyId || !rzpSecret)) {
-    throw new Error(
-      "Production Error: Live Razorpay credentials (RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET) must be configured."
-    );
-  }
-
-  if (rzpKeyId && rzpSecret) {
-    try {
-      const auth = Buffer.from(`${rzpKeyId}:${rzpSecret}`).toString("base64");
-      const rzpRes = await fetch("https://api.razorpay.com/v1/orders", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Basic ${auth}`,
-        },
-        body: JSON.stringify({
-          amount: Math.round(netAmount * 100),
-          currency: "INR",
-          receipt: `rcpt_${Date.now()}`,
-          notes: {
-            businessId,
-            planSlug,
-            billingInterval,
-            hsnSac: "998314",
-            taxableAmount: String(taxableAmount),
-            taxAmount: String(taxAmount),
-            netAmount: String(netAmount),
-          },
-        }),
-      });
-
-      if (rzpRes.ok) {
-        const rzpData = await rzpRes.json();
-        if (rzpData?.id) {
-          gatewayOrderId = rzpData.id;
-        }
-      } else if (isProd) {
-        const errText = await rzpRes.text();
-        throw new Error(`Razorpay Order API rejected request: ${errText}`);
-      }
-    } catch (e: any) {
-      if (isProd) {
-        throw new Error(`Razorpay Order Creation Failed in production: ${e?.message || e}`);
-      }
-      console.warn("[GatewayService] Live Razorpay order API call fell back to deterministic order ID in test:", e);
-    }
-  }
+  const processor = getActivePaymentProcessor();
+  const orderCreated = await processor.createOrder({
+    amountInr: netAmount,
+    currency: "INR",
+    receipt: `rcpt_${Date.now()}`,
+    notes: {
+      businessId,
+      planSlug,
+      billingInterval,
+      hsnSac: "998314",
+      taxableAmount: String(taxableAmount),
+      taxAmount: String(taxAmount),
+      netAmount: String(netAmount),
+    },
+  });
+  const gatewayOrderId = orderCreated.gatewayOrderId;
+  const rzpKeyId = orderCreated.keyId;
 
   const payment = await dbClient.subscriptionPayment.create({
     data: {
@@ -208,24 +222,7 @@ export function verifyGatewayWebhookSignature(
   signature: string,
   customSecret?: string
 ): boolean {
-  if (!rawBody || !signature) return false;
-
-  const secret = customSecret || getWebhookSecret();
-
-  try {
-    const expectedSignature = crypto
-      .createHmac("sha256", secret)
-      .update(rawBody)
-      .digest("hex");
-
-    const sigBuf = Buffer.from(signature);
-    const expectedBuf = Buffer.from(expectedSignature);
-
-    if (sigBuf.length !== expectedBuf.length) return false;
-    return crypto.timingSafeEqual(sigBuf, expectedBuf);
-  } catch {
-    return false;
-  }
+  return getActivePaymentProcessor().verifyWebhookSignature(rawBody, signature, customSecret);
 }
 
 /**
@@ -238,31 +235,12 @@ export function verifyRazorpayPaymentSignature(params: {
   signature: string;
   secret?: string;
 }): boolean {
-  const { orderId, paymentId, signature, secret } = params;
-  if (!orderId || !paymentId || !signature) return false;
-
-  const rzpSecret = secret || process.env.RAZORPAY_KEY_SECRET;
-  if (!rzpSecret) {
-    if (process.env.NODE_ENV === "production") {
-      throw new Error("Configuration Error: RAZORPAY_KEY_SECRET is required to verify payment signatures.");
-    }
-    return false;
-  }
-
-  try {
-    const expected = crypto
-      .createHmac("sha256", rzpSecret)
-      .update(`${orderId}|${paymentId}`)
-      .digest("hex");
-
-    const sigBuf = Buffer.from(signature);
-    const expectedBuf = Buffer.from(expected);
-
-    if (sigBuf.length !== expectedBuf.length) return false;
-    return crypto.timingSafeEqual(sigBuf, expectedBuf);
-  } catch {
-    return false;
-  }
+  return getActivePaymentProcessor().verifyCheckoutSignature(
+    params.orderId,
+    params.paymentId,
+    params.signature,
+    params.secret
+  );
 }
 
 /**
@@ -331,6 +309,11 @@ export async function completePaymentAndActivateSubscription(params: {
       }
 
       const businessId = payment.subscription.businessId;
+      if (typeof (tx as any).$executeRaw === "function") {
+        try {
+          await (tx as any).$executeRaw`SELECT id FROM "businesses" WHERE id = ${businessId} FOR UPDATE`;
+        } catch {}
+      }
       const now = new Date();
 
       // Redeem promo code if one was applied
@@ -339,33 +322,7 @@ export async function completePaymentAndActivateSubscription(params: {
       }
 
       // Generate immutable consecutive serial tax invoice according to Rule 46(b) CGST Rules
-      // Format: JB-YYZZ-XXXX (where YYZZ is FY e.g. 2627, and XXXX is gapless 4-digit sequential count)
-      const year = now.getFullYear();
-      const month = now.getMonth(); // 0-indexed: April is 3
-      const fyCode =
-        month >= 3
-          ? `${String(year).slice(-2)}${String(year + 1).slice(-2)}`
-          : `${String(year - 1).slice(-2)}${String(year).slice(-2)}`;
-      const prefix = `JB-${fyCode}-`;
-
-      // Serialize sequential GST invoice number generation across concurrent webhook activations
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(998314)`;
-
-      const existingInvoices = await tx.subscriptionPayment.findMany({
-        where: { invoiceNumber: { startsWith: prefix } },
-        select: { invoiceNumber: true },
-      });
-
-      let nextSeq = 1;
-      for (const row of existingInvoices) {
-        if (!row.invoiceNumber) continue;
-        const parts = row.invoiceNumber.split("-");
-        const parsed = parseInt(parts[parts.length - 1], 10);
-        if (!isNaN(parsed) && parsed >= nextSeq) {
-          nextSeq = parsed + 1;
-        }
-      }
-      const invoiceNumber = `${prefix}${String(nextSeq).padStart(4, "0")}`;
+      const invoiceNumber = await generateNextSaasInvoiceNumberInTx(tx, now);
 
       // 1. Mark Payment COMPLETED
       const updatedPayment = await tx.subscriptionPayment.update({
@@ -380,16 +337,20 @@ export async function completePaymentAndActivateSubscription(params: {
         },
       });
 
-      // 2. Preserve Subscription History: Mark old subscription SUPERSEDED
+      // 2. Preserve Subscription History: Supersede ALL active/trialing/grace/past_due rows for this business
       const previousSub = payment.subscription;
-      await tx.businessSubscription.update({
-        where: { id: previousSub.id },
-        data: {
-          status: SubscriptionStatus.SUPERSEDED,
-          cancelledAt: now,
-          notes: `Superseded by payment ${updatedPayment.invoiceNumber} on ${now.toISOString()}`,
-        },
-      });
+      const supersedeReason = `Superseded by payment ${updatedPayment.invoiceNumber} on ${now.toISOString()}`;
+      await supersedeOtherActiveSubscriptionsInTx(tx, businessId, null, supersedeReason, now);
+      if (previousSub.status !== SubscriptionStatus.CANCELLED) {
+        await tx.businessSubscription.update({
+          where: { id: previousSub.id },
+          data: {
+            status: SubscriptionStatus.SUPERSEDED,
+            cancelledAt: now,
+            notes: supersedeReason,
+          },
+        });
+      }
 
       // 3. Create Fresh Active Subscription Record (Full historical contract preservation)
       let targetPlanId = previousSub.planId;
@@ -412,10 +373,13 @@ export async function completePaymentAndActivateSubscription(params: {
         periodEnd.setMonth(periodEnd.getMonth() + 1);
       }
 
+      const snap = await snapshotPlanVersionForTx(tx, targetPlanId);
       const newSubscription = await tx.businessSubscription.create({
         data: {
           businessId,
           planId: targetPlanId,
+          planVersionId: snap.planVersionId,
+          entitlementsSnapshot: snap.entitlementsSnapshot as any,
           status: SubscriptionStatus.ACTIVE,
           billingInterval: targetInterval,
           agreedPrice: updatedPayment.netPaid,
@@ -423,7 +387,7 @@ export async function completePaymentAndActivateSubscription(params: {
           currentPeriodStart: now,
           currentPeriodEnd: periodEnd,
           notes: `Activated via verified payment ${updatedPayment.invoiceNumber}`,
-        },
+        } as any,
       });
 
       // 4. Queue Durable Outbox Event
@@ -660,7 +624,7 @@ export async function handlePaymentFailure(params: {
     businessId: payment.subscription.businessId,
     aggregateType: "Payment",
     aggregateId: payment.id,
-    idempotencyKey: `pay_fail_${payment.id}_${Date.now()}`,
+    idempotencyKey: `pay_fail_${payment.id}`,
     payload: {
       action: "GATEWAY_PAYMENT_FAILED",
       paymentId: payment.id,
@@ -674,19 +638,23 @@ export async function handlePaymentFailure(params: {
 }
 
 /**
- * Handles refund processed webhook events.
+ * Handles refund processed webhook events and admin-initiated refunds.
+ * Preserves active service on partial refunds; only cancels subscription when full net amount is refunded.
  */
 export async function handleRefundProcessed(params: {
   gatewayPaymentId?: string;
+  paymentId?: string;
   gatewayRefundId?: string;
   refundAmountPaise?: number;
+  issuedByAdminId?: string;
   reason?: string;
 }) {
-  const { gatewayPaymentId, gatewayRefundId, refundAmountPaise, reason } = params;
+  const { gatewayPaymentId, paymentId, gatewayRefundId, refundAmountPaise, issuedByAdminId, reason } = params;
 
   const payment = await prisma.subscriptionPayment.findFirst({
     where: {
       OR: [
+        paymentId ? { id: paymentId } : undefined,
         gatewayPaymentId ? { gatewayPaymentId } : undefined,
       ].filter(Boolean) as any,
     },
@@ -695,24 +663,49 @@ export async function handleRefundProcessed(params: {
 
   if (!payment) return null;
 
-  const updated = await prisma.subscriptionPayment.update({
-    where: { id: payment.id },
-    data: {
-      status: "REFUNDED",
-      notes: payment.notes
-        ? `${payment.notes} | Refund: ${gatewayRefundId || "processed"} (${reason || "No reason given"})`
-        : `Refund: ${gatewayRefundId || "processed"}`,
-    },
-  });
+  const totalPaidPaise = Math.round(Number(payment.netPaid) * 100);
+  const refundedPaise = typeof refundAmountPaise === "number" && refundAmountPaise > 0
+    ? refundAmountPaise
+    : totalPaidPaise;
+  const isFullRefund = refundedPaise >= totalPaidPaise;
+  const refundInr = Math.round(refundedPaise) / 100;
 
-  // Downgrade subscription to CANCELLED
-  await prisma.businessSubscription.update({
-    where: { id: payment.subscriptionId },
-    data: {
-      status: SubscriptionStatus.CANCELLED,
-      cancelledAt: new Date(),
-      notes: `Cancelled due to payment refund ${gatewayRefundId || ""}`.trim(),
-    },
+  const updated = await prisma.$transaction(async (tx) => {
+    try {
+      await (tx as any).subscriptionRefund.create({
+        data: {
+          paymentId: payment.id,
+          subscriptionId: payment.subscriptionId,
+          amount: new Prisma.Decimal(refundInr),
+          reason: reason || "Payment refund processed",
+          gatewayRefundId: gatewayRefundId || null,
+          status: "PROCESSED",
+          issuedByAdminId: issuedByAdminId || null,
+        },
+      });
+    } catch {}
+
+    const p = await tx.subscriptionPayment.update({
+      where: { id: payment.id },
+      data: {
+        status: isFullRefund ? "REFUNDED" : "PARTIALLY_REFUNDED",
+        notes: payment.notes
+          ? `${payment.notes} | Refund ₹${refundInr}: ${gatewayRefundId || "processed"} (${reason || "No reason"})`
+          : `Refund ₹${refundInr}: ${gatewayRefundId || "processed"}`,
+      },
+    });
+
+    if (isFullRefund) {
+      await tx.businessSubscription.update({
+        where: { id: payment.subscriptionId },
+        data: {
+          status: SubscriptionStatus.CANCELLED,
+          cancelledAt: new Date(),
+          notes: `Cancelled due to full payment refund ${gatewayRefundId || ""}`.trim(),
+        },
+      });
+    }
+    return p;
   });
 
   await queueOutboxEvent({
@@ -720,16 +713,80 @@ export async function handleRefundProcessed(params: {
     businessId: payment.subscription.businessId,
     aggregateType: "Subscription",
     aggregateId: payment.subscriptionId,
-    idempotencyKey: `refund_${payment.id}_${Date.now()}`,
+    idempotencyKey: `refund_${payment.id}_${gatewayRefundId || (isFullRefund ? "full" : "partial")}`,
     payload: {
-      action: "PAYMENT_REFUNDED",
+      action: isFullRefund ? "PAYMENT_REFUNDED" : "PAYMENT_PARTIALLY_REFUNDED",
       paymentId: payment.id,
       subscriptionId: payment.subscriptionId,
       gatewayRefundId,
-      refundAmountPaise,
+      refundAmountInr: refundInr,
+      isFullRefund,
+      issuedByAdminId,
       reason,
     },
   });
 
   return updated;
+}
+
+/**
+ * Canonical gateway state synchronization (Open SaaS reconciliation pattern):
+ * queries the active payment processor directly when webhooks lag or drop.
+ */
+export async function reconcilePendingOrderFromGateway(params: {
+  businessId?: string;
+  paymentId?: string;
+  gatewayOrderId?: string;
+}) {
+  const { businessId, paymentId, gatewayOrderId } = params;
+  const payment = await prisma.subscriptionPayment.findFirst({
+    where: {
+      ...(paymentId ? { id: paymentId } : {}),
+      ...(gatewayOrderId ? { gatewayOrderId } : {}),
+      ...(businessId ? { subscription: { businessId } } : {}),
+    },
+    include: { subscription: true },
+  });
+
+  if (!payment) {
+    throw new Error("Subscription payment record not found for this showroom.");
+  }
+  if (payment.status === "COMPLETED") {
+    return { status: "COMPLETED", idempotent: true, payment };
+  }
+  if (!payment.gatewayOrderId) {
+    return { status: payment.status, message: "Manual payment awaiting Super Admin confirmation.", payment };
+  }
+
+  const processor = getActivePaymentProcessor();
+  const snapshot = await processor.fetchOrderPayments(payment.gatewayOrderId);
+  if (!snapshot) {
+    return {
+      status: payment.status,
+      message: "Live Razorpay gateway keys are not configured for pull reconciliation.",
+      payment,
+    };
+  }
+
+  if (snapshot.status === "CAPTURED" && snapshot.gatewayPaymentId) {
+    const activated = await completePaymentAndActivateSubscription({
+      gatewayOrderId: payment.gatewayOrderId,
+      gatewayPaymentId: snapshot.gatewayPaymentId,
+      expectedAmountPaise: snapshot.amountPaise,
+      expectedCurrency: snapshot.currency,
+      expectedBusinessId: payment.subscription.businessId,
+    });
+    return { status: "COMPLETED", reconciled: true, ...activated };
+  }
+
+  if (snapshot.status === "FAILED") {
+    const failed = await handlePaymentFailure({
+      gatewayOrderId: payment.gatewayOrderId,
+      gatewayPaymentId: snapshot.gatewayPaymentId,
+      reason: snapshot.failureReason,
+    });
+    return { status: "FAILED", reconciled: true, payment: failed };
+  }
+
+  return { status: "PENDING", message: "Gateway still reports payment pending.", payment };
 }

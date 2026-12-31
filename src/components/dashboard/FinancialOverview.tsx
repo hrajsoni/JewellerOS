@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { GlassPanel } from "../glass/GlassPanel";
 import { GlassBadge } from "../glass/GlassBadge";
 import { GlassButton } from "../glass/GlassButton";
@@ -84,6 +84,70 @@ export const FinancialOverview: React.FC<FinancialOverviewProps> = ({
   const isOwnerOrManager = hasPermission("VIEW_OWNER_REPORTS");
 
   const [stockSearchQuery, setStockSearchQuery] = useState("");
+  const [onboarding, setOnboarding] = useState<any>(null);
+  const [checklistOpen, setChecklistOpen] = useState(false);
+  const [supportData, setSupportData] = useState<{ announcements: any[]; tickets: any[] }>({ announcements: [], tickets: [] });
+  const [showSupportModal, setShowSupportModal] = useState(false);
+  const [ticketSubject, setTicketSubject] = useState("");
+  const [ticketMsg, setTicketMsg] = useState("");
+  const [ticketBusy, setTicketBusy] = useState(false);
+  const [ticketNotice, setTicketNotice] = useState("");
+
+  useEffect(() => {
+    if (!isOwnerOrManager) return;
+    fetch("/api/onboarding")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j?.checklist) {
+          setOnboarding(j.checklist);
+          if (j.checklist.completedCount < j.checklist.totalCount) setChecklistOpen(true);
+        }
+      })
+      .catch(() => {});
+    fetch("/api/support")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j?.success) setSupportData({ announcements: j.announcements || [], tickets: j.tickets || [] });
+      })
+      .catch(() => {});
+  }, [isOwnerOrManager]);
+
+  const handleToggleOnboardingSkip = async (stepKey: string, skipped: boolean) => {
+    const res = await fetch("/api/onboarding", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ stepKey, skipped }),
+    });
+    if (res.ok) {
+      const json = await res.json();
+      if (json.checklist) setOnboarding(json.checklist);
+    }
+  };
+
+  const handleCreateSupportTicket = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ticketSubject.trim() || !ticketMsg.trim()) return;
+    setTicketBusy(true);
+    setTicketNotice("");
+    try {
+      const res = await fetch("/api/support", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ subject: ticketSubject.trim(), message: ticketMsg.trim(), category: "GENERAL" }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setTicketNotice(json.error || "Unable to submit ticket.");
+      } else {
+        setTicketSubject("");
+        setTicketMsg("");
+        setTicketNotice("Support ticket logged. Our SaaS specialists will reply shortly.");
+        setSupportData((prev) => ({ ...prev, tickets: [json.ticket, ...prev.tickets] }));
+      }
+    } finally {
+      setTicketBusy(false);
+    }
+  };
 
   // 1. Sales & Revenue Aggregates
   const totalSalesVolume = invoices.reduce((s, inv) => s + inv.grandTotal, 0);
@@ -184,6 +248,150 @@ export const FinancialOverview: React.FC<FinancialOverviewProps> = ({
 
   return (
     <div className="flex flex-col gap-5">
+      {/* Platform Announcements & Support Bar */}
+      {isOwnerOrManager && (supportData.announcements.length > 0 || true) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-[var(--surface-secondary)] border border-[var(--border-subtle)] text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <Sparkles size={14} className="text-[#DFC488] shrink-0" />
+            {supportData.announcements[0] ? (
+              <span className="truncate text-[var(--text-primary)]">
+                <strong>{supportData.announcements[0].title}:</strong>{" "}
+                <span className="text-[var(--text-secondary)]">{supportData.announcements[0].message}</span>
+              </span>
+            ) : (
+              <span className="text-[var(--text-secondary)] truncate">
+                JewelBill SaaS Concierge &amp; Showroom Operations Desk
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {onboarding && onboarding.completedCount < onboarding.totalCount && (
+              <button
+                type="button"
+                onClick={() => setChecklistOpen((v) => !v)}
+                className="px-2.5 py-1 rounded-lg bg-[#C5A059]/15 text-[#DFC488] border border-[#C5A059]/30 font-semibold"
+              >
+                Setup: {onboarding.completedCount}/{onboarding.totalCount}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowSupportModal(true)}
+              className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[var(--text-primary)] border border-[var(--border-subtle)] font-medium"
+            >
+              Support ({supportData.tickets.length})
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Guided 8-Step Showroom Setup Checklist */}
+      {isOwnerOrManager && onboarding && onboarding.completedCount < onboarding.totalCount && checklistOpen && (
+        <GlassPanel className="p-4 space-y-3 border-[#C5A059]/30">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                Showroom Setup Checklist ({onboarding.completedCount} of {onboarding.totalCount} complete)
+              </h3>
+              <p className="text-[11px] text-[var(--text-secondary)]">
+                Complete these live database milestones to configure your showroom end to end.
+              </p>
+            </div>
+            <span className="font-mono text-xs font-bold text-[#DFC488]">{onboarding.progressPct}%</span>
+          </div>
+          <div className="w-full h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
+            <div className="h-full bg-[#C5A059] transition-all" style={{ width: `${onboarding.progressPct}%` }} />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
+            {(onboarding.steps || []).map((step: any) => (
+              <div
+                key={step.key}
+                className={`p-2.5 rounded-xl border flex flex-col justify-between gap-2 ${
+                  step.completed || step.skipped
+                    ? "bg-emerald-500/8 border-emerald-500/20"
+                    : "bg-white/[0.02] border-[var(--border-subtle)]"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-1.5">
+                  <span className="font-medium text-[var(--text-primary)]">{step.title}</span>
+                  <span className="text-[10px] font-mono text-[#DFC488]">
+                    {step.completed ? "Done" : step.skipped ? "Skipped" : "Pending"}
+                  </span>
+                </div>
+                {!step.completed && (
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab?.(step.route)}
+                      className="text-[#DFC488] font-semibold hover:underline"
+                    >
+                      Configure &rarr;
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleOnboardingSkip(step.key, !step.skipped)}
+                      className="text-[var(--text-tertiary)] hover:underline"
+                    >
+                      {step.skipped ? "Restore" : "Skip"}
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </GlassPanel>
+      )}
+
+      {showSupportModal && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-[var(--surface-primary)] border border-[var(--border-strong)] rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-[var(--text-primary)]">JewelBill Platform Support</h3>
+              <button type="button" onClick={() => setShowSupportModal(false)} className="text-xs text-[var(--text-secondary)]">
+                Close
+              </button>
+            </div>
+            {ticketNotice && (
+              <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-xs text-emerald-400">
+                {ticketNotice}
+              </div>
+            )}
+            <form onSubmit={handleCreateSupportTicket} className="space-y-2.5 text-xs">
+              <input
+                type="text"
+                required
+                placeholder="Ticket subject (e.g. GSTIN billing or Thermal printer help)"
+                value={ticketSubject}
+                onChange={(e) => setTicketSubject(e.target.value)}
+                className="w-full p-2 rounded-lg bg-[var(--surface-secondary)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
+              />
+              <textarea
+                rows={3}
+                required
+                placeholder="Describe your request..."
+                value={ticketMsg}
+                onChange={(e) => setTicketMsg(e.target.value)}
+                className="w-full p-2 rounded-lg bg-[var(--surface-secondary)] border border-[var(--border-subtle)] text-[var(--text-primary)]"
+              />
+              <GlassButton variant="primary" size="sm" type="submit" disabled={ticketBusy}>
+                {ticketBusy ? "Submitting..." : "Submit Support Ticket"}
+              </GlassButton>
+            </form>
+            {supportData.tickets.length > 0 && (
+              <div className="max-h-48 overflow-y-auto divide-y divide-[var(--border-subtle)] text-xs">
+                {supportData.tickets.map((t: any) => (
+                  <div key={t.id} className="py-2 flex items-center justify-between gap-2">
+                    <span className="truncate font-medium text-[var(--text-primary)]">{t.subject}</span>
+                    <GlassBadge variant={t.status === "RESOLVED" || t.status === "CLOSED" ? "emerald" : "gold"} size="sm">
+                      {t.status}
+                    </GlassBadge>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
       {/* ============================================================== */}
       {/* EXECUTIVE / OWNER COMMAND CENTER DASHBOARD                     */}
       {/* ============================================================== */}

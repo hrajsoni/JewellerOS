@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import Decimal from "decimal.js";
 import { requirePermission } from "@/lib/authSessionHelper";
 import { checkFeatureAccess } from "@/lib/entitlements/service";
+import { evaluateCashOutflowThreshold } from "@/lib/compliance/indianTaxRules";
 import { mapDbExpense, mapDbClosing } from "@/lib/prismaMappers";
 import { ensureBusinessRecord } from "@/lib/prismaBusinessHelper";
 import {
@@ -232,8 +233,24 @@ export async function POST(request: Request) {
           } as any,
         });
       });
+      const cashOutflowCheck = evaluateCashOutflowThreshold({
+        paymentMode: payload.paymentMode || "Cash",
+        amount: rawAmount.toNumber(),
+      });
       return apiSuccessResponse(
-        { expense: mapDbExpense(expense) },
+        {
+          expense: mapDbExpense(expense),
+          ...(cashOutflowCheck.exceedsSection36_4
+            ? {
+                statutoryCompliance: {
+                  section: "Section 36(4) / Income-tax Act 2025",
+                  exceedsSection36_4: true,
+                  exceedsPmla: cashOutflowCheck.exceedsPmla,
+                  warning: cashOutflowCheck.warningMessage,
+                },
+              }
+            : {}),
+        },
         { status: 201, requestId }
       );
     }

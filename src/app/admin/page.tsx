@@ -75,7 +75,9 @@ export default function AdminOverviewPage() {
           <div className="text-2xl font-bold text-emerald-400 font-mono">
             ₹{(m.mrr || 0).toLocaleString("en-IN")}
           </div>
-          <p className="text-[11px] text-slate-500 mt-1">From active merchant subscriptions</p>
+          <p className="text-[11px] text-slate-500 mt-1">
+            ARR: ₹{(m.arr || 0).toLocaleString("en-IN")} · Conv: {m.trialConversionRatePct || 0}%
+          </p>
         </div>
 
         <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 relative overflow-hidden">
@@ -86,22 +88,26 @@ export default function AdminOverviewPage() {
           <div className="text-2xl font-bold text-slate-100 font-mono">
             {m.totalBusinesses || 0}
           </div>
-          <div className="flex items-center gap-2 text-[11px] text-slate-400 mt-1">
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400 mt-1">
             <span className="text-emerald-400">{m.activeSubscriptions || 0} Active</span>
             <span>·</span>
             <span className="text-amber-400">{m.trialingSubscriptions || 0} Trials</span>
+            <span>·</span>
+            <span className="text-red-400">{m.pastDueGraceCount || 0} Grace/Due</span>
           </div>
         </div>
 
         <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 relative overflow-hidden">
           <div className="flex items-center justify-between text-slate-400 mb-2">
-            <span className="text-xs font-medium">Active Staff Seats</span>
-            <Users className="w-4 h-4 text-sky-400" />
+            <span className="text-xs font-medium">Renewals &amp; Outbox Health</span>
+            <AlertTriangle className="w-4 h-4 text-amber-400" />
           </div>
           <div className="text-2xl font-bold text-slate-100 font-mono">
-            {m.totalUsers || 0}
+            {m.renewalsDueSoonCount || 0} <span className="text-xs font-normal text-slate-400">due in 7d</span>
           </div>
-          <p className="text-[11px] text-slate-500 mt-1">Registered jewellery staff accounts</p>
+          <p className="text-[11px] text-slate-500 mt-1">
+            Seats: {m.totalUsers || 0} · Outbox Err/DLQ: {m.failedOutboxJobsCount || 0}/{m.deadLetterJobsCount || 0}
+          </p>
         </div>
 
         <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 relative overflow-hidden">

@@ -24,10 +24,13 @@ export default function AdminBusinessesPage() {
 
   // Modal states
   const [selectedBiz, setSelectedBiz] = useState<any>(null);
-  const [modalAction, setModalAction] = useState<"EXTEND_TRIAL" | "CHANGE_PLAN" | "SET_OVERRIDE" | "SUSPEND" | null>(null);
+  const [modalAction, setModalAction] = useState<
+    "EXTEND_TRIAL" | "CHANGE_PLAN" | "SET_OVERRIDE" | "SUSPEND" | "START_SUPPORT_SESSION" | null
+  >(null);
   const [actionInput, setActionInput] = useState<any>({});
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState("");
+  const [supportSessionBanner, setSupportSessionBanner] = useState<any>(null);
 
   const fetchBusinesses = async () => {
     setLoading(true);
@@ -63,6 +66,8 @@ export default function AdminBusinessesPage() {
       } else if (modalAction === "SUSPEND") {
         const isCurrentlySuspended = selectedBiz.subscriptions?.[0]?.status === "SUSPENDED";
         body = { action: "TOGGLE_SUSPENSION", suspended: !isCurrentlySuspended, reason: actionInput.reason };
+      } else if (modalAction === "START_SUPPORT_SESSION") {
+        body = { action: "START_SUPPORT_SESSION", reason: actionInput.reason };
       } else if (modalAction === "SET_OVERRIDE") {
         body = {
           action: "SET_OVERRIDE",
@@ -83,6 +88,10 @@ export default function AdminBusinessesPage() {
       const json = await res.json();
       if (!res.ok) {
         throw new Error(json.error || "Action failed.");
+      }
+
+      if (json.supportSession) {
+        setSupportSessionBanner(json.supportSession);
       }
 
       setMessage("Action executed and propagated across the platform successfully!");
@@ -116,6 +125,25 @@ export default function AdminBusinessesPage() {
           </p>
         </div>
       </div>
+
+      {supportSessionBanner && (
+        <div className="p-3.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-xs flex items-center justify-between gap-3">
+          <div>
+            <strong className="text-amber-300">Audited Read-Only Support Session Active</strong>{" "}
+            <span className="text-slate-300">
+              Tenant {supportSessionBanner.businessId} · Reason: {supportSessionBanner.reason} · Expires{" "}
+              {new Date(supportSessionBanner.expiresAt).toLocaleTimeString("en-IN")}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSupportSessionBanner(null)}
+            className="px-2.5 py-1 rounded bg-slate-800 text-slate-200 hover:bg-slate-700"
+          >
+            End Session
+          </button>
+        </div>
+      )}
 
       {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row items-center gap-3">
@@ -204,6 +232,25 @@ export default function AdminBusinessesPage() {
                         <div className="text-[10px] text-slate-500 mt-1">
                           ₹{Number(sub?.agreedPrice || 0).toLocaleString("en-IN")} / {sub?.billingInterval || "MONTHLY"}
                         </div>
+                        {(biz.entitlementOverrides || []).map((ov: any) => (
+                          <div key={ov.id} className="mt-1 flex items-center gap-1 text-[10px] text-purple-300 font-mono">
+                            <span>{ov.featureKey}</span>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await fetch(`/api/admin/businesses/${biz.id}`, {
+                                  method: "PATCH",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({ action: "REVOKE_OVERRIDE", overrideId: ov.id }),
+                                });
+                                fetchBusinesses();
+                              }}
+                              className="text-red-400 hover:underline ml-1"
+                            >
+                              Revoke
+                            </button>
+                          </div>
+                        ))}
                       </td>
 
                       <td className="py-3.5 px-4 font-mono text-[11px] text-slate-300">
@@ -282,6 +329,17 @@ export default function AdminBusinessesPage() {
                         >
                           {isSuspended ? "Reactivate" : "Suspend"}
                         </button>
+
+                        <button
+                          onClick={() => {
+                            setSelectedBiz(biz);
+                            setModalAction("START_SUPPORT_SESSION");
+                            setActionInput({ reason: "Customer diagnostics investigation" });
+                          }}
+                          className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded text-[11px]"
+                        >
+                          Support
+                        </button>
                       </td>
                     </tr>
                   );
@@ -309,6 +367,7 @@ export default function AdminBusinessesPage() {
               {modalAction === "CHANGE_PLAN" && "Modify Merchant Plan Tier"}
               {modalAction === "SET_OVERRIDE" && "Grant Entitlement Override"}
               {modalAction === "SUSPEND" && "Toggle Account Suspension"}
+              {modalAction === "START_SUPPORT_SESSION" && "Start Read-Only Audited Support Session"}
             </h3>
             <p className="text-xs text-slate-400 mb-4">Target: {selectedBiz.name} ({selectedBiz.id})</p>
 

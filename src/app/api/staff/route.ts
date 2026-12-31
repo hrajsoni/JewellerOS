@@ -4,6 +4,7 @@ import { mapDbStaffMember, mapDbStaffPayment } from "@/lib/prismaMappers";
 import { ensureBusinessRecord } from "@/lib/prismaBusinessHelper";
 import { requirePermission } from "@/lib/authSessionHelper";
 import { checkFeatureAccess, checkUsageLimit } from "@/lib/entitlements/service";
+import { assertLaunchModuleEnabled } from "@/lib/featureFlags";
 import {
   issueStaffAdvanceOrKharcha,
   processSalaryPeriodPayout,
@@ -85,6 +86,13 @@ export async function POST(request: Request) {
     const body = validateWithSchema(StaffMutationSchema, rawBody);
     const { action } = body;
     const payload = (body.payload || {}) as Record<string, any>;
+
+    if (action !== "add_staff") {
+      const payrollGate = assertLaunchModuleEnabled("payroll");
+      if (!payrollGate.allowed) {
+        throw new ApiContractError("FORBIDDEN", payrollGate.reason || "Payroll module disabled.");
+      }
+    }
 
     await ensureBusinessRecord(businessId);
 

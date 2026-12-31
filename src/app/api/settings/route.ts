@@ -113,10 +113,12 @@ export async function PATCH(request: Request) {
       body?.brandLogoConfig || body?.printConfig || body?.barcodeConfig || body?.experienceConfig
     );
 
-    const existingBusiness = hasRichCustomization
-      ? await prisma.business.findUnique({ where: { id: tenantId } })
-      : null;
-    const existingSettings = mapDbSettings(null, tenantId, existingBusiness);
+    const [existingMaster, existingBusiness] = await Promise.all([
+      prisma.showroomMasterSettings.findUnique({ where: { businessId: tenantId } }),
+      prisma.business.findUnique({ where: { id: tenantId } }),
+    ]);
+
+    const existingSettings = mapDbSettings(existingMaster, tenantId, existingBusiness);
     const mergedCustomization = hasRichCustomization
       ? mergeWithCustomizationDefaults(existingSettings, {
           ...(body?.brandLogoConfig ? { brandLogoConfig: body.brandLogoConfig } : {}),
@@ -126,39 +128,59 @@ export async function PATCH(request: Request) {
         })
       : null;
 
+    const nextShowroomName = businessName || existingMaster?.showroomName || existingBusiness?.name || "Sandhya Jewellers";
+    const nextAddressLine1 = address || existingMaster?.addressLine1 || existingBusiness?.address || "142 Sarafa Bazar, M.I. Road";
+    const nextCity = city || existingMaster?.city || existingBusiness?.city || "Jaipur";
+    const nextPhones = phone
+      ? [phone]
+      : existingMaster?.contactPhones && existingMaster.contactPhones.length > 0
+        ? existingMaster.contactPhones
+        : ["+91 94140 12345"];
+    const nextGstin = gstin || existingMaster?.gstin || existingBusiness?.gstin || "08AAAAJ1234F1Z8";
+    const nextStateCode = body.stateCode !== undefined ? String(stateCode).slice(0, 5) : existingMaster?.stateCode || "08";
+    const nextInvoiceFormat = body?.printConfig?.paperSize !== undefined
+      ? invoiceFormat
+      : existingMaster?.invoiceFormat || invoiceFormat;
+    const nextThermalPrinterWidth = body?.barcodeConfig?.labelWidthMm !== undefined
+      ? thermalPrinterWidth
+      : existingMaster?.thermalPrinterWidth || thermalPrinterWidth;
+    const nextBarcodeTagFormat = body?.barcodeConfig?.tagShapePreset !== undefined
+      ? barcodeTagFormat
+      : existingMaster?.barcodeTagFormat || barcodeTagFormat;
+
     const [updated, updatedBusiness] = await Promise.all([
       prisma.showroomMasterSettings.upsert({
         where: { businessId: tenantId },
         update: {
-          showroomName: businessName || "Sandhya Jewellers",
-          tagline: tagline || undefined,
-          addressLine1: address || "142 Sarafa Bazar, M.I. Road",
-          city: city || "Jaipur",
-          stateCode: String(stateCode).slice(0, 5),
-          contactPhones: phone ? [phone] : ["+91 94140 12345"],
-          email: email || undefined,
-          gstin: gstin || "08AAAAJ1234F1Z8",
-          bisHallmarkLicense: bisLicenseNumber || undefined,
-          invoiceFormat,
-          thermalPrinterWidth,
-          barcodeTagFormat,
+          showroomName: nextShowroomName,
+          tagline: tagline !== undefined ? tagline || null : undefined,
+          addressLine1: nextAddressLine1,
+          city: nextCity,
+          stateCode: nextStateCode,
+          contactPhones: nextPhones,
+          email: email !== undefined ? email || null : undefined,
+          gstin: nextGstin,
+          bisHallmarkLicense: bisLicenseNumber !== undefined ? bisLicenseNumber || null : undefined,
+          invoiceFormat: nextInvoiceFormat,
+          thermalPrinterWidth: nextThermalPrinterWidth,
+          barcodeTagFormat: nextBarcodeTagFormat,
         },
         create: {
           businessId: tenantId,
-          showroomName: businessName || "Sandhya Jewellers",
+          showroomName: nextShowroomName,
           tagline: tagline || undefined,
-          addressLine1: address || "142 Sarafa Bazar, M.I. Road",
-          city: city || "Jaipur",
+          addressLine1: nextAddressLine1,
+          city: nextCity,
           state: "Rajasthan",
           pincode: "302001",
-          stateCode: String(stateCode).slice(0, 5),
-          contactPhones: phone ? [phone] : ["+91 94140 12345"],
+          stateCode: nextStateCode,
+          contactPhones: nextPhones,
           email: email || undefined,
-          gstin: gstin || "08AAAAJ1234F1Z8",
+          gstin: nextGstin,
           bisHallmarkLicense: bisLicenseNumber || undefined,
-          invoiceFormat,
-          thermalPrinterWidth,
-          barcodeTagFormat,
+          invoiceFormat: nextInvoiceFormat,
+          thermalPrinterWidth: nextThermalPrinterWidth,
+          barcodeTagFormat: nextBarcodeTagFormat,
         },
       }),
       mergedCustomization
