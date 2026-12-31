@@ -9,10 +9,10 @@ import { trackLandingEvent } from "../analytics";
 export const SectionScrim: React.FC<{ side: "left" | "right" | "center" }> = ({ side }) => {
   const gradClass =
     side === "right"
-      ? "bg-gradient-to-l from-[#0B0B0C]/92 via-[#0B0B0C]/68 to-transparent"
+      ? "bg-gradient-to-l from-[#0B0B0C]/82 via-[#0B0B0C]/38 to-transparent"
       : side === "center"
-      ? "bg-gradient-to-t from-[#0B0B0C]/92 via-[#0B0B0C]/65 to-[#0B0B0C]/45"
-      : "bg-gradient-to-r from-[#0B0B0C]/92 via-[#0B0B0C]/68 to-transparent";
+      ? "bg-gradient-to-t from-[#0B0B0C]/82 via-[#0B0B0C]/38 to-[#0B0B0C]/25"
+      : "bg-gradient-to-r from-[#0B0B0C]/82 via-[#0B0B0C]/38 to-transparent";
 
   return (
     <div

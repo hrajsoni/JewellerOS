@@ -104,6 +104,7 @@ export function ScrollProgressProvider({ children }: { children: React.ReactNode
 
       const c = scrollState.centers;
       let nextActive = sections[0]?.dataset.chapter || "entrance";
+      let bestDist = Infinity;
 
       for (let i = 0; i < sections.length; i++) {
         const id = sections[i].dataset.chapter;
@@ -116,7 +117,9 @@ export function ScrollProgressProvider({ children }: { children: React.ReactNode
           i === 0 ? 1 : clamp01((t - prev) / Math.max(1e-4, cur - prev));
         scrollState.leave[id] = clamp01((t - cur) / Math.max(1e-4, next - cur));
 
-        if (t >= prev - 0.01 && t <= (i === sections.length - 1 ? 1.01 : next)) {
+        const dist = Math.abs(t - cur);
+        if (dist < bestDist) {
+          bestDist = dist;
           nextActive = id;
         }
       }

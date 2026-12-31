@@ -81,10 +81,40 @@ export const MobileSequence: React.FC = () => {
       ctx.lineWidth = 1.6;
 
       if (activeIdx === 0) {
-        // Shutter opening bars
-        const lift = Math.min(1, t * 8) * 32;
-        ctx.strokeRect(-72, -50, 144, 92);
-        ctx.fillRect(-66, -44, 132, Math.max(8, 76 - lift));
+        // Golden showroom entrance vitrine plinth + solitaire prism + twin gold collars
+        const spotlight = ctx.createRadialGradient(0, -18, 4, 0, -18, 92);
+        spotlight.addColorStop(0, "rgba(244, 233, 216, 0.35)");
+        spotlight.addColorStop(0.5, "rgba(200, 164, 92, 0.16)");
+        spotlight.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = spotlight;
+        ctx.beginPath();
+        ctx.arc(0, -18, 92, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Pedestal base
+        ctx.fillStyle = "rgba(15, 61, 46, 0.85)";
+        ctx.fillRect(-52, 26, 104, 22);
+        ctx.strokeStyle = "#C8A45C";
+        ctx.strokeRect(-52, 26, 104, 22);
+
+        // Choker gold collar rings
+        ctx.beginPath();
+        ctx.ellipse(0, 6, 36, 14, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(0, 14, 26, 9, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Faceted Diamond Solitaire Prism
+        ctx.fillStyle = "rgba(255, 252, 242, 0.9)";
+        ctx.beginPath();
+        ctx.moveTo(0, -48);
+        ctx.lineTo(22, -24);
+        ctx.lineTo(0, 0);
+        ctx.lineTo(-22, -24);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
       } else if (activeIdx === 1) {
         // Counter glass top + rotating tag
         ctx.fillRect(-85, 6, 170, 26);

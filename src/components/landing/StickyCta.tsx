@@ -2,6 +2,7 @@
 
 import React from "react";
 import { ArrowRight, Layers, MessageCircle, Pause, Play, Volume2, VolumeX } from "lucide-react";
+import { SHOWROOM_CHAPTERS } from "./chapters/chapters.config";
 import { useSceneStore } from "./three/useSceneStore";
 import { trackLandingEvent } from "./analytics";
 
@@ -19,9 +20,59 @@ export const StickyCta: React.FC = () => {
   const tier = useSceneStore((s) => s.tier);
 
   const visible = activeChapter !== "entrance";
+  const currentDef = SHOWROOM_CHAPTERS.find((c) => c.id === activeChapter);
 
   return (
     <>
+      {/* Fixed Top-Right Chapter HUD Indicator (never overlaps bottom StickyCta) */}
+      {currentDef && currentDef.displayIndex > 0 && (
+        <div
+          aria-live="polite"
+          className="hidden md:flex fixed top-24 right-6 lg:right-10 z-30 items-center gap-2 font-mono text-xs tracking-widest text-[#F4E9D8]/85 bg-[#0B0B0C]/75 border border-[#C8A45C]/30 px-3.5 py-1.5 rounded-full backdrop-blur-md shadow-lg"
+        >
+          <span className="text-[#C8A45C] font-bold">
+            {String(currentDef.displayIndex).padStart(2, "0")}
+          </span>
+          <span className="text-white/40">/</span>
+          <span>06</span>
+        </div>
+      )}
+
+      {/* Desktop Right-Edge Interactive Room Navigation Rail */}
+      <nav
+        aria-label="Showroom room rail"
+        className="hidden xl:flex fixed right-6 top-1/2 -translate-y-1/2 z-30 flex-col items-end gap-2"
+      >
+        {SHOWROOM_CHAPTERS.map((ch) => {
+          const isCur = ch.id === activeChapter;
+          return (
+            <a
+              key={ch.id}
+              href={`#${ch.id}`}
+              aria-label={ch.eyebrow}
+              title={ch.eyebrow}
+              className="group flex items-center gap-2 py-0.5"
+            >
+              <span
+                className={`text-[10px] font-mono uppercase tracking-wider transition-opacity ${
+                  isCur
+                    ? "opacity-100 text-[#C8A45C] font-bold"
+                    : "opacity-0 group-hover:opacity-100 text-[#F4E9D8]/75"
+                }`}
+              >
+                {ch.id}
+              </span>
+              <span
+                className={`block rounded-full transition-all ${
+                  isCur
+                    ? "w-2.5 h-2.5 bg-[#C8A45C] shadow-[0_0_10px_#C8A45C]"
+                    : "w-1.5 h-1.5 bg-white/30 group-hover:bg-[#C8A45C]/80"
+                }`}
+              />
+            </a>
+          );
+        })}
+      </nav>
       {/* Desktop Bottom-Right Showroom Controls + Book Demo Pill */}
       {visible && (
         <div className="hidden md:flex fixed bottom-6 right-6 z-40 items-center gap-2 p-1.5 rounded-2xl bg-[#0B0B0C]/88 border border-[#C8A45C]/30 shadow-2xl backdrop-blur-xl">

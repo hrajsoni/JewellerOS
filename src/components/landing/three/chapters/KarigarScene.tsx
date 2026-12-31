@@ -76,7 +76,7 @@ export function KarigarScene() {
         {/* Pillar */}
         <mesh position={[0, 0.26, 0]}>
           <cylinderGeometry args={[0.024, 0.04, 0.52, 16]} />
-          <meshStandardMaterial color="#C8A45C" roughness={0.25} metalness={0.9} />
+          <meshStandardMaterial color="#E2BC63" roughness={0.18} metalness={0.94} envMapIntensity={1.8} />
         </mesh>
         {/* Cross Beam + Left/Right Weighing Pans */}
         <group ref={beamGroupRef} position={[0, 0.51, 0]}>
@@ -84,22 +84,35 @@ export function KarigarScene() {
             <boxGeometry args={[0.72, 0.025, 0.025]} />
             <meshStandardMaterial
               ref={scaleMatRef}
-              color="#E5C16C"
+              color="#ECCB7B"
               emissive="#C8A45C"
-              emissiveIntensity={0.15}
-              roughness={0.22}
-              metalness={0.92}
+              emissiveIntensity={0.22}
+              roughness={0.14}
+              metalness={0.96}
+              envMapIntensity={2.0}
             />
           </mesh>
           <mesh position={[-0.32, -0.18, 0]}>
             <cylinderGeometry args={[0.12, 0.09, 0.025, 20]} />
-            <meshStandardMaterial color="#C8A45C" roughness={0.25} metalness={0.88} />
+            <meshStandardMaterial color="#E5C16C" roughness={0.16} metalness={0.95} envMapIntensity={2.0} />
           </mesh>
           <mesh position={[0.32, -0.18, 0]}>
             <cylinderGeometry args={[0.12, 0.09, 0.025, 20]} />
-            <meshStandardMaterial color="#C8A45C" roughness={0.25} metalness={0.88} />
+            <meshStandardMaterial color="#E5C16C" roughness={0.16} metalness={0.95} envMapIntensity={2.0} />
           </mesh>
         </group>
+      </group>
+
+      {/* Stacked 999.9 Fine-Gold Artisan Bullion Biscuits */}
+      <group position={[0.18, 0.895, 0.16]}>
+        <mesh position={[0, 0, 0]} rotation={[0, 0.15, 0]}>
+          <boxGeometry args={[0.22, 0.045, 0.11]} />
+          <meshStandardMaterial color="#E8C268" roughness={0.14} metalness={0.96} envMapIntensity={2.0} />
+        </mesh>
+        <mesh position={[0.04, 0.045, -0.02]} rotation={[0, -0.2, 0]}>
+          <boxGeometry args={[0.2, 0.042, 0.1]} />
+          <meshStandardMaterial color="#F2D483" roughness={0.12} metalness={0.96} envMapIntensity={2.1} />
+        </mesh>
       </group>
 
       {/* Fine Gold Ghatai Dust Particles */}

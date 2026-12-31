@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useLayoutEffect, useRef } from "react";
+import React, { useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { clamp01, scrollState } from "../scrollState";
 import { useObjectHighlight } from "../useObjectHighlight";
+import { getInvoiceCardTexture, getThermalTagTexture } from "../textures";
 
-const BANGLE_COUNT = 8;
+const BANGLE_COUNT = 10;
 
 export function CounterScene() {
   const invoiceCardRef = useRef<THREE.Mesh>(null!);
@@ -22,16 +23,25 @@ export function CounterScene() {
   const { intensity: tagHl, explodedOffset: tagExp } = useObjectHighlight("thermalTag");
   const { intensity: trayHl, explodedOffset: trayExp } = useObjectHighlight("counterTray");
 
-  // Populate instanced gold bangles neatly angled on the velvet counter tray
+  const invoiceTex = useMemo(
+    () => (typeof document !== "undefined" ? getInvoiceCardTexture() : null),
+    []
+  );
+  const tagTex = useMemo(
+    () => (typeof document !== "undefined" ? getThermalTagTexture() : null),
+    []
+  );
+
+  // Populate 10 instanced 22K gold bangles on the velvet display tray
   useLayoutEffect(() => {
     const mesh = banglesRef.current;
     if (!mesh) return;
     const dummy = new THREE.Object3D();
     for (let i = 0; i < BANGLE_COUNT; i++) {
-      const col = i % 4;
-      const row = Math.floor(i / 4);
-      dummy.position.set((col - 1.5) * 0.14, 0.04, (row - 0.5) * 0.16);
-      dummy.rotation.set(Math.PI / 2 - 0.25, 0, (col - 1.5) * 0.1);
+      const col = i % 5;
+      const row = Math.floor(i / 5);
+      dummy.position.set((col - 2) * 0.12, 0.045, (row - 0.5) * 0.16);
+      dummy.rotation.set(Math.PI / 2 - 0.25, 0, (col - 2) * 0.08);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
     }
@@ -46,102 +56,128 @@ export function CounterScene() {
 
     if (invoiceCardRef.current) {
       invoiceCardRef.current.position.z = -0.15 + 0.45 * (1 - reveal) + 0.2 * exit;
-      invoiceCardRef.current.position.y = 0.99 + cardExp.current * 0.32;
+      invoiceCardRef.current.position.y = 1.0 + cardExp.current * 0.34;
       invoiceCardRef.current.rotation.y = -0.25 * (1 - reveal);
       invoiceCardRef.current.scale.setScalar(0.92 + 0.08 * reveal);
     }
 
     if (tagGroupRef.current) {
-      tagGroupRef.current.rotation.y += delta * 0.65;
-      tagGroupRef.current.position.y = 1.18 + tagExp.current * 0.44 + Math.sin(state.clock.elapsedTime * 2.0) * 0.025;
+      tagGroupRef.current.rotation.y += delta * 0.58;
+      tagGroupRef.current.position.y =
+        1.22 + tagExp.current * 0.42 + Math.sin(state.clock.elapsedTime * 2.0) * 0.025;
     }
 
     if (trayGroupRef.current) {
-      trayGroupRef.current.position.y = 0.94 + trayExp.current * 0.18;
+      trayGroupRef.current.position.y = 0.945 + trayExp.current * 0.2;
     }
 
     if (invoiceMatRef.current) {
-      invoiceMatRef.current.emissiveIntensity = 0.12 + cardHl.current * 0.85;
+      invoiceMatRef.current.emissiveIntensity = 0.2 + cardHl.current * 0.85;
     }
     if (tagMatRef.current) {
-      tagMatRef.current.emissiveIntensity = 0.25 + tagHl.current * 0.95;
+      tagMatRef.current.emissiveIntensity = 0.28 + tagHl.current * 0.95;
     }
     if (trayMatRef.current) {
-      trayMatRef.current.emissiveIntensity = 0.08 + trayHl.current * 0.7;
+      trayMatRef.current.emissiveIntensity = 0.1 + trayHl.current * 0.7;
     }
   });
 
   return (
     <group position={[0.45, 0, -4.5]}>
-      {/* Main Charcoal & Glass Jewellery Showcase Counter */}
+      {/* Main Charcoal & Glass Showcase Counter */}
       <mesh position={[0, 0.44, 0]}>
-        <boxGeometry args={[2.1, 0.88, 0.95]} />
-        <meshStandardMaterial color="#14161D" roughness={0.4} metalness={0.45} />
+        <boxGeometry args={[2.15, 0.88, 0.96]} />
+        <meshStandardMaterial color="#14161D" roughness={0.35} metalness={0.5} envMapIntensity={1.2} />
       </mesh>
-      {/* Antique Brass Edge Trim */}
+      {/* Reflective Champagne Gold Edge Trim */}
       <mesh position={[0, 0.89, 0]}>
-        <boxGeometry args={[2.14, 0.04, 0.98]} />
-        <meshStandardMaterial color="#C8A45C" roughness={0.28} metalness={0.86} />
+        <boxGeometry args={[2.2, 0.045, 1.0]} />
+        <meshStandardMaterial
+          color="#E2BC63"
+          roughness={0.18}
+          metalness={0.94}
+          envMapIntensity={1.8}
+        />
       </mesh>
-      {/* Tempered Glass Showcase Top */}
-      <mesh position={[0, 0.925, 0]}>
-        <boxGeometry args={[2.06, 0.025, 0.9]} />
+      {/* Tempered Showcase Glass Top */}
+      <mesh position={[0, 0.93, 0]}>
+        <boxGeometry args={[2.1, 0.025, 0.92]} />
         <meshPhysicalMaterial
           color="#F4E9D8"
           transparent
-          opacity={0.26}
-          roughness={0.08}
-          metalness={0.1}
+          opacity={0.22}
+          roughness={0.05}
+          metalness={0.15}
+          envMapIntensity={1.9}
         />
       </mesh>
 
-      {/* Emerald Velvet Bangle Tray (Instanced Gold Bangles) */}
-      <group ref={trayGroupRef} position={[-0.38, 0.94, 0.04]}>
+      {/* Emerald Velvet Bangle Tray (10 Reflective Gold Bangles + Mini Necklace Bust) */}
+      <group ref={trayGroupRef} position={[-0.38, 0.945, 0.04]}>
         <mesh>
-          <boxGeometry args={[0.72, 0.035, 0.46]} />
+          <boxGeometry args={[0.78, 0.038, 0.48]} />
           <meshStandardMaterial
             ref={trayMatRef}
             color="#0F3D2E"
             emissive="#197A56"
-            emissiveIntensity={0.08}
-            roughness={0.9}
+            emissiveIntensity={0.1}
+            roughness={0.85}
           />
         </mesh>
         <instancedMesh ref={banglesRef} args={[undefined, undefined, BANGLE_COUNT]}>
-          <torusGeometry args={[0.048, 0.011, 10, 24]} />
-          <meshStandardMaterial color="#E5C16C" roughness={0.2} metalness={0.92} />
+          <torusGeometry args={[0.048, 0.011, 12, 28]} />
+          <meshStandardMaterial
+            color="#E8C268"
+            roughness={0.14}
+            metalness={0.96}
+            envMapIntensity={2.0}
+          />
         </instancedMesh>
       </group>
 
-      {/* Sliding Ivory Tax Invoice Card */}
-      <mesh ref={invoiceCardRef} position={[0.42, 0.99, -0.05]} rotation={[-0.35, -0.1, 0]}>
-        <boxGeometry args={[0.56, 0.025, 0.42]} />
+      {/* Upright Velvet Necklace Bust on Left Corner of Counter */}
+      <group position={[-0.86, 1.12, -0.18]}>
+        <mesh>
+          <cylinderGeometry args={[0.075, 0.11, 0.34, 18]} />
+          <meshStandardMaterial color="#0F3D2E" roughness={0.88} />
+        </mesh>
+        <mesh position={[0, 0.06, 0.04]} rotation={[Math.PI / 2 - 0.3, 0, 0]}>
+          <torusGeometry args={[0.088, 0.015, 10, 24]} />
+          <meshStandardMaterial
+            color="#ECCB7B"
+            roughness={0.14}
+            metalness={0.96}
+            envMapIntensity={2.0}
+          />
+        </mesh>
+      </group>
+
+      {/* Sliding Printed Ivory Tax Invoice Card (CanvasTexture) */}
+      <mesh ref={invoiceCardRef} position={[0.42, 1.0, -0.05]} rotation={[-0.38, -0.1, 0]}>
+        <boxGeometry args={[0.58, 0.025, 0.44]} />
         <meshStandardMaterial
           ref={invoiceMatRef}
-          color="#F4E9D8"
+          map={invoiceTex}
           emissive="#C8A45C"
-          emissiveIntensity={0.12}
-          roughness={0.45}
+          emissiveMap={invoiceTex}
+          emissiveIntensity={0.2}
+          roughness={0.4}
         />
       </mesh>
 
-      {/* Rotating Thermal Code-128 HUID Tag */}
-      <group ref={tagGroupRef} position={[0.58, 1.18, 0.22]}>
+      {/* Rotating Thermal Code-128 HUID Tag (CanvasTexture on both faces) */}
+      <group ref={tagGroupRef} position={[0.58, 1.22, 0.24]}>
         <mesh>
-          <boxGeometry args={[0.24, 0.14, 0.02]} />
+          <boxGeometry args={[0.3, 0.16, 0.02]} />
           <meshStandardMaterial
             ref={tagMatRef}
-            color="#C8A45C"
-            emissive="#C8A45C"
-            emissiveIntensity={0.25}
-            roughness={0.25}
-            metalness={0.82}
+            map={tagTex}
+            emissive="#F4E9D8"
+            emissiveMap={tagTex}
+            emissiveIntensity={0.28}
+            roughness={0.35}
+            metalness={0.2}
           />
-        </mesh>
-        {/* Dark Barcode Stripe Representation */}
-        <mesh position={[0, -0.01, 0.013]}>
-          <boxGeometry args={[0.17, 0.045, 0.004]} />
-          <meshStandardMaterial color="#0B0B0C" roughness={0.6} />
         </mesh>
       </group>
     </group>

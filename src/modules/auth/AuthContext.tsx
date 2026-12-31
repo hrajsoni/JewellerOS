@@ -129,7 +129,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       return;
     }
 
-    fetch("/api/auth/me")
+    fetch("/api/auth/me?optional=1")
       .then(async (res) => {
         if (!res.ok) {
           if (active) {
@@ -190,7 +190,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       setIsAuthenticated(true);
       refreshUsers(session.businessId);
       setIsLoginModalOpen(false);
-      fetch("/api/auth/me")
+      fetch("/api/auth/me?optional=1")
         .then((r) => (r.ok ? r.json() : null))
         .then((meData) => {
           if (Array.isArray(meData?.teamUsers) && meData.teamUsers.length > 0) {

@@ -90,11 +90,11 @@ export const ShowroomNav: React.FC = () => {
 
           {/* Right Controls */}
           <div className="flex items-center gap-2">
-            <div className="hidden sm:block">
+            <div className="hidden sm:block [&>div>button]:!bg-[#161820] [&>div>button]:!text-[#F4E9D8] [&>div>button]:!border-white/20 [&>div>button:hover]:!border-[#C8A45C]">
               <ThemeSelector
                 theme={theme}
                 onSelectTheme={setThemeMode}
-                variant="compact"
+                variant="pill"
                 align="right"
               />
             </div>

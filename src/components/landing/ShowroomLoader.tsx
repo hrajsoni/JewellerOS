@@ -17,20 +17,24 @@ export const ShowroomLoader: React.FC = () => {
 
   useEffect(() => {
     if (loaderDismissed) return;
-    if (tier === "reduced") {
+    if (
+      tier === "reduced" ||
+      (typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
+    ) {
       dismissLoader();
       return;
     }
 
     const tickTimer = window.setInterval(() => {
-      setProgress((prev) => Math.min(96, prev + 16));
-    }, 220);
+      setProgress((prev) => Math.min(96, prev + 25));
+    }, 120);
 
-    // Hard 2.5s ceiling guaranteed by spec
+    // Fast hard ceiling: never block hero readability > 1.2s
     const maxCapTimer = window.setTimeout(() => {
       setProgress(100);
       dismissLoader();
-    }, 2400);
+    }, 1200);
 
     return () => {
       window.clearInterval(tickTimer);
@@ -43,7 +47,7 @@ export const ShowroomLoader: React.FC = () => {
       const quickTimer = window.setTimeout(() => {
         setProgress(100);
         dismissLoader();
-      }, 650);
+      }, 180);
       return () => window.clearTimeout(quickTimer);
     }
   }, [canvasReady, tier, loaderDismissed, dismissLoader]);

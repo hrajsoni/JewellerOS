@@ -5,8 +5,13 @@ import type { RoleType } from "@/modules/auth/types";
 import prisma from "@/lib/prisma";
 
 export async function GET(request: Request) {
+  const url = new URL(request.url);
+  const isOptionalCheck = url.searchParams.get("optional") === "1";
   const auth = requireUserSession(request);
   if ("error" in auth) {
+    if (isOptionalCheck) {
+      return NextResponse.json({ authenticated: false }, { status: 200 });
+    }
     return auth.error;
   }
 

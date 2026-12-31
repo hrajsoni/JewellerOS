@@ -19,9 +19,9 @@ const targetPos = new THREE.Vector3();
 const targetLook = new THREE.Vector3();
 const vecA = new THREE.Vector3();
 const vecB = new THREE.Vector3();
-// Start slightly outside shutter so camera smoothly dollies into entrance on load
-const curPos = new THREE.Vector3(...LOADER_CAMERA.position);
-const curLook = new THREE.Vector3(...LOADER_CAMERA.target);
+const INITIAL_CAM = SHOWROOM_CHAPTERS[0]?.camera ?? LOADER_CAMERA;
+const curPos = new THREE.Vector3(...INITIAL_CAM.position);
+const curLook = new THREE.Vector3(...INITIAL_CAM.target);
 
 function easeInOutCubic(x: number): number {
   return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
@@ -59,7 +59,10 @@ export function CameraRig() {
     vecB.set(...kB.target);
     targetLook.copy(vecA).lerp(vecB, local);
 
-    const k = 1 - Math.exp(-7 * Math.min(delta, 0.05));
+    const safeDt = Math.min(delta, 0.14);
+    const jumpDist = curPos.distanceTo(targetPos);
+    const speed = jumpDist > 3.5 ? 14 : 9;
+    const k = 1 - Math.exp(-speed * safeDt);
     curPos.lerp(targetPos, k);
     curLook.lerp(targetLook, k);
 

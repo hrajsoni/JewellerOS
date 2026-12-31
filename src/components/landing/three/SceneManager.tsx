@@ -2,6 +2,7 @@
 
 import React from "react";
 import { Lighting } from "./Lighting";
+import { ShowroomArchitecture } from "./ShowroomArchitecture";
 import { CameraRig } from "./CameraRig";
 import { EntranceScene } from "./chapters/EntranceScene";
 import { CounterScene } from "./chapters/CounterScene";
@@ -15,6 +16,7 @@ export function SceneManager() {
   return (
     <>
       <Lighting />
+      <ShowroomArchitecture />
       <CameraRig />
       <EntranceScene />
       <CounterScene />

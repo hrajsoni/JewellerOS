@@ -35,7 +35,7 @@ export default function ShowroomCanvas() {
           toneMapping: THREE.ACESFilmicToneMapping,
           toneMappingExposure: 1.05,
         }}
-        camera={{ fov: 40, near: 0.1, far: 65, position: [0, 1.6, 5.2] }}
+        camera={{ fov: 40, near: 0.1, far: 65, position: [-0.25, 1.45, 1.35] }}
         onCreated={({ gl }) => {
           gl.domElement.addEventListener(
             "webglcontextlost",

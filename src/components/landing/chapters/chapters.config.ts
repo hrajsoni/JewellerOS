@@ -95,7 +95,7 @@ export const SHOWROOM_CHAPTERS: ChapterDef[] = [
     secondaryCta: { label: "Watch the 90-second tour", href: "#counter", action: "tour" },
     side: "left",
     analyticsId: "entrance",
-    camera: { position: [0, 1.6, 1.2], target: [0, 1.35, -1.5], fov: 40 },
+    camera: { position: [-0.25, 1.45, 1.35], target: [0.35, 1.18, -2.6], fov: 40 },
     accentHex: "#C8A45C",
   },
   {
@@ -335,7 +335,7 @@ export const SHOWROOM_CHAPTERS: ChapterDef[] = [
     cta: { label: "Walk through your own shop in 20 minutes", href: "#demo" },
     side: "center",
     analyticsId: "owner",
-    camera: { position: [0, 1.35, -28.0], target: [0, 1.2, -29.0], fov: 40 },
+    camera: { position: [0, 1.42, -26.8], target: [0, 1.42, -29.0], fov: 40 },
     accentHex: "#C8A45C",
   },
 ];
